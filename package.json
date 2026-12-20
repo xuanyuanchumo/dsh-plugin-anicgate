@@ -1,0 +1,45 @@
+{
+  "name": "dsh-plugin-anicgate-workspace",
+  "version": "1.4.0",
+  "private": true,
+  "description": "DSH tool gateway workspace: gateway host plugin (dsh-tool-gateway) and web panel bridge (dsh-tool-gateway-client).",
+  "license": "MIT",
+  "author": "xuanyuanchumo",
+  "type": "module",
+  "scripts": {
+    "check": "vp check",
+    "check:fix": "vp check --fix",
+    "typecheck": "tsc -p packages/gateway/tsconfig.json --noEmit && tsc -p packages/client/tsconfig.json --noEmit && tsc -p packages/client/tsconfig.client.json --noEmit",
+    "test": "vp test run",
+    "test:coverage": "vp test run --coverage",
+    "build": "pnpm -r --filter \"./packages/*\" run build",
+    "pack:check": "node scripts/pack-check.mjs",
+    "compat:check": "node scripts/check-dsh-compat.mjs",
+    "docs:check": "node docs/check-docs.mjs",
+    "release:check": "node scripts/check-release.mjs",
+    "verify:real": "node scripts/verify-real.mjs",
+    "e2e:sandbox": "node scripts/e2e-sandbox.mjs",
+    "gate": "pnpm run check && pnpm run compat:check && pnpm run typecheck && pnpm run test && pnpm run build && pnpm run pack:check && pnpm run docs:check && pnpm run release:check"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.2.0",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.2",
+    "@deepseek-ai/schemastery": "3.20.0",
+    "@types/node": "^24.10.1",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "@vitest/coverage-v8": "5.1.2",
+    "fast-check": "^4.11.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "7.0.2",
+    "vite": "^8.4.1",
+    "vite-plus": "1.9.0",
+    "vitest": "5.1.2"
+  },
+  "engines": {
+    "node": ">=24.11.0"
+  },
+  "packageManager": "pnpm@11.20.0"
+}

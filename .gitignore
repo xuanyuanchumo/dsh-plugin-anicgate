@@ -1,0 +1,20 @@
+# dependencies / build outputs
+node_modules/
+lib/
+dist/
+coverage/
+*.tsbuildinfo
+.tmp/
+.tmp-*
+.tmp-sb*
+
+# runtime / local test artifacts
+.e2e/
+.dsh-e2e/
+*.log
+
+# editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
