@@ -12,11 +12,9 @@ import { promisify } from 'node:util'
 
 const execFileAsync = promisify(execFile)
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const gatewayDir = join(root, 'packages/gateway')
-const clientDir = join(root, 'packages/client')
 const suffix = `${process.pid}-${Date.now().toString(36)}`
-const profile = `dsh-tg-real-${suffix}`
-const sandbox = await mkdtemp(join(tmpdir(), 'dsh-tg-real-'))
+const profile = `dsh-anicgate-real-${suffix}`
+const sandbox = await mkdtemp(join(tmpdir(), 'dsh-anicgate-real-'))
 const env = { ...process.env, DSH_HOME: join(sandbox, 'home') }
 const profileDir = join(env.DSH_HOME, 'profiles', profile)
 const checks = []
@@ -140,8 +138,8 @@ async function main() {
   console.log(`dsh=${runtime.label}\nprofile=${profile}\nsandbox=${sandbox}`)
   try {
     // 0. 构建产物存在（真机加载的是产物而非 src）
-    check('gateway/lib/index.js built', existsSync(join(gatewayDir, 'lib/index.js')))
-    check('client/client.js built', existsSync(join(clientDir, 'client.js')))
+    check('lib/index.js built', existsSync(join(root, 'lib', 'index.js')))
+    check('client.js built', existsSync(join(root, 'client.js')))
     const versionOut = await dsh(['--version'])
     const hostVersion =
       /\b(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\b/u.exec(
@@ -150,25 +148,25 @@ async function main() {
     check('real DSH desktop CLI reachable', hostVersion.length > 0, hostVersion)
 
     await dsh([profile, '--from-default-profile', 'web', '--dump-config'])
-    await dsh(['plugin', '--profile', profile, 'add', `link:${gatewayDir}`, `link:${clientDir}`])
+    await dsh(['plugin', '--profile', profile, 'add', `link:${root}`])
     const composed = await dsh([profile, '--dump-config'])
-    const gwIdx = composed.indexOf('# == dsh-tool-gateway\n')
-    const clientIdx = composed.indexOf('- id: dsh-tool-gateway-client')
+    const pluginRows = [...composed.matchAll(/^\s*-\s+id:\s*([^\s#]+)/gmu)].map((m) => m[1])
+    const pluginIdx = composed.indexOf('dsh-plugin-anicgate')
     check(
-      'composed profile inserts gateway before client',
-      gwIdx >= 0 && clientIdx > gwIdx,
-      `gw@${gwIdx} client@${clientIdx}`,
+      'composed profile resolves single-package plugin dsh-plugin-anicgate',
+      pluginIdx >= 0 && pluginRows.includes('dsh-plugin-anicgate'),
+      `idx@${pluginIdx} rows=${pluginRows.length}`,
     )
     check(
-      'client installed as plain dependency (gateway bundle is the single layer)',
-      composed.includes('dsh-tool-gateway-client'),
+      'no legacy two-package rows in composed profile',
+      !pluginRows.includes('dsh-tool-gateway') && !pluginRows.includes('dsh-tool-gateway-client'),
     )
 
-    // 真机配置覆盖：开启可选 gateway_status 工具与写路径
+    // 真机配置覆盖：单层单包配置，开启可选 gateway_status 与内嵌 bridge 写路径
     const patchPath = join(profileDir, 'cordis.patch.yml')
     await writeFile(
       patchPath,
-      `- id: dsh-tool-gateway
+      `- id: dsh-plugin-anicgate
   config:
     enabled: true
     mode: scope-restrict
@@ -176,20 +174,21 @@ async function main() {
     workspace:
       enabled: true
       applyMode: next-session
-- id: dsh-tool-gateway-client
-  config:
-    enabled: true
-    maxBodyBytes: 262144
-    timeoutMs: 60000
-    writeRatePerSec: 50
-    writeRateBurst: 100
+    bridge:
+      enabled: true
+      maxBodyBytes: 262144
+      timeoutMs: 60000
+      writeRatePerSec: 50
+      writeRateBurst: 100
 `,
       'utf8',
     )
     const patched = await dsh([profile, '--dump-config'])
     check(
-      'profile patch overrides config (statusToolEnabled + workspace)',
-      patched.includes('statusToolEnabled: true') && patched.includes('applyMode: next-session'),
+      'profile patch overrides single-package config (statusToolEnabled + workspace + bridge)',
+      patched.includes('statusToolEnabled: true') &&
+        patched.includes('applyMode: next-session') &&
+        patched.includes('writeRatePerSec: 50'),
     )
 
     const port = await freePort()
@@ -214,7 +213,7 @@ async function main() {
     )
     check(
       'no plugin load errors in server output',
-      !/dsh-tool-gateway[^\n]*(error|failed|exception)/iu.test(serverOutput),
+      !/dsh-plugin-anicgate[^\n]*(error|failed|exception)/iu.test(serverOutput),
     )
 
     // 1. 宿主能力探测（真实 host services）
@@ -223,8 +222,8 @@ async function main() {
     const caps = gw?.capabilities ?? {}
     check('GET /status served by real host', status.status === 200 && status.json?.ok === true)
     check(
-      'gateway version/apiVersion = 1.6.0',
-      gw?.version === '1.6.0' && gw?.apiVersion === '1.6.0',
+      'gateway version/apiVersion = 1.7.0',
+      gw?.version === '1.7.0' && gw?.apiVersion === '1.7.0',
       `${gw?.version}/${gw?.apiVersion}`,
     )
     const requiredCaps = [
@@ -268,11 +267,13 @@ async function main() {
     const cfg = await http(base, 'GET', '/api/tool-gateway/config')
     const cfgData = cfg.json?.data ?? {}
     check(
-      'GET /config reflects real profile patch + revision',
+      'GET /config reflects real profile patch + revision + nested bridge',
       cfgData.revision === 1 &&
         cfgData.config?.statusToolEnabled === true &&
-        cfgData.config?.workspace?.applyMode === 'next-session',
-      `rev=${cfgData.revision} mode=${cfgData.config?.mode}`,
+        cfgData.config?.workspace?.applyMode === 'next-session' &&
+        cfgData.config?.bridge?.writeRatePerSec === 50 &&
+        cfgData.config?.bridge?.maxBodyBytes === 262144,
+      `rev=${cfgData.revision} mode=${cfgData.config?.mode} bridgeWrite=${cfgData.config?.bridge?.writeRatePerSec}`,
     )
     const put = await http(base, 'PUT', '/api/tool-gateway/config', {
       body: { ...cfgData.config, maxActiveTools: 55 },
@@ -305,7 +306,7 @@ async function main() {
     // 5. 客户端模块由宿主页面装配（模块清单包含插件 id）
     const html = await http(base, 'GET', '/', { raw: true })
     const pageText = html.text ?? ''
-    let moduleSeen = pageText.includes('dsh-tool-gateway-client')
+    let moduleSeen = pageText.includes('dsh-plugin-anicgate')
     if (!moduleSeen) {
       // 回退：检查宿主公开的模块清单/客户端入口的常见路径
       for (const probe of [
@@ -315,14 +316,14 @@ async function main() {
         '/modules.json',
       ]) {
         const res = await http(base, 'GET', probe, { raw: true })
-        if (res.status === 200 && res.text.includes('dsh-tool-gateway-client')) {
+        if (res.status === 200 && res.text.includes('dsh-plugin-anicgate')) {
           moduleSeen = true
           break
         }
       }
     }
     check(
-      'host page/module manifest references dsh-tool-gateway-client',
+      'host page/module manifest references dsh-plugin-anicgate',
       moduleSeen,
       `htmlBytes=${pageText.length}`,
     )

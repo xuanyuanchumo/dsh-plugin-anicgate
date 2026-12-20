@@ -1,6 +1,18 @@
 import { defineConfig } from 'vite-plus'
 
 export default defineConfig({
+  pack: {
+    entry: ['src/index.ts', 'src/contracts.ts'],
+    format: ['esm'],
+    platform: 'node',
+    target: 'node24',
+    outDir: 'lib',
+    outExtensions: () => ({ js: '.js', dts: '.d.ts' }),
+    dts: false,
+    sourcemap: false,
+    clean: true,
+    deps: { neverBundle: [/^@deepseek-ai\//, /^dsh-plugin-anicgate/] },
+  },
   lint: {
     ignorePatterns: [
       '**/dist/**',
@@ -13,13 +25,13 @@ export default defineConfig({
   },
   fmt: { semi: false, singleQuote: true, printWidth: 100 },
   test: {
-    include: ['packages/*/test/**/*.test.{ts,tsx}'],
+    include: ['test/**/*.test.{ts,tsx}'],
     environment: 'node',
     pool: 'forks',
     coverage: {
       provider: 'v8',
-      include: ['packages/*/src/**/*.{ts,tsx}'],
-      exclude: ['**/*.d.ts', 'packages/client/src/client/**', 'packages/gateway/src/index.ts'],
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['**/*.d.ts', 'src/client/**', 'src/index.ts'],
       thresholds: { lines: 85, branches: 80, functions: 85 },
     },
   },

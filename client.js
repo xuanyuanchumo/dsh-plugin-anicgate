@@ -1,0 +1,4928 @@
+/* 由 src/client 下的模块打包生成，请勿直接编辑。 */
+;(() => {
+  var __DSH_PLUGIN_ANICGATE__ = (function (exports) {
+    Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' })
+    // src/client/react.ts
+    var lib = null
+    function initReact(React) {
+      lib = React
+    }
+    function RL() {
+      if (!lib) throw new Error('dsh-plugin-anicgate: React runtime is not initialized')
+      return lib
+    }
+    /** 创建元素（等价 JSX.createElement；props 用宽松 Record 便于无 JSX 编写）。 */
+    function h(type, props, ...children) {
+      return (0, RL().createElement)(type, props ?? null, ...children)
+    }
+    function useS(initial) {
+      return RL().useState(initial)
+    }
+    function useE(effect, deps) {
+      RL().useEffect(effect, deps)
+    }
+    function useM(factory, deps) {
+      return RL().useMemo(factory, deps)
+    }
+    function useR(initial) {
+      return RL().useRef(initial)
+    }
+    // src/client/i18n/dict.ts
+    var MESSAGES = {
+      zh: {
+        'app.title': '工具网关',
+        'app.subtitle': '渐进披露 · 动态筛选 · 缓存优先',
+        'gateway.nav.refresh': '刷新',
+        'gateway.state.enabled': '已启用',
+        'gateway.state.disabled': '已停用',
+        'gateway.mode.scope-restrict': '作用域限制',
+        'gateway.mode.dispatch-proxy': '调度代理（降级）',
+        'gateway.mode.observe-only': '只观察',
+        'gateway.session.label': '当前会话',
+        'gateway.session.all': '全局（不绑定会话）',
+        'gateway.session.option': '{idx} · {steps} 步 · {active} 个可见',
+        'gateway.conn.lost': '连接已断开，正在重试…',
+        'gateway.degraded.title': '网关已降级为只观察模式（原因：{reason}）',
+        'gateway.degraded.retry': '将在 {sec} s 后重试',
+        'gateway.wsDegraded.backup': '工作空间策略文件损坏，已从备份恢复；请检查后重新保存',
+        'gateway.wsDegraded.reset': '工作空间策略文件损坏，已重置为继承默认；请检查后重新保存',
+        'gateway.error.code': '错误（{code}）',
+        'gateway.error.retry': '重试',
+        'gateway.loading': '加载中…',
+        'gateway.action.save': '保存',
+        'gateway.action.cancel': '取消',
+        'gateway.action.close': '关闭',
+        'gateway.action.confirm': '确认',
+        'gateway.action.reset': '重置',
+        'gateway.action.loadMore': '加载更多',
+        'gateway.action.configure': '配置最小工具集',
+        'gateway.action.restoreInherit': '恢复继承默认',
+        'gateway.action.unlock': '解锁',
+        'gateway.action.deny': '禁用',
+        'gateway.action.undeny': '取消禁用',
+        'gateway.action.why': '为什么',
+        'gateway.action.accept': '采纳',
+        'gateway.action.dismiss': '忽略',
+        'gateway.tab.overview': '总览',
+        'gateway.tab.workspaces': '工作空间',
+        'gateway.tab.pool': '工具池',
+        'gateway.tab.session': '当前会话',
+        'gateway.tab.audit': '审计',
+        'gateway.tab.config': '配置',
+        'gateway.overview.caps': '网关与能力',
+        'gateway.overview.version': '版本 {version} · API {api}',
+        'gateway.overview.pool': '工具池',
+        'gateway.overview.workspaces': '工作空间',
+        'gateway.overview.budget': '预算仪表',
+        'gateway.overview.stability': '稳定度',
+        'gateway.overview.pool.total': '总工具数',
+        'gateway.overview.pool.available': '可用',
+        'gateway.overview.pool.managed': '已纳管',
+        'gateway.overview.pool.unmanaged': '未纳管',
+        'gateway.overview.pool.pending': '声明挂起',
+        'gateway.overview.pool.overflow': '超限',
+        'gateway.overview.pool.tokens': '全量 token 估算',
+        'gateway.overview.ws.total': '工作空间总数',
+        'gateway.overview.ws.configured': '已配置',
+        'gateway.overview.ws.degraded': '存储状态',
+        'gateway.overview.ws.normal': '正常',
+        'gateway.overview.budget.used': '当前会话估算 {used} / 上限 {max} tokens',
+        'gateway.overview.budget.over': '已超出预算',
+        'gateway.overview.budget.noData': '当前未选中会话，无法计算预算占用',
+        'gateway.overview.stability.fingerprint': '指纹（前 12 位）',
+        'gateway.overview.stability.streak': '连续缓存命中',
+        'gateway.overview.stability.changes': '近 20 步指纹变更',
+        'gateway.overview.stability.cooldown': '冷却剩余步数',
+        'gateway.overview.stability.none': '尚无会话数据',
+        'gateway.overview.capOn': '可用',
+        'gateway.overview.capOff': '缺失',
+        'gateway.ws.empty': '该工作空间继承默认工具集，尚未配置最小工具集。',
+        'gateway.ws.inherit': '继承默认',
+        'gateway.ws.custom': '自定义',
+        'gateway.ws.modeLabel': '工作空间模式',
+        'gateway.ws.modeInheritNote':
+          '继承默认：全部可用工具可见，不应用常驻 / 禁止 / 范围 / 自动拉取配置',
+        'gateway.ws.configured': '已配置',
+        'gateway.ws.unconfigured': '继承默认',
+        'gateway.ws.current': '当前会话',
+        'gateway.ws.scope': '限制允许范围（scope）',
+        'gateway.ws.scope.restrict': '开启范围限制',
+        'gateway.ws.scope.plugins': '允许的插件',
+        'gateway.ws.scope.tools': '允许的工具',
+        'gateway.ws.scope.tags': '允许的标签',
+        'gateway.ws.scope.invalid': '开启范围限制后，至少选择一项插件 / 工具 / 标签',
+        'gateway.ws.group': '{plugin}（{count} 个工具）',
+        'gateway.ws.groupNone': '未归属插件',
+        'gateway.ws.col.name': '工具',
+        'gateway.ws.col.tags': '标签',
+        'gateway.ws.col.tokens': 'Token',
+        'gateway.ws.col.state': '状态',
+        'gateway.ws.state.eligible': '允许',
+        'gateway.ws.state.pinned': '常驻',
+        'gateway.ws.state.denied': '禁止',
+        'gateway.ws.state.mixed': '部分选中',
+        'gateway.ws.outOfScope': '范围外',
+        'gateway.ws.unavailable': '不可用',
+        'gateway.ws.suggestion': '建议常驻（{sessions} 会话 {calls} 次）',
+        'gateway.ws.autoPull.label': '自动拉取策略',
+        'gateway.ws.autoPull.off': '关闭',
+        'gateway.ws.autoPull.suggest': '建议',
+        'gateway.ws.autoPull.auto': '自动',
+        'gateway.ws.autoPull.autoNote': 'auto 模式下将自动晋升（每周至多 {max} 次）',
+        'gateway.ws.preview': '影响预览',
+        'gateway.ws.preview.summary': '常驻 {pinned} · 禁止 {denied} · 可解锁 {eligible}',
+        'gateway.ws.preview.seed':
+          '新会话 seed：{tools} 个工具 · 约 {tokens} tokens（较全量节省 {ratio}%）',
+        'gateway.ws.preview.overBudget': 'pinned 优先，不裁剪；解锁余量为 0',
+        'gateway.ws.preview.unmatched': 'scope 未匹配：{list}',
+        'gateway.ws.preview.unmatchedEmpty': 'scope 项均已匹配工具池',
+        'gateway.ws.save': '保存（{n} 项更改）',
+        'gateway.ws.save.hint': '收紧下一步生效；新增常驻与放宽仅新会话生效',
+        'gateway.ws.save.hintImmediate': '全部下一步生效（立即模式）',
+        'gateway.ws.save.paused': '已暂停自动刷新（有未保存修改）',
+        'gateway.ws.save.done': '工作空间策略已保存',
+        'gateway.ws.save.failed': '保存失败（{code}）',
+        'gateway.ws.conflict': '该工作空间已被其他窗口修改',
+        'gateway.ws.conflict.load': '载入最新（放弃我的修改）',
+        'gateway.ws.conflict.diff': '查看差异',
+        'gateway.ws.conflict.hideDiff': '隐藏差异',
+        'gateway.ws.delete.confirm':
+          '确认恢复继承默认？该工作空间的最小工具集配置将被删除，此操作不可撤销。',
+        'gateway.ws.delete.done': '已恢复继承默认',
+        'gateway.ws.kbHint':
+          '↑/↓ 移动 · Space/Enter 切换三态 · Shift+Space 反向 · Shift+Enter 整组循环 · Ctrl/Cmd+S 保存',
+        'gateway.ws.switch.confirm': '有未保存修改，切换工作空间将放弃草稿，是否继续？',
+        'gateway.ws.suggestion.accepted': '已加入常驻，新会话生效',
+        'gateway.ws.suggestion.dismissed': '已忽略建议，进入冷却',
+        'gateway.ws.deniedLimit': '禁止工具数量已达上限（{max}）',
+        'gateway.ws.pinnedLimit': '常驻工具数量已达上限（{max}）',
+        'gateway.ws.none':
+          '尚未发现工作空间（需要宿主提供 workingDirectory 或在会话中使用工作目录）。',
+        'gateway.pool.search': '搜索工具名 / 插件 / 标签',
+        'gateway.pool.filterState': '状态筛选',
+        'gateway.pool.all': '全部',
+        'gateway.pool.pagination': '仅过滤已加载行 · 已显示 {shown}/{total}',
+        'gateway.pool.col.name': '名称',
+        'gateway.pool.col.state': '状态',
+        'gateway.pool.col.tags': '标签',
+        'gateway.pool.col.tokens': 'Token',
+        'gateway.pool.col.availability': '可用性',
+        'gateway.pool.col.actions': '操作',
+        'gateway.pool.empty': '尚无工具注册。',
+        'gateway.pool.state.active': '已可见',
+        'gateway.pool.state.suspended': '已挂起',
+        'gateway.pool.state.denied': '已禁用',
+        'gateway.pool.state.absent': '未激活',
+        'gateway.pool.state.manual': '仅手动',
+        'gateway.pool.unmanaged': '未纳管',
+        'gateway.pool.unlockConfirm':
+          '确认手动解锁「{tool}」？该工具将被加入当前会话可见集，并计入 token 预算。',
+        'gateway.pool.denyConfirm': '确认禁用「{tool}」？该工具将从可见集移除，且不会被自动解锁。',
+        'gateway.pool.unlock.done': '已解锁 {tool}',
+        'gateway.pool.deny.done': '已禁用 {tool}',
+        'gateway.pool.undeny.done': '已取消禁用 {tool}',
+        'gateway.pool.needSession': '请先在上方选择一个会话，再执行解锁 / 禁用操作。',
+        'gateway.explain.title': '工具解释：{tool}',
+        'gateway.explain.state': '状态',
+        'gateway.explain.chain': '原因链',
+        'gateway.explain.next': '下一步建议',
+        'gateway.explain.actions': '操作按钮',
+        'gateway.explain.inPool': '在池中',
+        'gateway.explain.managed': '已纳管',
+        'gateway.explain.baseCandidate': '常驻候选',
+        'gateway.explain.rank': '触发排名 #{rank}',
+        'gateway.explain.score': '分数 {score}',
+        'gateway.explain.signals': '命中信号',
+        'gateway.explain.blocked': '阻塞',
+        'gateway.explain.noSession': '请先选择会话，再打开工具解释。',
+        'gateway.session.title': '当前会话',
+        'gateway.session.none': '尚无会话。发起一次对话后即可查看可见工具与决策。',
+        'gateway.session.workspace': '所属工作空间',
+        'gateway.session.inherit': '继承默认',
+        'gateway.session.baseSet': '基础集（baseSet）',
+        'gateway.session.pinnedSnapshot': '常驻快照（pinnedSnapshot）',
+        'gateway.session.activeSet': '当前可见（activeSet）',
+        'gateway.session.suspended': '挂起（suspended）',
+        'gateway.session.denied': '禁用（denied）',
+        'gateway.session.fingerprint':
+          '指纹 {fp}（前 12 位）· 变更 {changes} 次 · 连续命中 {streak} · 冷却剩余 {cooldown} · 估算 {tokens} tokens · {steps} 步',
+        'gateway.session.overBudget': '已超预算',
+        'gateway.session.lastChange': '最近一次决策',
+        'gateway.session.lastChange.none': '尚无决策记录。',
+        'gateway.session.reasons': '原因',
+        'gateway.session.blocked': '阻塞原因',
+        'gateway.session.candidateHint': '候选提示',
+        'gateway.session.emptyList': '（空）',
+        'gateway.audit.title': '审计事件',
+        'gateway.audit.filterKind': '类型过滤（前缀）',
+        'gateway.audit.filterTool': '工具过滤',
+        'gateway.audit.col.time': '时间',
+        'gateway.audit.col.kind': '类型',
+        'gateway.audit.col.actor': '行为者',
+        'gateway.audit.col.tool': '工具',
+        'gateway.audit.col.code': '原因码',
+        'gateway.audit.col.workspace': '工作空间',
+        'gateway.audit.col.detail': '详情',
+        'gateway.audit.note': '仅保留脱敏字段（不含用户消息原文、路径与 agentId）。',
+        'gateway.audit.empty': '暂无审计事件。',
+        'gateway.config.title': '当前生效配置',
+        'gateway.config.revision': '配置版本 revision {revision}',
+        'gateway.config.group.basic': '基础',
+        'gateway.config.group.base': '常驻集',
+        'gateway.config.group.budget': '预算',
+        'gateway.config.group.filter': '筛选与解锁',
+        'gateway.config.group.host': '宿主行为',
+        'gateway.config.group.audit': '审计与指标',
+        'gateway.config.group.workspace': '工作空间',
+        'gateway.config.save': '保存配置',
+        'gateway.config.saved': '配置已保存（revision {revision}）',
+        'gateway.config.conflict': '配置已被其他窗口修改',
+        'gateway.config.reload': '载入最新（放弃我的输入）',
+        'gateway.config.invalid': '配置校验失败：{errors}',
+        'gateway.config.readonly': '只读（高级部署项）',
+        'gateway.config.default': '默认 {value}',
+        'gateway.config.empty': '无配置数据',
+        'gateway.common.none': '无',
+        'gateway.common.on': '开启',
+        'gateway.common.off': '关闭',
+        'gateway.common.yes': '是',
+        'gateway.common.no': '否',
+      },
+      en: {
+        'app.title': 'Tool Gateway',
+        'app.subtitle': 'Progressive disclosure · Dynamic filtering · Cache-first',
+        'gateway.nav.refresh': 'Refresh',
+        'gateway.state.enabled': 'Enabled',
+        'gateway.state.disabled': 'Disabled',
+        'gateway.mode.scope-restrict': 'Scope restrict',
+        'gateway.mode.dispatch-proxy': 'Dispatch proxy (degraded)',
+        'gateway.mode.observe-only': 'Observe only',
+        'gateway.session.label': 'Session',
+        'gateway.session.all': 'Global (no session)',
+        'gateway.session.option': '{idx} · {steps} steps · {active} visible',
+        'gateway.conn.lost': 'Connection lost, retrying…',
+        'gateway.degraded.title': 'Gateway degraded to observe-only ({reason})',
+        'gateway.degraded.retry': 'Retrying in {sec}s',
+        'gateway.wsDegraded.backup':
+          'Workspace policy file was corrupted and restored from backup; please review and save again',
+        'gateway.wsDegraded.reset':
+          'Workspace policy file was corrupted and reset to inherit-default; please review and save again',
+        'gateway.error.code': 'Error ({code})',
+        'gateway.error.retry': 'Retry',
+        'gateway.loading': 'Loading…',
+        'gateway.action.save': 'Save',
+        'gateway.action.cancel': 'Cancel',
+        'gateway.action.close': 'Close',
+        'gateway.action.confirm': 'Confirm',
+        'gateway.action.reset': 'Reset',
+        'gateway.action.loadMore': 'Load more',
+        'gateway.action.configure': 'Configure minimal tool set',
+        'gateway.action.restoreInherit': 'Restore inherit-default',
+        'gateway.action.unlock': 'Unlock',
+        'gateway.action.deny': 'Deny',
+        'gateway.action.undeny': 'Undeny',
+        'gateway.action.why': 'Why',
+        'gateway.action.accept': 'Accept',
+        'gateway.action.dismiss': 'Dismiss',
+        'gateway.tab.overview': 'Overview',
+        'gateway.tab.workspaces': 'Workspaces',
+        'gateway.tab.pool': 'Tool pool',
+        'gateway.tab.session': 'Session',
+        'gateway.tab.audit': 'Audit',
+        'gateway.tab.config': 'Config',
+        'gateway.overview.caps': 'Gateway & capabilities',
+        'gateway.overview.version': 'Version {version} · API {api}',
+        'gateway.overview.pool': 'Tool pool',
+        'gateway.overview.workspaces': 'Workspaces',
+        'gateway.overview.budget': 'Budget',
+        'gateway.overview.stability': 'Stability',
+        'gateway.overview.pool.total': 'Total',
+        'gateway.overview.pool.available': 'Available',
+        'gateway.overview.pool.managed': 'Managed',
+        'gateway.overview.pool.unmanaged': 'Unmanaged',
+        'gateway.overview.pool.pending': 'Pending',
+        'gateway.overview.pool.overflow': 'Overflow',
+        'gateway.overview.pool.tokens': 'All-tools token estimate',
+        'gateway.overview.ws.total': 'Workspaces',
+        'gateway.overview.ws.configured': 'Configured',
+        'gateway.overview.ws.degraded': 'Store state',
+        'gateway.overview.ws.normal': 'Normal',
+        'gateway.overview.budget.used': 'Session estimate {used} / limit {max} tokens',
+        'gateway.overview.budget.over': 'Over budget',
+        'gateway.overview.budget.noData': 'No session selected; budget usage unavailable',
+        'gateway.overview.stability.fingerprint': 'Fingerprint (first 12)',
+        'gateway.overview.stability.streak': 'Cache hit streak',
+        'gateway.overview.stability.changes': 'Fingerprint changes (last 20 steps)',
+        'gateway.overview.stability.cooldown': 'Cooldown remaining (steps)',
+        'gateway.overview.stability.none': 'No session data yet',
+        'gateway.overview.capOn': 'available',
+        'gateway.overview.capOff': 'missing',
+        'gateway.ws.empty':
+          'This workspace inherits the default tool set; no minimal tool set configured yet.',
+        'gateway.ws.inherit': 'Inherit default',
+        'gateway.ws.custom': 'Custom',
+        'gateway.ws.modeLabel': 'Workspace mode',
+        'gateway.ws.modeInheritNote':
+          'Inherit default: all available tools stay visible; pinned / denied / scope / auto-pull settings are ignored',
+        'gateway.ws.configured': 'Configured',
+        'gateway.ws.unconfigured': 'Inherit default',
+        'gateway.ws.current': 'Current session',
+        'gateway.ws.scope': 'Restrict allowed scope',
+        'gateway.ws.scope.restrict': 'Enable scope restriction',
+        'gateway.ws.scope.plugins': 'Allowed plugins',
+        'gateway.ws.scope.tools': 'Allowed tools',
+        'gateway.ws.scope.tags': 'Allowed tags',
+        'gateway.ws.scope.invalid':
+          'With scope restriction on, select at least one plugin, tool or tag',
+        'gateway.ws.group': '{plugin} ({count} tools)',
+        'gateway.ws.groupNone': 'No plugin',
+        'gateway.ws.col.name': 'Tool',
+        'gateway.ws.col.tags': 'Tags',
+        'gateway.ws.col.tokens': 'Tokens',
+        'gateway.ws.col.state': 'State',
+        'gateway.ws.state.eligible': 'Allowed',
+        'gateway.ws.state.pinned': 'Pinned',
+        'gateway.ws.state.denied': 'Denied',
+        'gateway.ws.state.mixed': 'Mixed',
+        'gateway.ws.outOfScope': 'Out of scope',
+        'gateway.ws.unavailable': 'Unavailable',
+        'gateway.ws.suggestion': 'Suggest pin ({sessions} sessions, {calls} calls)',
+        'gateway.ws.autoPull.label': 'Auto-pull mode',
+        'gateway.ws.autoPull.off': 'Off',
+        'gateway.ws.autoPull.suggest': 'Suggest',
+        'gateway.ws.autoPull.auto': 'Auto',
+        'gateway.ws.autoPull.autoNote': 'Auto mode promotes automatically (at most {max} per week)',
+        'gateway.ws.preview': 'Impact preview',
+        'gateway.ws.preview.summary': 'Pinned {pinned} · Denied {denied} · Eligible {eligible}',
+        'gateway.ws.preview.seed':
+          'New-session seed: {tools} tools · ~{tokens} tokens ({ratio}% saved vs all tools)',
+        'gateway.ws.preview.overBudget': 'Pinned first, never trimmed; unlock budget left: 0',
+        'gateway.ws.preview.unmatched': 'Unmatched scope entries: {list}',
+        'gateway.ws.preview.unmatchedEmpty': 'All scope entries match the tool pool',
+        'gateway.ws.save': 'Save ({n} changes)',
+        'gateway.ws.save.hint':
+          'Tightening applies next step; new pins and relaxations apply to new sessions',
+        'gateway.ws.save.hintImmediate': 'Everything applies next step (immediate mode)',
+        'gateway.ws.save.paused': 'Auto-refresh paused (unsaved changes)',
+        'gateway.ws.save.done': 'Workspace policy saved',
+        'gateway.ws.save.failed': 'Save failed ({code})',
+        'gateway.ws.conflict': 'This workspace was modified by another window',
+        'gateway.ws.conflict.load': 'Load latest (discard my changes)',
+        'gateway.ws.conflict.diff': 'Show diff',
+        'gateway.ws.conflict.hideDiff': 'Hide diff',
+        'gateway.ws.delete.confirm':
+          'Restore inherit-default? This deletes the workspace minimal tool set irreversibly.',
+        'gateway.ws.delete.done': 'Restored inherit-default',
+        'gateway.ws.kbHint':
+          '↑/↓ move · Space/Enter cycle state · Shift+Space reverse · Shift+Enter cycle group · Ctrl/Cmd+S save',
+        'gateway.ws.switch.confirm':
+          'Unsaved changes will be discarded when switching workspace. Continue?',
+        'gateway.ws.suggestion.accepted': 'Added to pinned; applies to new sessions',
+        'gateway.ws.suggestion.dismissed': 'Suggestion dismissed; cooling down',
+        'gateway.ws.deniedLimit': 'Denied tool limit reached ({max})',
+        'gateway.ws.pinnedLimit': 'Pinned tool limit reached ({max})',
+        'gateway.ws.none':
+          'No workspaces discovered yet (host must provide workingDirectory or a session working directory).',
+        'gateway.pool.search': 'Search tool name / plugin / tag',
+        'gateway.pool.filterState': 'State filter',
+        'gateway.pool.all': 'All',
+        'gateway.pool.pagination': 'Client filter on loaded rows only · showing {shown}/{total}',
+        'gateway.pool.col.name': 'Name',
+        'gateway.pool.col.state': 'State',
+        'gateway.pool.col.tags': 'Tags',
+        'gateway.pool.col.tokens': 'Tokens',
+        'gateway.pool.col.availability': 'Availability',
+        'gateway.pool.col.actions': 'Actions',
+        'gateway.pool.empty': 'No tools registered yet.',
+        'gateway.pool.state.active': 'Active',
+        'gateway.pool.state.suspended': 'Suspended',
+        'gateway.pool.state.denied': 'Denied',
+        'gateway.pool.state.absent': 'Inactive',
+        'gateway.pool.state.manual': 'Manual only',
+        'gateway.pool.unmanaged': 'Unmanaged',
+        'gateway.pool.unlockConfirm':
+          'Unlock "{tool}" manually? It joins the active set and consumes token budget.',
+        'gateway.pool.denyConfirm':
+          'Deny "{tool}"? It is removed from the active set and will not auto-unlock.',
+        'gateway.pool.unlock.done': 'Unlocked {tool}',
+        'gateway.pool.deny.done': 'Denied {tool}',
+        'gateway.pool.undeny.done': 'Undenied {tool}',
+        'gateway.pool.needSession': 'Select a session above before unlocking or denying tools.',
+        'gateway.explain.title': 'Tool explain: {tool}',
+        'gateway.explain.state': 'State',
+        'gateway.explain.chain': 'Reason chain',
+        'gateway.explain.next': 'Next step',
+        'gateway.explain.actions': 'Actions',
+        'gateway.explain.inPool': 'in pool',
+        'gateway.explain.managed': 'managed',
+        'gateway.explain.baseCandidate': 'base candidate',
+        'gateway.explain.rank': 'trigger rank #{rank}',
+        'gateway.explain.score': 'score {score}',
+        'gateway.explain.signals': 'signals',
+        'gateway.explain.blocked': 'blocked',
+        'gateway.explain.noSession': 'Select a session before opening tool explain.',
+        'gateway.session.title': 'Current session',
+        'gateway.session.none':
+          'No sessions yet. Start a conversation to inspect visible tools and decisions.',
+        'gateway.session.workspace': 'Workspace',
+        'gateway.session.inherit': 'Inherit default',
+        'gateway.session.baseSet': 'Base set',
+        'gateway.session.pinnedSnapshot': 'Pinned snapshot',
+        'gateway.session.activeSet': 'Active set',
+        'gateway.session.suspended': 'Suspended',
+        'gateway.session.denied': 'Denied',
+        'gateway.session.fingerprint':
+          'Fingerprint {fp} (first 12) · {changes} changes · streak {streak} · cooldown {cooldown} · ~{tokens} tokens · {steps} steps',
+        'gateway.session.overBudget': 'Over budget',
+        'gateway.session.lastChange': 'Last decision',
+        'gateway.session.lastChange.none': 'No decision recorded yet.',
+        'gateway.session.reasons': 'Reasons',
+        'gateway.session.blocked': 'Blocked',
+        'gateway.session.candidateHint': 'Candidate hints',
+        'gateway.session.emptyList': '(empty)',
+        'gateway.audit.title': 'Audit events',
+        'gateway.audit.filterKind': 'Kind filter (prefix)',
+        'gateway.audit.filterTool': 'Tool filter',
+        'gateway.audit.col.time': 'Time',
+        'gateway.audit.col.kind': 'Kind',
+        'gateway.audit.col.actor': 'Actor',
+        'gateway.audit.col.tool': 'Tool',
+        'gateway.audit.col.code': 'Reason code',
+        'gateway.audit.col.workspace': 'Workspace',
+        'gateway.audit.col.detail': 'Detail',
+        'gateway.audit.note': 'Sanitized fields only (no message text, paths or agentId).',
+        'gateway.audit.empty': 'No audit events.',
+        'gateway.config.title': 'Effective configuration',
+        'gateway.config.revision': 'Config revision {revision}',
+        'gateway.config.group.basic': 'Basic',
+        'gateway.config.group.base': 'Base set',
+        'gateway.config.group.budget': 'Budget',
+        'gateway.config.group.filter': 'Filter & unlock',
+        'gateway.config.group.host': 'Host behavior',
+        'gateway.config.group.audit': 'Audit & metrics',
+        'gateway.config.group.workspace': 'Workspace',
+        'gateway.config.save': 'Save config',
+        'gateway.config.saved': 'Config saved (revision {revision})',
+        'gateway.config.conflict': 'Configuration was modified by another window',
+        'gateway.config.reload': 'Load latest (discard my input)',
+        'gateway.config.invalid': 'Config validation failed: {errors}',
+        'gateway.config.readonly': 'Read-only (advanced)',
+        'gateway.config.default': 'default {value}',
+        'gateway.config.empty': 'No config data',
+        'gateway.common.none': 'None',
+        'gateway.common.on': 'On',
+        'gateway.common.off': 'Off',
+        'gateway.common.yes': 'Yes',
+        'gateway.common.no': 'No',
+      },
+    }
+    var activeLocale = 'zh'
+    var hostTranslate = null
+    function setLocale(locale) {
+      activeLocale = locale
+    }
+    function getLocale() {
+      return activeLocale
+    }
+    function setHostTranslator(fn) {
+      hostTranslate = fn
+    }
+    function interpolate(text, vars) {
+      if (!vars) return text
+      let out = text
+      for (const [key, value] of Object.entries(vars))
+        out = out.split(`{${key}}`).join(String(value))
+      return out
+    }
+    function t(key, vars) {
+      if (hostTranslate)
+        try {
+          const viaHost = hostTranslate(key, vars)
+          if (viaHost && viaHost !== key) return viaHost
+        } catch {}
+      return interpolate(
+        (MESSAGES[activeLocale] ?? MESSAGES.zh)[key] ?? MESSAGES.zh[key] ?? key,
+        vars,
+      )
+    }
+    function normalizeLocale(raw) {
+      return typeof raw === 'string' && raw.toLowerCase().startsWith('en') ? 'en' : 'zh'
+    }
+    // src/client/api.ts
+    /**
+     * 面板 HTTP 客户端：同源相对路径、桌面端标记头、GET 10s / 写 15s 超时、
+     * 内存 ETag 缓存（If-None-Match → 304 复用）、AbortController 取消、统一错误码。
+     */
+    var GET_TIMEOUT_MS = 1e4
+    var WRITE_TIMEOUT_MS = 15e3
+    var DESKTOP_MARKER = 'x-dsh-tg-desktop'
+    var ApiError = class extends Error {
+      status
+      code
+      constructor(status, code, message) {
+        super(message ?? code)
+        this.status = status
+        this.code = code
+        this.name = 'ApiError'
+      }
+    }
+    var getCache = /* @__PURE__ */ new Map()
+    function isAborted(err) {
+      return err instanceof ApiError && err.code === 'ABORTED'
+    }
+    function makeAbort(external, ms) {
+      const controller = new AbortController()
+      let timedOut = false
+      const timer = setTimeout(() => {
+        timedOut = true
+        controller.abort()
+      }, ms)
+      const onAbort = () => controller.abort()
+      if (external) {
+        if (external.aborted) controller.abort()
+        else external.addEventListener('abort', onAbort, { once: true })
+      }
+      return {
+        signal: controller.signal,
+        done: () => {
+          clearTimeout(timer)
+          external?.removeEventListener('abort', onAbort)
+        },
+        timedOut: () => timedOut,
+      }
+    }
+    async function readEnvelope(res) {
+      try {
+        return await res.json()
+      } catch {
+        return null
+      }
+    }
+    /** GET 请求：成功缓存 ETag；命中 304 复用缓存数据。 */
+    async function apiGet(path, opts = {}) {
+      const cached = getCache.get(path)
+      const headers = {
+        accept: 'application/json',
+        [DESKTOP_MARKER]: '1',
+      }
+      if (cached && !opts.force) headers['if-none-match'] = cached.etag
+      const guard = makeAbort(opts.signal, GET_TIMEOUT_MS)
+      try {
+        const res = await fetch(path, {
+          method: 'GET',
+          headers,
+          signal: guard.signal,
+          credentials: 'same-origin',
+          cache: 'no-store',
+        })
+        if (res.status === 304 && cached) return cached.data
+        const payload = await readEnvelope(res)
+        if (!res.ok || !payload || payload.ok !== true)
+          throw new ApiError(res.status, payload?.code ?? 'GW-E-604', payload?.message)
+        const etag = res.headers.get('etag') ?? ''
+        if (etag)
+          getCache.set(path, {
+            etag,
+            data: payload.data,
+          })
+        else getCache.delete(path)
+        return payload.data
+      } catch (err) {
+        if (err instanceof ApiError) throw err
+        if (opts.signal?.aborted) throw new ApiError(0, 'ABORTED')
+        throw new ApiError(0, guard.timedOut() ? 'GW-E-604' : 'GW-E-604')
+      } finally {
+        guard.done()
+      }
+    }
+    /** 写请求（POST/PUT/DELETE）：不自动重放；成功后清空读缓存。 */
+    async function apiWrite(method, path, body, opts = {}) {
+      const headers = {
+        accept: 'application/json',
+        [DESKTOP_MARKER]: '1',
+      }
+      if (method !== 'DELETE' || body !== void 0) headers['content-type'] = 'application/json'
+      if (opts.ifMatch !== void 0) headers['if-match'] = String(opts.ifMatch)
+      const guard = makeAbort(opts.signal, WRITE_TIMEOUT_MS)
+      try {
+        const res = await fetch(path, {
+          method,
+          headers,
+          body: body === void 0 ? void 0 : JSON.stringify(body),
+          signal: guard.signal,
+          credentials: 'same-origin',
+          cache: 'no-store',
+        })
+        const payload = await readEnvelope(res)
+        if (!res.ok || !payload || payload.ok !== true)
+          throw new ApiError(res.status, payload?.code ?? 'GW-E-604', payload?.message)
+        getCache.clear()
+        return payload.data
+      } catch (err) {
+        if (err instanceof ApiError) throw err
+        if (opts.signal?.aborted) throw new ApiError(0, 'ABORTED')
+        throw new ApiError(0, guard.timedOut() ? 'GW-E-604' : 'GW-E-604')
+      } finally {
+        guard.done()
+      }
+    }
+    var API = {
+      status: '/api/tool-gateway/status',
+      sessions: '/api/tool-gateway/sessions',
+      pool: '/api/tool-gateway/pool',
+      explain: '/api/tool-gateway/explain',
+      unlock: '/api/tool-gateway/unlock',
+      deny: '/api/tool-gateway/deny',
+      undeny: '/api/tool-gateway/undeny',
+      audit: '/api/tool-gateway/audit',
+      config: '/api/tool-gateway/config',
+      workspaces: '/api/tool-gateway/workspaces',
+    }
+    function workspacePath(idx) {
+      return `${API.workspaces}/${encodeURIComponent(idx)}`
+    }
+    function errorText(err) {
+      if (err instanceof ApiError)
+        return {
+          code: err.code,
+          status: err.status,
+        }
+      return {
+        code: 'GW-E-604',
+        status: 0,
+      }
+    }
+    // src/client/ui.ts
+    /** 通用 UI 基元 + 宿主主题变量样式（仅 `--dsw-*` 变量 + 回退值，不硬编码散落色值）。 */
+    function Badge(props) {
+      return h(
+        'span',
+        {
+          className: `tg-badge tg-badge--${props.kind ?? 'muted'}`,
+          title: props.title,
+        },
+        props.children,
+      )
+    }
+    function Button(props) {
+      return h(
+        'button',
+        {
+          type: props.type ?? 'button',
+          className: `tg-btn tg-btn--${props.variant ?? 'default'}`,
+          disabled: props.disabled,
+          title: props.title,
+          'aria-label': props.ariaLabel,
+          onClick: props.disabled ? void 0 : props.onClick,
+        },
+        props.children,
+      )
+    }
+    function Card(props) {
+      return h(
+        'section',
+        { className: `tg-card${props.className ? ` ${props.className}` : ''}` },
+        props.title !== void 0
+          ? h(
+              'div',
+              { className: 'tg-card-head' },
+              h('h3', { className: 'tg-card-title' }, props.title),
+              props.actions ? h('div', { className: 'tg-card-actions' }, props.actions) : null,
+            )
+          : null,
+        props.children,
+      )
+    }
+    function Empty(props) {
+      return h(
+        'div',
+        { className: 'tg-empty' },
+        h('p', { className: 'tg-empty-text' }, props.text),
+        props.children ?? null,
+      )
+    }
+    function ErrorBox(props) {
+      return h(
+        'div',
+        {
+          className: 'tg-error',
+          role: 'alert',
+        },
+        h('span', null, t('gateway.error.code', { code: props.code })),
+        props.onRetry
+          ? h(
+              Button,
+              {
+                variant: 'ghost',
+                onClick: props.onRetry,
+              },
+              t('gateway.error.retry'),
+            )
+          : null,
+      )
+    }
+    function Skeleton(props) {
+      const n = props.cards ?? 3
+      const items = []
+      for (let i = 0; i < n; i += 1)
+        items.push(
+          h('div', {
+            key: `sk-${i}`,
+            className: 'tg-skeleton tg-card',
+          }),
+        )
+      return h(
+        'div',
+        {
+          className: 'tg-grid',
+          'aria-busy': 'true',
+          'aria-label': t('gateway.loading'),
+        },
+        items,
+      )
+    }
+    function ProgressBar(props) {
+      const max = props.max > 0 ? props.max : 1
+      const ratio = Math.max(0, Math.min(1, props.value / max))
+      const pct = Math.round(ratio * 100)
+      return h(
+        'div',
+        {
+          className: 'tg-progress',
+          role: 'progressbar',
+          'aria-valuemin': 0,
+          'aria-valuemax': max,
+          'aria-valuenow': props.value,
+          'aria-label': props.label ?? 'progress',
+        },
+        h('div', {
+          className: `tg-progress-fill${props.warn || ratio >= 0.8 ? ' tg-progress-fill--warn' : ''}`,
+          style: { width: `${pct}%` },
+        }),
+      )
+    }
+    function Modal(props) {
+      const ref = useR(null)
+      useE(() => {
+        const previous = typeof document !== 'undefined' ? document.activeElement : null
+        const node = ref.current
+        const focusables = () => {
+          if (!node) return []
+          return Array.from(
+            node.querySelectorAll(
+              'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+            ),
+          ).filter((el) => !el.hasAttribute('disabled'))
+        }
+        const first = focusables()[0]
+        if (first) first.focus()
+        else if (node) node.focus()
+        const onKey = (ev) => {
+          if (ev.key === 'Escape') {
+            ev.preventDefault()
+            props.onClose()
+            return
+          }
+          if (ev.key === 'Tab') {
+            const list = focusables()
+            if (list.length === 0) return
+            const firstEl = list[0]
+            const lastEl = list[list.length - 1]
+            if (ev.shiftKey && document.activeElement === firstEl) {
+              ev.preventDefault()
+              lastEl.focus()
+            } else if (!ev.shiftKey && document.activeElement === lastEl) {
+              ev.preventDefault()
+              firstEl.focus()
+            }
+          }
+        }
+        document.addEventListener('keydown', onKey)
+        return () => {
+          document.removeEventListener('keydown', onKey)
+          if (previous && typeof previous.focus === 'function') previous.focus()
+        }
+      }, [])
+      return h(
+        'div',
+        {
+          className: 'tg-overlay',
+          onMouseDown: (ev) => {
+            if (ev.target === ev.currentTarget) props.onClose()
+          },
+        },
+        h(
+          'div',
+          {
+            className: 'tg-modal',
+            role: 'dialog',
+            'aria-modal': 'true',
+            'aria-label': props.title,
+            ref,
+            tabIndex: -1,
+          },
+          h(
+            'div',
+            { className: 'tg-modal-head' },
+            h('h3', { className: 'tg-modal-title' }, props.title),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'tg-iconbtn',
+                'aria-label': t('gateway.action.close'),
+                onClick: props.onClose,
+              },
+              '×',
+            ),
+          ),
+          h('div', { className: 'tg-modal-body' }, props.children),
+          props.footer ? h('div', { className: 'tg-modal-foot' }, props.footer) : null,
+        ),
+      )
+    }
+    function ConfirmModal(props) {
+      const cancelRef = useR(null)
+      useE(() => {
+        cancelRef.current?.focus()
+      }, [])
+      return h(
+        Modal,
+        {
+          title: props.title ?? t('gateway.action.confirm'),
+          onClose: props.onCancel,
+          footer: [
+            h(
+              'button',
+              {
+                key: 'cancel',
+                type: 'button',
+                ref: cancelRef,
+                className: 'tg-btn tg-btn--default',
+                onClick: props.onCancel,
+              },
+              t('gateway.action.cancel'),
+            ),
+            h(
+              'button',
+              {
+                key: 'ok',
+                type: 'button',
+                className: `tg-btn tg-btn--${props.danger ? 'danger' : 'primary'}`,
+                onClick: props.onConfirm,
+              },
+              props.confirmLabel ?? t('gateway.action.confirm'),
+            ),
+          ],
+        },
+        h('p', { className: 'tg-modal-message' }, props.message),
+      )
+    }
+    function ToastHost(props) {
+      return h(
+        'div',
+        {
+          className: 'tg-toast-host',
+          'aria-live': 'polite',
+          'aria-atomic': 'true',
+        },
+        props.toast
+          ? h(
+              'div',
+              {
+                key: props.toast.id,
+                className: `tg-toast tg-toast--${props.toast.kind}`,
+                role: props.toast.kind === 'error' ? 'alert' : 'status',
+              },
+              h('span', { className: 'tg-toast-text' }, props.toast.text),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'tg-iconbtn',
+                  'aria-label': t('gateway.action.close'),
+                  onClick: props.onClose,
+                },
+                '×',
+              ),
+            )
+          : null,
+      )
+    }
+    function Drawer(props) {
+      const ref = useR(null)
+      useE(() => {
+        const previous = typeof document !== 'undefined' ? document.activeElement : null
+        ref.current?.focus()
+        const onKey = (ev) => {
+          if (ev.key === 'Escape') {
+            ev.preventDefault()
+            props.onClose()
+          }
+        }
+        document.addEventListener('keydown', onKey)
+        return () => {
+          document.removeEventListener('keydown', onKey)
+          if (previous && typeof previous.focus === 'function') previous.focus()
+        }
+      }, [])
+      return h(
+        'div',
+        {
+          className: 'tg-drawer-overlay',
+          onMouseDown: (ev) => {
+            if (ev.target === ev.currentTarget) props.onClose()
+          },
+        },
+        h(
+          'aside',
+          {
+            className: 'tg-drawer',
+            role: 'dialog',
+            'aria-modal': 'true',
+            'aria-label': props.title,
+            ref,
+            tabIndex: -1,
+          },
+          h(
+            'div',
+            { className: 'tg-drawer-head' },
+            h('h3', { className: 'tg-drawer-title' }, props.title),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'tg-iconbtn',
+                'aria-label': t('gateway.action.close'),
+                onClick: props.onClose,
+              },
+              '×',
+            ),
+          ),
+          h('div', { className: 'tg-drawer-body' }, props.children),
+        ),
+      )
+    }
+    var STYLE_ID = 'dsh-plugin-anicgate-panel-style'
+    var CSS = `
+.tg-root { color: var(--dsw-text-1, #1f2328); font-size: 14px; line-height: 1.5; max-width: 1200px; margin: 0 auto; padding: 16px 24px 88px; box-sizing: border-box; }
+.tg-root *, .tg-overlay *, .tg-drawer-overlay * { box-sizing: border-box; }
+.tg-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.tg-title { font-size: 20px; font-weight: 600; margin: 0 8px 0 0; }
+.tg-subtitle { color: var(--dsw-text-3, #6e7781); font-size: 12px; margin-right: 8px; }
+.tg-spacer { flex: 1 1 auto; }
+.tg-select, .tg-input, .tg-textarea { background: var(--dsw-surface-1, #fff); color: var(--dsw-text-1, #1f2328); border: 1px solid var(--dsw-border-1, #d0d7de); border-radius: var(--dsw-radius-m, 8px); padding: 4px 8px; font: inherit; }
+.tg-input:focus-visible, .tg-select:focus-visible, .tg-btn:focus-visible, .tg-tab:focus-visible, .tg-iconbtn:focus-visible, .tg-row:focus-visible, .tg-group:focus-visible { outline: 2px solid var(--dsw-color-accent, #0969da); outline-offset: 1px; }
+.tg-card { background: var(--dsw-surface-1, #fff); color: var(--dsw-text-1, #1f2328); border: 1px solid var(--dsw-border-1, #d0d7de); border-radius: var(--dsw-radius-m, 8px); padding: 12px 16px; margin-bottom: 12px; }
+.tg-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.tg-card-title { font-size: 16px; font-weight: 600; margin: 0; }
+.tg-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.tg-kv { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; font-size: 13px; }
+.tg-kv-k { color: var(--dsw-text-3, #6e7781); }
+.tg-kv-v { font-variant-numeric: tabular-nums; text-align: right; }
+.tg-badge { display: inline-flex; align-items: center; gap: 2px; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid currentColor; white-space: nowrap; }
+.tg-badge--success { color: var(--dsw-color-success, #1a7f37); }
+.tg-badge--warning { color: var(--dsw-color-warning, #9a6700); }
+.tg-badge--danger { color: var(--dsw-color-danger, #cf222e); }
+.tg-badge--muted { color: var(--dsw-text-3, #6e7781); }
+.tg-badge--info { color: var(--dsw-color-accent, #0969da); }
+.tg-btn { border: 1px solid var(--dsw-border-1, #d0d7de); background: var(--dsw-surface-1, #fff); color: var(--dsw-text-1, #1f2328); border-radius: var(--dsw-radius-s, 6px); padding: 4px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.tg-btn:hover:not(:disabled) { background: var(--dsw-surface-2, #f6f8fa); }
+.tg-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.tg-btn--primary { background: var(--dsw-color-accent, #0969da); border-color: var(--dsw-color-accent, #0969da); color: var(--dsw-text-on-accent, #fff); }
+.tg-btn--primary:hover:not(:disabled) { filter: brightness(1.06); background: var(--dsw-color-accent, #0969da); }
+.tg-btn--danger { color: var(--dsw-color-danger, #cf222e); border-color: var(--dsw-color-danger, #cf222e); }
+.tg-btn--ghost { border-color: transparent; background: transparent; }
+.tg-iconbtn { border: none; background: transparent; color: inherit; font-size: 18px; line-height: 1; cursor: pointer; padding: 2px 6px; border-radius: var(--dsw-radius-s, 6px); }
+.tg-banner { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--dsw-radius-m, 8px); border: 1px solid var(--dsw-color-warning, #9a6700); color: var(--dsw-color-warning, #9a6700); margin-bottom: 12px; background: var(--dsw-surface-1, #fff); }
+.tg-banner--danger { border-color: var(--dsw-color-danger, #cf222e); color: var(--dsw-color-danger, #cf222e); }
+.tg-banner--info { border-color: var(--dsw-border-1, #d0d7de); color: var(--dsw-text-2, #57606a); }
+.tg-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--dsw-border-1, #d0d7de); margin-bottom: 12px; }
+.tg-tab { border: none; border-bottom: 2px solid transparent; background: transparent; color: var(--dsw-text-2, #57606a); padding: 6px 12px; font: inherit; cursor: pointer; border-radius: var(--dsw-radius-s, 6px) var(--dsw-radius-s, 6px) 0 0; }
+.tg-tab[aria-selected="true"] { color: var(--dsw-text-1, #1f2328); border-bottom-color: var(--dsw-color-accent, #0969da); font-weight: 600; }
+.tg-empty { padding: 24px; text-align: center; color: var(--dsw-text-3, #6e7781); border: 1px dashed var(--dsw-border-1, #d0d7de); border-radius: var(--dsw-radius-m, 8px); }
+.tg-error { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--dsw-color-danger, #cf222e); color: var(--dsw-color-danger, #cf222e); border-radius: var(--dsw-radius-m, 8px); margin-bottom: 12px; }
+.tg-skeleton { height: 96px; background: linear-gradient(90deg, var(--dsw-surface-2, #f6f8fa), var(--dsw-surface-1, #fff), var(--dsw-surface-2, #f6f8fa)); background-size: 200% 100%; animation: tg-shimmer 1.4s infinite; }
+@keyframes tg-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.tg-progress { height: 8px; border-radius: 999px; background: var(--dsw-surface-2, #f6f8fa); border: 1px solid var(--dsw-border-1, #d0d7de); overflow: hidden; }
+.tg-progress-fill { height: 100%; background: var(--dsw-color-success, #1a7f37); transition: width 0.2s ease; }
+.tg-progress-fill--warn { background: var(--dsw-color-warning, #9a6700); }
+.tg-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tg-table th, .tg-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--dsw-border-1, #d0d7de); vertical-align: top; }
+.tg-table th { color: var(--dsw-text-3, #6e7781); font-weight: 500; white-space: nowrap; }
+.tg-table-wrap { overflow-x: auto; }
+.tg-row-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.tg-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.tg-overlay, .tg-drawer-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); z-index: 1000; display: flex; align-items: center; justify-content: center; }
+.tg-drawer-overlay { justify-content: flex-end; align-items: stretch; }
+.tg-modal { background: var(--dsw-surface-1, #fff); color: var(--dsw-text-1, #1f2328); border: 1px solid var(--dsw-border-1, #d0d7de); border-radius: var(--dsw-radius-m, 8px); width: min(520px, 92vw); max-height: 86vh; display: flex; flex-direction: column; box-shadow: 0 8px 32px rgba(0,0,0,0.2); }
+.tg-modal-head, .tg-drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--dsw-border-1, #d0d7de); }
+.tg-modal-title, .tg-drawer-title { margin: 0; font-size: 16px; }
+.tg-modal-body, .tg-drawer-body { padding: 12px 16px; overflow-y: auto; flex: 1 1 auto; }
+.tg-modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--dsw-border-1, #d0d7de); }
+.tg-drawer { background: var(--dsw-surface-1, #fff); color: var(--dsw-text-1, #1f2328); width: min(440px, 94vw); display: flex; flex-direction: column; border-left: 1px solid var(--dsw-border-1, #d0d7de); box-shadow: -8px 0 24px rgba(0,0,0,0.18); }
+.tg-toast-host { position: fixed; right: 16px; bottom: 16px; z-index: 1100; display: flex; flex-direction: column; gap: 8px; }
+.tg-toast { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--dsw-radius-m, 8px); border: 1px solid var(--dsw-border-1, #d0d7de); background: var(--dsw-surface-1, #fff); box-shadow: 0 4px 16px rgba(0,0,0,0.16); max-width: 420px; }
+.tg-toast--success { border-color: var(--dsw-color-success, #1a7f37); color: var(--dsw-color-success, #1a7f37); }
+.tg-toast--error { border-color: var(--dsw-color-danger, #cf222e); color: var(--dsw-color-danger, #cf222e); }
+.tg-tabs-wrap { position: relative; }
+.tg-ws-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.tg-ws-pill { cursor: pointer; border: 1px solid var(--dsw-border-1, #d0d7de); background: var(--dsw-surface-1, #fff); color: var(--dsw-text-1, #1f2328); border-radius: 999px; padding: 2px 10px; font-size: 12px; display: inline-flex; align-items: center; gap: 4px; }
+.tg-ws-pill[aria-pressed="true"] { border-color: var(--dsw-color-accent, #0969da); color: var(--dsw-color-accent, #0969da); font-weight: 600; }
+.tg-scope { border: 1px solid var(--dsw-border-1, #d0d7de); border-radius: var(--dsw-radius-m, 8px); padding: 8px 12px; margin-bottom: 12px; }
+.tg-scope summary { cursor: pointer; font-weight: 500; }
+.tg-scope-group { margin-top: 8px; }
+.tg-scope-group-title { font-size: 12px; color: var(--dsw-text-3, #6e7781); margin-bottom: 4px; }
+.tg-chips { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.tg-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+.tg-vlist { border: 1px solid var(--dsw-border-1, #d0d7de); border-radius: var(--dsw-radius-m, 8px); overflow: auto; max-height: 480px; background: var(--dsw-surface-1, #fff); }
+.tg-vlist-inner { position: relative; width: 100%; }
+.tg-vrow { position: absolute; left: 0; right: 0; height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-bottom: 1px solid var(--dsw-border-1, #d0d7de); font-size: 13px; }
+.tg-vrow--group { background: var(--dsw-surface-2, #f6f8fa); font-weight: 600; gap: 6px; }
+.tg-vrow--out { opacity: 0.62; }
+.tg-vrow-name { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tg-vrow-tags { flex: 0 1 140px; color: var(--dsw-text-3, #6e7781); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tg-vrow-tokens { flex: 0 0 64px; text-align: right; font-variant-numeric: tabular-nums; color: var(--dsw-text-3, #6e7781); font-size: 12px; }
+.tg-vrow-seg { flex: 0 0 auto; display: inline-flex; border: 1px solid var(--dsw-border-1, #d0d7de); border-radius: var(--dsw-radius-s, 6px); overflow: hidden; }
+.tg-seg-btn { border: none; background: transparent; color: var(--dsw-text-2, #57606a); padding: 2px 8px; font-size: 12px; cursor: pointer; font-family: inherit; }
+.tg-seg-btn + .tg-seg-btn { border-left: 1px solid var(--dsw-border-1, #d0d7de); }
+.tg-seg-btn[aria-checked="true"] { background: var(--dsw-surface-2, #f6f8fa); color: var(--dsw-text-1, #1f2328); font-weight: 600; }
+.tg-seg-btn[aria-checked="true"][data-state="pinned"] { color: var(--dsw-color-accent, #0969da); }
+.tg-seg-btn[aria-checked="true"][data-state="denied"] { color: var(--dsw-color-danger, #cf222e); }
+.tg-savebar { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; background: var(--dsw-surface-1, #fff); border: 1px solid var(--dsw-border-1, #d0d7de); border-radius: var(--dsw-radius-m, 8px); box-shadow: 0 -2px 12px rgba(0,0,0,0.12); margin-top: 8px; z-index: 5; }
+.tg-savebar-hint { font-size: 12px; color: var(--dsw-text-3, #6e7781); flex: 1 1 240px; }
+.tg-muted { color: var(--dsw-text-3, #6e7781); font-size: 12px; }
+.tg-pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; background: var(--dsw-surface-2, #f6f8fa); border: 1px solid var(--dsw-border-1, #d0d7de); border-radius: var(--dsw-radius-s, 6px); padding: 8px; margin: 4px 0; max-height: 260px; overflow: auto; }
+.tg-list { margin: 4px 0; padding-left: 18px; font-size: 13px; }
+.tg-section-title { font-size: 13px; font-weight: 600; margin: 10px 0 4px; }
+.tg-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 16px; }
+.tg-field { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.tg-field-label { color: var(--dsw-text-2, #57606a); }
+.tg-diff-add { color: var(--dsw-color-success, #1a7f37); }
+.tg-diff-del { color: var(--dsw-color-danger, #cf222e); }
+@media (prefers-reduced-motion: reduce) { .tg-progress-fill, .tg-skeleton { transition: none; animation: none; } }
+@media (max-width: 720px) { .tg-root { padding: 12px 12px 96px; } .tg-vrow-tags { display: none; } }
+`
+    /** 注入面板样式（幂等）；返回清理函数（宿主卸载时移除）。 */
+    function ensureStyles() {
+      if (typeof document === 'undefined') return () => void 0
+      let style = document.getElementById(STYLE_ID)
+      if (!style) {
+        style = document.createElement('style')
+        style.id = STYLE_ID
+        style.textContent = CSS
+        document.head.appendChild(style)
+      }
+      return () => {
+        try {
+          style?.remove()
+        } catch {}
+      }
+    }
+    /** 侧栏图标（内联 SVG，currentColor，≤2KB）。 */
+    function GatewayIcon(props) {
+      const size = props.size ?? 16
+      return h(
+        'svg',
+        {
+          width: size,
+          height: size,
+          viewBox: '0 0 24 24',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 2,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+          'aria-hidden': 'true',
+        },
+        h('path', {
+          key: 'p1',
+          d: 'M4 7h10M4 12h6M4 17h16',
+        }),
+        h('circle', {
+          key: 'c1',
+          cx: 18,
+          cy: 7,
+          r: 2.5,
+        }),
+        h('circle', {
+          key: 'c2',
+          cx: 15,
+          cy: 12,
+          r: 2.5,
+        }),
+      )
+    }
+    // src/client/pages/Overview.ts
+    /** 总览页：网关状态与能力、池统计、工作空间概况、预算仪表、稳定度。 */
+    var CAP_KEYS = [
+      'restrict',
+      'guard',
+      'preExecute',
+      'toolsChange',
+      'preStep',
+      'getAll',
+      'schemas',
+      'rootRead',
+      'deferLoading',
+      'tokenCounter',
+      'webServer',
+      'workingDirectory',
+    ]
+    function num(v, fallback) {
+      return typeof v === 'number' && Number.isFinite(v) ? v : fallback
+    }
+    function OverviewPage(props) {
+      const { status, refreshKey } = props
+      const [cfg, setCfg] = useS(null)
+      const [cfgErr, setCfgErr] = useS(null)
+      const [retryIn, setRetryIn] = useS(0)
+      useE(() => {
+        const ctrl = new AbortController()
+        apiGet(API.config, { signal: ctrl.signal })
+          .then((env) => {
+            setCfg(env)
+            setCfgErr(null)
+          })
+          .catch((err) => {
+            if (!isAborted(err)) setCfgErr(errorText(err).code)
+          })
+        return () => ctrl.abort()
+      }, [refreshKey])
+      useE(() => {
+        const ms = status.gateway.degradedRetryInMs
+        if (!ms || ms <= 0) {
+          setRetryIn(0)
+          return
+        }
+        setRetryIn(Math.ceil(ms / 1e3))
+        const timer = setInterval(() => setRetryIn((s) => (s > 0 ? s - 1 : 0)), 1e3)
+        return () => clearInterval(timer)
+      }, [status.gateway.degradedRetryInMs, status.gateway.degraded])
+      const gw = status.gateway
+      const pool = status.pool
+      const ws = gw.workspaces
+      const session = status.session
+      const rawCfg = cfg?.config ?? {}
+      const maxActiveTokens = num(rawCfg.maxActiveTokens, 12e3)
+      const maxActiveTools = num(rawCfg.maxActiveTools, 60)
+      const tokenWarnRatio = num(rawCfg.tokenWarnRatio, 0.8)
+      const tokenUsed = session?.tokenEstimate ?? 0
+      const tokenWarn = tokenUsed >= maxActiveTokens * tokenWarnRatio
+      const capItems = CAP_KEYS.map((key) =>
+        h(
+          'span',
+          {
+            key,
+            className: 'tg-chip',
+            title: `${key}: ${gw.capabilities[key] ? t('gateway.overview.capOn') : t('gateway.overview.capOff')}`,
+          },
+          h(
+            Badge,
+            { kind: gw.capabilities[key] ? 'success' : 'muted' },
+            `${key} · ${gw.capabilities[key] ? t('gateway.overview.capOn') : t('gateway.overview.capOff')}`,
+          ),
+        ),
+      )
+      return h(
+        'div',
+        null,
+        gw.degraded
+          ? h(
+              'div',
+              {
+                className: 'tg-banner',
+                role: 'status',
+              },
+              h(
+                'span',
+                null,
+                t('gateway.degraded.title', { reason: gw.degradedReason ?? 'UNKNOWN' }),
+              ),
+              retryIn > 0
+                ? h('span', null, `· ${t('gateway.degraded.retry', { sec: retryIn })}`)
+                : null,
+            )
+          : null,
+        h(
+          'div',
+          { className: 'tg-grid' },
+          h(
+            Card,
+            { title: t('gateway.overview.caps') },
+            h(
+              'div',
+              { className: 'tg-kv' },
+              h(
+                'span',
+                { className: 'tg-kv-k' },
+                t('gateway.overview.version', {
+                  version: gw.version,
+                  api: gw.apiVersion,
+                }),
+              ),
+            ),
+            h(
+              'div',
+              {
+                className: 'tg-row-actions',
+                style: { margin: '6px 0' },
+              },
+              h(
+                Badge,
+                {
+                  key: 'en',
+                  kind: gw.enabled ? 'success' : 'muted',
+                },
+                gw.enabled ? t('gateway.state.enabled') : t('gateway.state.disabled'),
+              ),
+              h(
+                Badge,
+                {
+                  key: 'mode',
+                  kind: gw.mode === 'scope-restrict' ? 'info' : 'warning',
+                },
+                t(`gateway.mode.${gw.mode}`),
+              ),
+              h(
+                Badge,
+                {
+                  key: 'deg',
+                  kind: gw.degraded ? 'danger' : 'success',
+                },
+                gw.degraded ? 'degraded' : 'ok',
+              ),
+            ),
+            h(
+              'div',
+              {
+                className: 'tg-chips',
+                style: { marginTop: '8px' },
+              },
+              capItems,
+            ),
+          ),
+          h(
+            Card,
+            { title: t('gateway.overview.pool') },
+            h(
+              'div',
+              { className: 'tg-kv' },
+              h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.total')),
+              h('span', { className: 'tg-kv-v' }, String(pool.total)),
+            ),
+            h(
+              'div',
+              { className: 'tg-kv' },
+              h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.available')),
+              h('span', { className: 'tg-kv-v' }, String(pool.available)),
+            ),
+            h(
+              'div',
+              { className: 'tg-kv' },
+              h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.managed')),
+              h('span', { className: 'tg-kv-v' }, String(pool.managed)),
+            ),
+            h(
+              'div',
+              { className: 'tg-kv' },
+              h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.unmanaged')),
+              h('span', { className: 'tg-kv-v' }, String(pool.unmanaged)),
+            ),
+            h(
+              'div',
+              { className: 'tg-kv' },
+              h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.pending')),
+              h('span', { className: 'tg-kv-v' }, String(pool.pending)),
+            ),
+            h(
+              'div',
+              { className: 'tg-kv' },
+              h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.overflow')),
+              h('span', { className: 'tg-kv-v' }, String(pool.overflow)),
+            ),
+            h(
+              'div',
+              { className: 'tg-kv' },
+              h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.tokens')),
+              h('span', { className: 'tg-kv-v' }, String(pool.tokenEstimateTotal)),
+            ),
+            h(ProgressBar, {
+              value: pool.managed,
+              max: Math.max(1, pool.total),
+              label: t('gateway.overview.pool.managed'),
+            }),
+          ),
+          h(
+            Card,
+            { title: t('gateway.overview.workspaces') },
+            h(
+              'div',
+              { className: 'tg-kv' },
+              h('span', { className: 'tg-kv-k' }, t('gateway.overview.ws.total')),
+              h('span', { className: 'tg-kv-v' }, String(ws?.total ?? 0)),
+            ),
+            h(
+              'div',
+              { className: 'tg-kv' },
+              h('span', { className: 'tg-kv-k' }, t('gateway.overview.ws.configured')),
+              h('span', { className: 'tg-kv-v' }, String(ws?.configured ?? 0)),
+            ),
+            h(
+              'div',
+              { className: 'tg-kv' },
+              h('span', { className: 'tg-kv-k' }, t('gateway.overview.ws.degraded')),
+              h(
+                'span',
+                { className: 'tg-kv-v' },
+                ws?.degraded
+                  ? h(Badge, { kind: 'danger' }, ws.degraded)
+                  : t('gateway.overview.ws.normal'),
+              ),
+            ),
+          ),
+          h(
+            Card,
+            { title: t('gateway.overview.budget') },
+            session
+              ? [
+                  h(
+                    'p',
+                    { key: 'line' },
+                    t('gateway.overview.budget.used', {
+                      used: tokenUsed,
+                      max: maxActiveTokens,
+                    }),
+                  ),
+                  h(ProgressBar, {
+                    key: 'bar',
+                    value: tokenUsed,
+                    max: maxActiveTokens,
+                    warn: tokenWarn,
+                    label: 'tokens',
+                  }),
+                  h(
+                    'div',
+                    {
+                      key: 'meta',
+                      className: 'tg-kv',
+                      style: { marginTop: '6px' },
+                    },
+                    h('span', { className: 'tg-kv-k' }, 'activeSet'),
+                    h(
+                      'span',
+                      { className: 'tg-kv-v' },
+                      `${session.activeSet.length} / ${maxActiveTools}`,
+                    ),
+                  ),
+                  session.overBudget
+                    ? h(
+                        'div',
+                        {
+                          key: 'over',
+                          className: 'tg-banner tg-banner--danger',
+                          role: 'status',
+                        },
+                        t('gateway.overview.budget.over'),
+                      )
+                    : null,
+                ]
+              : h(
+                  'p',
+                  {
+                    key: 'empty',
+                    className: 'tg-muted',
+                  },
+                  t('gateway.overview.budget.noData'),
+                ),
+            cfgErr ? h(ErrorBox, { code: cfgErr }) : null,
+          ),
+          h(
+            Card,
+            { title: t('gateway.overview.stability') },
+            session
+              ? [
+                  h(
+                    'div',
+                    {
+                      key: 'fp',
+                      className: 'tg-kv',
+                    },
+                    h(
+                      'span',
+                      { className: 'tg-kv-k' },
+                      t('gateway.overview.stability.fingerprint'),
+                    ),
+                    h(
+                      'span',
+                      {
+                        className: 'tg-kv-v',
+                        title: session.fingerprint,
+                      },
+                      session.fingerprint ? session.fingerprint.slice(0, 12) : '—',
+                    ),
+                  ),
+                  h(
+                    'div',
+                    {
+                      key: 'st',
+                      className: 'tg-kv',
+                    },
+                    h('span', { className: 'tg-kv-k' }, t('gateway.overview.stability.streak')),
+                    h('span', { className: 'tg-kv-v' }, String(session.cacheHitStreak)),
+                  ),
+                  h(
+                    'div',
+                    {
+                      key: 'ch',
+                      className: 'tg-kv',
+                    },
+                    h('span', { className: 'tg-kv-k' }, t('gateway.overview.stability.changes')),
+                    h('span', { className: 'tg-kv-v' }, String(session.fingerprintChanges)),
+                  ),
+                  h(
+                    'div',
+                    {
+                      key: 'cd',
+                      className: 'tg-kv',
+                    },
+                    h('span', { className: 'tg-kv-k' }, t('gateway.overview.stability.cooldown')),
+                    h('span', { className: 'tg-kv-v' }, String(session.cooldownRemaining)),
+                  ),
+                ]
+              : h(
+                  'p',
+                  {
+                    key: 'none',
+                    className: 'tg-muted',
+                  },
+                  t('gateway.overview.stability.none'),
+                ),
+          ),
+        ),
+      )
+    }
+    // src/client/i18n/reasons.ts
+    /**
+     * 原因码 / 阻塞码 → 自然语言映射（集中维护，组件不得散落硬编码；括号保留原始码便于排障）。
+     * 覆盖 BlockCode（04 §5）、WorkspaceConflictCode、ReasonType 与常见 GW-E-xxx。
+     */
+    var REASON_LABELS = {
+      NOT_REGISTERED: {
+        zh: '工具未注册',
+        en: 'Tool not registered',
+      },
+      UNAVAILABLE: {
+        zh: '工具暂不可用',
+        en: 'Tool unavailable',
+      },
+      USER_DENIED: {
+        zh: '被用户禁用',
+        en: 'Denied by user',
+      },
+      SUSPENDED: {
+        zh: '挂起中',
+        en: 'Suspended',
+      },
+      UNMANAGED: {
+        zh: '未纳管工具',
+        en: 'Unmanaged tool',
+      },
+      WORKSPACE_DENIED: {
+        zh: '工作空间策略禁止',
+        en: 'Denied by workspace policy',
+      },
+      WORKSPACE_SCOPE_BLOCKED: {
+        zh: '不在工作空间允许范围',
+        en: 'Outside workspace allowed scope',
+      },
+      MANUAL_ONLY: {
+        zh: '仅允许手动解锁',
+        en: 'Manual unlock only',
+      },
+      STEP_CAP: {
+        zh: '达到单步解锁上限',
+        en: 'Per-step unlock cap reached',
+      },
+      COOLDOWN: {
+        zh: '冷却中',
+        en: 'In cooldown',
+      },
+      BLOCKED_BY_MAX_ACTIVE: {
+        zh: '达到可见工具上限',
+        en: 'Max active tools reached',
+      },
+      BLOCKED_BY_TOKEN_BUDGET: {
+        zh: '达到 token 预算上限',
+        en: 'Token budget reached',
+      },
+      AUTO_UNLOCK_DISABLED: {
+        zh: '自动解锁已关闭',
+        en: 'Auto-unlock disabled',
+      },
+      FILTER_DISABLED: {
+        zh: '筛选未启用',
+        en: 'Filter disabled',
+      },
+      WORKSPACE_PINNED_DENIED: {
+        zh: '常驻与禁止冲突',
+        en: 'Pinned and denied conflict',
+      },
+      WORKSPACE_PINNED_OUT_OF_SCOPE: {
+        zh: '常驻工具在允许范围外',
+        en: 'Pinned tool is out of scope',
+      },
+      WORKSPACE_PINNED_UNAVAILABLE: {
+        zh: '常驻工具当前不可用',
+        en: 'Pinned tool is unavailable',
+      },
+      WORKSPACE_PINNED_OVER_BUDGET: {
+        zh: 'seed 超出预算（pinned 优先，不裁剪）',
+        en: 'Seed over budget (pinned kept first)',
+      },
+      TOOL_NOT_IN_POOL: {
+        zh: '工具不在工具池',
+        en: 'Tool not in pool',
+      },
+      session_init: {
+        zh: '会话初始化',
+        en: 'Session initialized',
+      },
+      base_union: {
+        zh: '基础集合并',
+        en: 'Base set union',
+      },
+      base_restore: {
+        zh: '基础集恢复',
+        en: 'Base set restored',
+      },
+      auto_unlock: {
+        zh: '自动解锁',
+        en: 'Auto unlocked',
+      },
+      feedback_unlock: {
+        zh: '反馈解锁',
+        en: 'Feedback unlocked',
+      },
+      manual_unlock: {
+        zh: '手动解锁',
+        en: 'Manually unlocked',
+      },
+      manual_deny: {
+        zh: '手动禁用',
+        en: 'Manually denied',
+      },
+      manual_undeny: {
+        zh: '取消禁用',
+        en: 'Undenied',
+      },
+      suspended_unavailable: {
+        zh: '不可用挂起',
+        en: 'Suspended as unavailable',
+      },
+      tool_unregistered: {
+        zh: '工具注销',
+        en: 'Tool unregistered',
+      },
+      mode_switched: {
+        zh: '模式切换',
+        en: 'Mode switched',
+      },
+      restore: {
+        zh: '恢复',
+        en: 'Restored',
+      },
+      session_evicted: {
+        zh: '会话被淘汰',
+        en: 'Session evicted',
+      },
+      workspace_seed: {
+        zh: '工作空间 seed',
+        en: 'Workspace seed',
+      },
+      workspace_reconcile: {
+        zh: '按工作空间策略收敛',
+        en: 'Reconciled to workspace policy',
+      },
+      workspace_switch: {
+        zh: '切换工作空间',
+        en: 'Workspace switched',
+      },
+      'GW-E-301': {
+        zh: '工具在当前作用域不可见',
+        en: 'Tool not visible in current scope',
+      },
+      'GW-E-302': {
+        zh: '工具暂不可用',
+        en: 'Tool unavailable',
+      },
+      'GW-E-303': {
+        zh: '工具已被用户禁用',
+        en: 'Tool denied by user',
+      },
+      'GW-E-304': {
+        zh: '工具仅允许手动解锁',
+        en: 'Tool is manual-only',
+      },
+      'GW-E-305': {
+        zh: '工具不在池中',
+        en: 'Tool not in pool',
+      },
+      'GW-E-306': {
+        zh: '禁用集合已达上限',
+        en: 'Denied limit reached',
+      },
+      'GW-E-307': {
+        zh: '工具被工作空间策略禁止',
+        en: 'Denied by workspace policy',
+      },
+      'GW-E-308': {
+        zh: '工具不在工作空间允许范围',
+        en: 'Outside workspace allowed scope',
+      },
+      'GW-E-309': {
+        zh: '工作空间策略超出上限',
+        en: 'Workspace policy limit reached',
+      },
+      'GW-E-401': {
+        zh: '已达可见工具上限，请先禁用其他工具或调高上限',
+        en: 'Max active tools reached',
+      },
+      'GW-E-402': {
+        zh: '已达 token 预算上限',
+        en: 'Token budget reached',
+      },
+      'GW-E-403': {
+        zh: '已达单步解锁上限',
+        en: 'Per-step unlock cap reached',
+      },
+      'GW-E-404': {
+        zh: '工具处于冷却期',
+        en: 'Tool in cooldown',
+      },
+      'GW-E-501': {
+        zh: '策略计算异常',
+        en: 'Policy evaluation failed',
+      },
+      'GW-E-502': {
+        zh: '工具池重建失败',
+        en: 'Pool rebuild failed',
+      },
+      'GW-E-503': {
+        zh: '网关已降级',
+        en: 'Gateway degraded',
+      },
+      'GW-E-504': {
+        zh: '会话不存在或已失效',
+        en: 'Session not found',
+      },
+      'GW-E-601': {
+        zh: '请求或配置非法',
+        en: 'Invalid request or config',
+      },
+      'GW-E-602': {
+        zh: '请求体过大',
+        en: 'Body too large',
+      },
+      'GW-E-603': {
+        zh: '方法不允许',
+        en: 'Method not allowed',
+      },
+      'GW-E-604': {
+        zh: '网关服务暂不可用',
+        en: 'Gateway service unavailable',
+      },
+      'GW-E-605': {
+        zh: '配置版本冲突',
+        en: 'Config revision conflict',
+      },
+      'GW-E-606': {
+        zh: '请求来源不允许',
+        en: 'Origin not allowed',
+      },
+      'GW-E-607': {
+        zh: '请求过于频繁',
+        en: 'Rate limited',
+      },
+      'GW-E-608': {
+        zh: 'Content-Type 必须为 application/json',
+        en: 'Content-Type must be application/json',
+      },
+      'GW-E-609': {
+        zh: '工作空间版本冲突',
+        en: 'Workspace revision conflict',
+      },
+      'GW-E-610': {
+        zh: '工作空间策略不合法',
+        en: 'Workspace policy invalid',
+      },
+      'GW-E-611': {
+        zh: '无法写入存储目录，未保存任何更改',
+        en: 'Workspace store degraded; nothing saved',
+      },
+      'GW-E-612': {
+        zh: '工作空间索引不存在',
+        en: 'Workspace index not found',
+      },
+    }
+    /** 本地化原因码；已知码保留原始码：`冷却中（COOLDOWN）`；未知码原样返回。 */
+    function reasonLabel(code) {
+      const label = REASON_LABELS[code]
+      if (!label) return code
+      return `${getLocale() === 'en' ? label.en : label.zh}（${code}）`
+    }
+    // src/client/pages/Workspaces.ts
+    /**
+     * 工作空间页（v1.3/v1.4）：选择器、继承/自定义、按插件分组三态矩阵（虚拟滚动 + 全键盘）、
+     * scope 折叠区、自动拉取建议、本地同构预览、粘性保存栏、409/611 处理、草稿期间暂停轮询。
+     */
+    var DEFAULT_LIMITS = {
+      maxPinned: 32,
+      maxDenied: 256,
+      maxActiveTools: 60,
+      maxActiveTokens: 12e3,
+      applyMode: 'next-session',
+    }
+    var ROW_H = 36
+    var VIEWPORT_H = 480
+    function emptyScope() {
+      return {
+        restrict: false,
+        allowPlugins: [],
+        allowTools: [],
+        allowTags: [],
+      }
+    }
+    function cloneDraft(d) {
+      return {
+        mode: d.mode,
+        scope: {
+          restrict: d.scope.restrict,
+          allowPlugins: [...d.scope.allowPlugins],
+          allowTools: [...d.scope.allowTools],
+          allowTags: [...d.scope.allowTags],
+        },
+        pinned: [...d.pinned],
+        denied: [...d.denied],
+        autoPullMode: d.autoPullMode,
+      }
+    }
+    function draftFromDetail(d) {
+      const scope = d.scope
+        ? {
+            restrict: d.scope.restrict === true,
+            allowPlugins: [...(d.scope.allowPlugins ?? [])],
+            allowTools: [...(d.scope.allowTools ?? [])],
+            allowTags: [...(d.scope.allowTags ?? [])],
+          }
+        : emptyScope()
+      return {
+        mode: d.mode,
+        scope,
+        pinned: d.tools.filter((x) => x.state === 'pinned').map((x) => x.name),
+        denied: d.tools.filter((x) => x.state === 'denied').map((x) => x.name),
+        autoPullMode: d.autoPull.mode,
+      }
+    }
+    function symDiff(a, b) {
+      const setA = new Set(a)
+      const setB = new Set(b)
+      const out = []
+      for (const x of setA) if (!setB.has(x)) out.push(x)
+      for (const x of setB) if (!setA.has(x)) out.push(x)
+      return out
+    }
+    function countChanges(base, draft) {
+      if (!base || !draft) return 0
+      let n = 0
+      if (base.mode !== draft.mode) n += 1
+      if (base.autoPullMode !== draft.autoPullMode) n += 1
+      if (JSON.stringify(base.scope) !== JSON.stringify(draft.scope)) n += 1
+      n += symDiff(base.pinned, draft.pinned).length + symDiff(base.denied, draft.denied).length
+      return n
+    }
+    function normalizeScope(s) {
+      const uniq = (arr) => Array.from(new Set(arr)).sort()
+      return {
+        restrict: s.restrict,
+        allowPlugins: uniq(s.allowPlugins),
+        allowTools: uniq(s.allowTools),
+        allowTags: uniq(s.allowTags),
+      }
+    }
+    function inDraftScope(tool, scope) {
+      if (!scope.restrict) return true
+      if (scope.allowTools.includes(tool.name)) return true
+      if (tool.pluginId !== null && scope.allowPlugins.includes(tool.pluginId)) return true
+      return tool.tags.some((tag) => scope.allowTags.includes(tag))
+    }
+    /** 与网关 workspace/view.ts 的 projectPreview 同构的本地预览（纯函数，不落盘）。 */
+    function computePreview(detail, draft, limits) {
+      const tools = detail.tools
+      const byName = new Map(tools.map((x) => [x.name, x]))
+      const inherit = draft.mode !== 'custom'
+      const effScope = inherit ? emptyScope() : draft.scope
+      const denied = new Set(inherit ? [] : draft.denied)
+      const conflicts = []
+      const pinnedEff = []
+      if (!inherit)
+        for (const name of draft.pinned) {
+          const tool = byName.get(name)
+          if (!tool) {
+            conflicts.push({
+              tool: name,
+              code: 'TOOL_NOT_IN_POOL',
+            })
+            continue
+          }
+          if (denied.has(name)) {
+            conflicts.push({
+              tool: name,
+              code: 'WORKSPACE_PINNED_DENIED',
+            })
+            continue
+          }
+          if (!inDraftScope(tool, effScope)) {
+            conflicts.push({
+              tool: name,
+              code: 'WORKSPACE_PINNED_OUT_OF_SCOPE',
+            })
+            continue
+          }
+          if (!tool.available) {
+            conflicts.push({
+              tool: name,
+              code: 'WORKSPACE_PINNED_UNAVAILABLE',
+            })
+            continue
+          }
+          if (!pinnedEff.includes(name)) pinnedEff.push(name)
+        }
+      const seen = new Set(pinnedEff)
+      const seed = [...pinnedEff]
+      let baseCount = 0
+      for (const tool of tools) {
+        if (tool.baseCandidate !== true || !tool.available) continue
+        if (!inDraftScope(tool, effScope)) continue
+        if (seen.has(tool.name)) continue
+        seed.push(tool.name)
+        seen.add(tool.name)
+        baseCount += 1
+      }
+      const seedTokens = seed.reduce((sum, name) => sum + (byName.get(name)?.tokens ?? 0), 0)
+      const allTokens = tools.reduce((sum, tool) => sum + (tool.tokens ?? 0), 0)
+      if (seed.length > limits.maxActiveTools || seedTokens > limits.maxActiveTokens)
+        conflicts.push({
+          tool: '*',
+          code: 'WORKSPACE_PINNED_OVER_BUDGET',
+        })
+      const allowedCount = tools.filter(
+        (tool) => tool.available && inDraftScope(tool, effScope),
+      ).length
+      const eligibleCount = Math.max(0, allowedCount - pinnedEff.length - baseCount)
+      let unmatched = {
+        plugins: [],
+        tools: [],
+        tags: [],
+      }
+      if (!inherit && draft.scope.restrict) {
+        const pluginIds = /* @__PURE__ */ new Set()
+        const tags = /* @__PURE__ */ new Set()
+        for (const tool of tools) {
+          if (tool.pluginId) pluginIds.add(tool.pluginId)
+          for (const tag of tool.tags) tags.add(tag)
+        }
+        unmatched = {
+          plugins: draft.scope.allowPlugins.filter((p) => !pluginIds.has(p)),
+          tools: draft.scope.allowTools.filter((n) => !byName.has(n)),
+          tags: draft.scope.allowTags.filter((tag) => !tags.has(tag)),
+        }
+      }
+      return {
+        pinnedCount: pinnedEff.length,
+        deniedCount: inherit
+          ? 0
+          : tools.filter((tool) => denied.has(tool.name) && tool.available).length,
+        eligibleCount,
+        seedCount: seed.length,
+        seedTokens,
+        allTokens,
+        savedRatio: allTokens > 0 ? Math.round((1 - seedTokens / allTokens) * 1e3) / 1e3 : 0,
+        conflicts,
+        unmatched,
+      }
+    }
+    function groupStateOf(tools, draft) {
+      if (tools.length === 0) return 'eligible'
+      let pinned = 0
+      let denied = 0
+      for (const tool of tools)
+        if (draft.denied.includes(tool.name)) denied += 1
+        else if (draft.pinned.includes(tool.name)) pinned += 1
+      if (pinned === tools.length) return 'pinned'
+      if (denied === tools.length) return 'denied'
+      if (pinned === 0 && denied === 0) return 'eligible'
+      return 'mixed'
+    }
+    function stateOf(name, draft) {
+      if (draft.denied.includes(name)) return 'denied'
+      if (draft.pinned.includes(name)) return 'pinned'
+      return 'eligible'
+    }
+    function draftDiff(base, draft) {
+      const out = []
+      const push = (field, a, b) => {
+        const sa = JSON.stringify(a)
+        const sb = JSON.stringify(b)
+        if (sa !== sb)
+          out.push({
+            field,
+            before: sa,
+            after: sb,
+          })
+      }
+      push('mode', base.mode, draft.mode)
+      push('scope', base.scope, draft.scope)
+      push('pinned', base.pinned, draft.pinned)
+      push('denied', base.denied, draft.denied)
+      push('autoPull.mode', base.autoPullMode, draft.autoPullMode)
+      return out
+    }
+    function WorkspacesPage(props) {
+      const [list, setList] = useS(null)
+      const [listErr, setListErr] = useS(null)
+      const [selected, setSelected] = useS('')
+      const [detail, setDetail] = useS(null)
+      const [detailErr, setDetailErr] = useS(null)
+      const [detailLoading, setDetailLoading] = useS(false)
+      const [draft, setDraft] = useS(null)
+      const [baseline, setBaseline] = useS(null)
+      const [baselineRev, setBaselineRev] = useS(0)
+      const [conflict, setConflict] = useS(null)
+      const [saving, setSaving] = useS(false)
+      const [busySug, setBusySug] = useS(null)
+      const [localKey, setLocalKey] = useS(0)
+      const [limits, setLimits] = useS(DEFAULT_LIMITS)
+      const [pendingSwitch, setPendingSwitch] = useS(null)
+      const [confirmDelete, setConfirmDelete] = useS(false)
+      const [focusIdx, setFocusIdx] = useS(0)
+      const [scrollTop, setScrollTop] = useS(0)
+      const listRef = useR(null)
+      const loadedRef = useR(false)
+      const dirty = useM(
+        () =>
+          draft !== null && baseline !== null && JSON.stringify(draft) !== JSON.stringify(baseline),
+        [draft, baseline],
+      )
+      const dirtyRef = useR(dirty)
+      dirtyRef.current = dirty
+      const selectedRef = useR(selected)
+      selectedRef.current = selected
+      const changes = useM(() => countChanges(baseline, draft), [baseline, draft])
+      useE(() => {
+        const ctrl = new AbortController()
+        apiGet(API.config, { signal: ctrl.signal })
+          .then((env) => {
+            const c = env.config
+            const w = typeof c.workspace === 'object' && c.workspace !== null ? c.workspace : {}
+            const n = (v, fb) => (typeof v === 'number' && Number.isFinite(v) ? v : fb)
+            setLimits({
+              maxPinned: n(w.maxPinnedTools, DEFAULT_LIMITS.maxPinned),
+              maxDenied: n(w.maxDeniedTools, DEFAULT_LIMITS.maxDenied),
+              maxActiveTools: n(c.maxActiveTools, DEFAULT_LIMITS.maxActiveTools),
+              maxActiveTokens: n(c.maxActiveTokens, DEFAULT_LIMITS.maxActiveTokens),
+              applyMode: w.applyMode === 'immediate' ? 'immediate' : 'next-session',
+            })
+          })
+          .catch(() => void 0)
+        return () => ctrl.abort()
+      }, [])
+      useE(() => {
+        if (dirtyRef.current && loadedRef.current) return
+        const ctrl = new AbortController()
+        apiGet(API.workspaces, { signal: ctrl.signal })
+          .then((res) => {
+            loadedRef.current = true
+            setList(res.workspaces)
+            setListErr(null)
+            setSelected((prev) => {
+              if (prev !== '' && res.workspaces.some((w) => w.index === prev)) return prev
+              const cur = props.status.session?.workspace?.index ?? ''
+              if (cur !== '' && res.workspaces.some((w) => w.index === cur)) return cur
+              return res.workspaces[0]?.index ?? ''
+            })
+          })
+          .catch((err) => {
+            if (!isAborted(err)) setListErr(errorText(err).code)
+          })
+        return () => ctrl.abort()
+      }, [props.refreshKey, localKey])
+      useE(() => {
+        if (selected === '') {
+          setDetail(null)
+          setDraft(null)
+          setBaseline(null)
+          return
+        }
+        if ((dirtyRef.current || conflict !== null) && draft !== null) return
+        const ctrl = new AbortController()
+        setDetailLoading(true)
+        apiGet(workspacePath(selected), { signal: ctrl.signal })
+          .then((d) => {
+            setDetail(d)
+            setDetailErr(null)
+            const base = draftFromDetail(d)
+            setBaseline(base)
+            setBaselineRev(d.revision)
+            setDraft(d.configured ? cloneDraft(base) : null)
+          })
+          .catch((err) => {
+            if (!isAborted(err)) setDetailErr(errorText(err).code)
+          })
+          .finally(() => setDetailLoading(false))
+        return () => ctrl.abort()
+      }, [selected, props.refreshKey, localKey])
+      useE(() => {
+        if (!dirty) return
+        const handler = (ev) => {
+          ev.preventDefault()
+          ev.returnValue = ''
+        }
+        window.addEventListener('beforeunload', handler)
+        return () => window.removeEventListener('beforeunload', handler)
+      }, [dirty])
+      const applyDetail = (d) => {
+        setDetail(d)
+        setDetailErr(null)
+        const base = draftFromDetail(d)
+        setBaseline(base)
+        setBaselineRev(d.revision)
+        setDraft(d.configured ? cloneDraft(base) : null)
+        setConflict(null)
+        setFocusIdx(0)
+      }
+      const validateDraft = (d) => {
+        if (d.mode !== 'custom') return true
+        const s = d.scope
+        if (s.restrict && s.allowPlugins.length + s.allowTools.length + s.allowTags.length === 0) {
+          props.notify('error', t('gateway.ws.scope.invalid'))
+          return false
+        }
+        if (d.pinned.length > limits.maxPinned) {
+          props.notify('error', t('gateway.ws.pinnedLimit', { max: limits.maxPinned }))
+          return false
+        }
+        if (d.denied.length > limits.maxDenied) {
+          props.notify('error', t('gateway.ws.deniedLimit', { max: limits.maxDenied }))
+          return false
+        }
+        if (d.pinned.some((n) => d.denied.includes(n))) {
+          props.notify('error', reasonLabel('WORKSPACE_PINNED_DENIED'))
+          return false
+        }
+        return true
+      }
+      const save = () => {
+        if (!draft || !detail || saving || conflict !== null) return
+        if (!validateDraft(draft)) return
+        setSaving(true)
+        const idx = detail.index
+        const body = {
+          mode: draft.mode,
+          scope: normalizeScope(draft.scope),
+          pinned: draft.pinned.filter((n) => !draft.denied.includes(n)),
+          denied: draft.denied.filter((n) => !draft.pinned.includes(n)),
+          autoPull: { mode: draft.autoPullMode },
+        }
+        apiWrite('PUT', workspacePath(idx), body, { ifMatch: baselineRev })
+          .then((d) => {
+            if (selectedRef.current === idx) applyDetail(d)
+            props.notify('success', t('gateway.ws.save.done'))
+            setLocalKey((k) => k + 1)
+          })
+          .catch((err) => {
+            const { code } = errorText(err)
+            if (code === 'GW-E-609') {
+              apiGet(workspacePath(idx), { force: true })
+                .then((latest) =>
+                  setConflict({
+                    latest,
+                    showDiff: false,
+                  }),
+                )
+                .catch(() =>
+                  setConflict({
+                    latest: null,
+                    showDiff: false,
+                  }),
+                )
+              return
+            }
+            props.notify('error', `${t('gateway.ws.save.failed', { code })} · ${reasonLabel(code)}`)
+          })
+          .finally(() => setSaving(false))
+      }
+      const saveRef = useR(save)
+      saveRef.current = save
+      useE(() => {
+        const onKey = (ev) => {
+          if (
+            (ev.ctrlKey || ev.metaKey) &&
+            ev.key.toLowerCase() === 's' &&
+            dirty &&
+            !saving &&
+            conflict === null
+          ) {
+            ev.preventDefault()
+            saveRef.current()
+          }
+        }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+      }, [dirty, saving, conflict])
+      const switchTo = (idx) => {
+        setConflict(null)
+        setDetail(null)
+        setDraft(null)
+        setBaseline(null)
+        setSelected(idx)
+      }
+      const requestSwitch = (idx) => {
+        if (saving || idx === selected) return
+        if (dirty) setPendingSwitch(idx)
+        else switchTo(idx)
+      }
+      const startConfigure = () => {
+        if (!detail) return
+        const base = draftFromDetail(detail)
+        setBaseline(base)
+        setBaselineRev(detail.revision)
+        setDraft({
+          ...cloneDraft(base),
+          mode: 'custom',
+        })
+      }
+      const deleteWorkspace = () => {
+        if (!detail || saving) return
+        setConfirmDelete(false)
+        const idx = detail.index
+        apiWrite('DELETE', workspacePath(idx), void 0, { ifMatch: baselineRev })
+          .then(() => {
+            props.notify('success', t('gateway.ws.delete.done'))
+            setDraft(null)
+            setBaseline(null)
+            setConflict(null)
+            apiGet(workspacePath(idx), { force: true })
+              .then((d) => applyDetail(d))
+              .catch(() => void 0)
+            setLocalKey((k) => k + 1)
+          })
+          .catch((err) => props.notify('error', reasonLabel(errorText(err).code)))
+      }
+      const loadLatest = () => {
+        if (!detail) return
+        const idx = detail.index
+        const apply = (d) => {
+          applyDetail(d)
+          if (!d.configured) setLocalKey((k) => k + 1)
+        }
+        if (conflict?.latest) apply(conflict.latest)
+        else
+          apiGet(workspacePath(idx), { force: true })
+            .then(apply)
+            .catch((err) => props.notify('error', reasonLabel(errorText(err).code)))
+      }
+      const actSuggestion = (tool, action) => {
+        if (!detail || dirty) return
+        setBusySug(`${action}:${tool}`)
+        apiWrite(
+          'POST',
+          `${workspacePath(detail.index)}/suggestions`,
+          {
+            tool,
+            action,
+          },
+          { ifMatch: baselineRev },
+        )
+          .then((d) => {
+            applyDetail(d)
+            props.notify(
+              'success',
+              action === 'accept'
+                ? t('gateway.ws.suggestion.accepted')
+                : t('gateway.ws.suggestion.dismissed'),
+            )
+            setLocalKey((k) => k + 1)
+          })
+          .catch((err) => props.notify('error', reasonLabel(errorText(err).code)))
+          .finally(() => setBusySug(null))
+      }
+      const setToolState = (name, target) => {
+        setDraft((prev) => {
+          if (!prev || stateOf(name, prev) === target) return prev
+          let pinned = prev.pinned.filter((n) => n !== name)
+          let denied = prev.denied.filter((n) => n !== name)
+          if (target === 'pinned') {
+            if (pinned.length >= limits.maxPinned) {
+              props.notify('error', t('gateway.ws.pinnedLimit', { max: limits.maxPinned }))
+              return prev
+            }
+            pinned = [...pinned, name]
+          } else if (target === 'denied') {
+            if (denied.length >= limits.maxDenied) {
+              props.notify('error', t('gateway.ws.deniedLimit', { max: limits.maxDenied }))
+              return prev
+            }
+            denied = [...denied, name]
+          }
+          return {
+            ...prev,
+            pinned,
+            denied,
+          }
+        })
+      }
+      const cycleTool = (name, dir) => {
+        const d = draft
+        if (!d) return
+        const order = ['eligible', 'pinned', 'denied']
+        const next = order[(order.indexOf(stateOf(name, d)) + dir + order.length) % order.length]
+        setToolState(name, next)
+      }
+      const tools = detail?.tools ?? []
+      const grouped = useM(() => {
+        const map = /* @__PURE__ */ new Map()
+        for (const tool of tools) {
+          const key = tool.pluginId ?? ''
+          const arr = map.get(key)
+          if (arr) arr.push(tool)
+          else map.set(key, [tool])
+        }
+        return Array.from(map.entries())
+          .sort((a, b) => (a[0] === '' ? '￿' : a[0]).localeCompare(b[0] === '' ? '￿' : b[0]))
+          .map(([plugin, items]) => ({
+            plugin,
+            tools: items.sort((a, b) => a.name.localeCompare(b.name)),
+          }))
+      }, [tools])
+      const pluginIds = useM(() => {
+        const set = /* @__PURE__ */ new Set()
+        for (const tool of tools) if (tool.pluginId) set.add(tool.pluginId)
+        return Array.from(set).sort()
+      }, [tools])
+      const allTags = useM(() => Array.from(new Set(tools.flatMap((x) => x.tags))).sort(), [tools])
+      const allToolNames = useM(() => tools.map((x) => x.name).sort(), [tools])
+      const cycleGroup = (plugin) => {
+        const groupTools = grouped.find((g) => g.plugin === plugin)?.tools ?? []
+        const names = groupTools.map((x) => x.name)
+        setDraft((prev) => {
+          if (!prev || names.length === 0) return prev
+          const cur = groupStateOf(groupTools, prev)
+          const target = cur === 'eligible' ? 'pinned' : cur === 'pinned' ? 'denied' : 'eligible'
+          let pinned = prev.pinned.filter((n) => !names.includes(n))
+          let denied = prev.denied.filter((n) => !names.includes(n))
+          if (target === 'pinned') {
+            if (pinned.length + names.length > limits.maxPinned) {
+              props.notify('error', t('gateway.ws.pinnedLimit', { max: limits.maxPinned }))
+              return prev
+            }
+            pinned = [...pinned, ...names]
+          } else if (target === 'denied') {
+            if (denied.length + names.length > limits.maxDenied) {
+              props.notify('error', t('gateway.ws.deniedLimit', { max: limits.maxDenied }))
+              return prev
+            }
+            denied = [...denied, ...names]
+          }
+          return {
+            ...prev,
+            pinned,
+            denied,
+          }
+        })
+      }
+      const toggleScope = (field, value) => {
+        setDraft((prev) => {
+          if (!prev) return prev
+          const cur = prev.scope[field]
+          const next = cur.includes(value) ? cur.filter((x) => x !== value) : [...cur, value]
+          return {
+            ...prev,
+            scope: {
+              ...prev.scope,
+              [field]: next,
+            },
+          }
+        })
+      }
+      const rows = useM(() => {
+        const out = []
+        for (const g of grouped) {
+          out.push({
+            kind: 'group',
+            plugin: g.plugin,
+            groupSize: g.tools.length,
+          })
+          for (const tool of g.tools)
+            out.push({
+              kind: 'tool',
+              plugin: g.plugin,
+              groupSize: g.tools.length,
+              tool,
+            })
+        }
+        return out
+      }, [grouped])
+      const preview = useM(() => {
+        if (!detail) return null
+        if (!draft) return detail.preview
+        return computePreview(detail, draft, limits)
+      }, [detail, draft, limits])
+      const visibleCount = Math.ceil(VIEWPORT_H / ROW_H) + 10
+      const baseStart = Math.max(0, Math.floor(scrollTop / ROW_H) - 5)
+      const start = Math.max(
+        0,
+        Math.min(baseStart, focusIdx - 3, Math.max(0, rows.length - visibleCount)),
+      )
+      const end = Math.min(rows.length, start + visibleCount)
+      useE(() => {
+        const el = listRef.current?.querySelector(`[data-row-index="${focusIdx}"]`)
+        if (el && typeof el.focus === 'function') el.focus()
+        if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' })
+      }, [focusIdx])
+      const onListKeyDown = (ev) => {
+        if (rows.length === 0 || draft === null) return
+        if (ev.key === 'ArrowDown') {
+          ev.preventDefault()
+          setFocusIdx((i) => Math.min(rows.length - 1, i + 1))
+        } else if (ev.key === 'ArrowUp') {
+          ev.preventDefault()
+          setFocusIdx((i) => Math.max(0, i - 1))
+        } else if (ev.key === ' ' || ev.key === 'Enter') {
+          const row = rows[focusIdx]
+          if (!row) return
+          ev.preventDefault()
+          if (draft.mode !== 'custom') return
+          if (row.kind === 'group') cycleGroup(row.plugin)
+          else if (row.tool) cycleTool(row.tool.name, ev.shiftKey ? -1 : 1)
+        }
+      }
+      const degraded = props.status.gateway.workspaces?.degraded ?? null
+      const currentSessionWs = props.status.session?.workspace?.index ?? ''
+      const editing = draft !== null
+      const listArea =
+        list === null && listErr === null
+          ? h(Skeleton, { cards: 2 })
+          : listErr
+            ? h(ErrorBox, {
+                code: listErr,
+                onRetry: () => setLocalKey((k) => k + 1),
+              })
+            : (list ?? []).length === 0
+              ? h(Empty, { text: t('gateway.ws.none') })
+              : h(
+                  'div',
+                  {
+                    className: 'tg-ws-toolbar',
+                    role: 'group',
+                    'aria-label': t('gateway.tab.workspaces'),
+                  },
+                  (list ?? []).map((w) =>
+                    h(
+                      'button',
+                      {
+                        key: w.index,
+                        type: 'button',
+                        className: 'tg-ws-pill',
+                        'aria-pressed': w.index === selected,
+                        title: w.pathTail,
+                        onClick: () => requestSwitch(w.index),
+                      },
+                      h('span', null, `${w.index} · ${w.pathTail || '—'}`),
+                      h(
+                        Badge,
+                        { kind: w.configured ? 'success' : 'muted' },
+                        w.configured ? t('gateway.ws.configured') : t('gateway.ws.unconfigured'),
+                      ),
+                      currentSessionWs === w.index
+                        ? h(Badge, { kind: 'info' }, t('gateway.ws.current'))
+                        : null,
+                      w.pendingSuggestions > 0
+                        ? h(Badge, { kind: 'info' }, `+${w.pendingSuggestions}`)
+                        : null,
+                    ),
+                  ),
+                )
+      let editor = null
+      if (selected !== '' && detailErr)
+        editor = h(ErrorBox, {
+          code: detailErr,
+          onRetry: () => setLocalKey((k) => k + 1),
+        })
+      else if (selected !== '' && detail === null && detailLoading)
+        editor = h(Skeleton, { cards: 3 })
+      else if (selected !== '' && detail && !editing)
+        editor = [
+          h(
+            Card,
+            {
+              key: 'empty',
+              title: `${detail.index} · ${detail.displayName || detail.pathTail}`,
+            },
+            h(
+              Empty,
+              { text: t('gateway.ws.empty') },
+              h(
+                'div',
+                { style: { marginTop: '8px' } },
+                h(
+                  Button,
+                  {
+                    variant: 'primary',
+                    onClick: startConfigure,
+                  },
+                  t('gateway.action.configure'),
+                ),
+              ),
+            ),
+          ),
+        ]
+      else if (selected !== '' && detail && draft) {
+        const d = draft
+        const conflictBlock = conflict
+          ? h(
+              'div',
+              {
+                key: 'conflict',
+                className: 'tg-banner',
+                role: 'alert',
+              },
+              h(
+                'div',
+                null,
+                h('div', null, t('gateway.ws.conflict')),
+                conflict.showDiff && conflict.latest && baseline
+                  ? h(
+                      'div',
+                      { className: 'tg-pre' },
+                      draftDiff(draftFromDetail(conflict.latest), d)
+                        .map((x) => `${x.field}: ${x.before} → ${x.after}`)
+                        .join('\n') || t('gateway.common.none'),
+                    )
+                  : null,
+                h(
+                  'div',
+                  {
+                    className: 'tg-row-actions',
+                    style: { marginTop: '4px' },
+                  },
+                  h(
+                    Button,
+                    {
+                      variant: 'primary',
+                      onClick: loadLatest,
+                    },
+                    t('gateway.ws.conflict.load'),
+                  ),
+                  h(
+                    Button,
+                    {
+                      variant: 'default',
+                      disabled: !conflict.latest,
+                      onClick: () =>
+                        setConflict((c) =>
+                          c
+                            ? {
+                                ...c,
+                                showDiff: !c.showDiff,
+                              }
+                            : c,
+                        ),
+                    },
+                    conflict.showDiff
+                      ? t('gateway.ws.conflict.hideDiff')
+                      : t('gateway.ws.conflict.diff'),
+                  ),
+                ),
+              ),
+            )
+          : null
+        const scopeBlock = h(
+          'details',
+          {
+            key: 'scope',
+            className: 'tg-scope',
+            open: d.scope.restrict,
+          },
+          h('summary', null, t('gateway.ws.scope')),
+          h(
+            'label',
+            { className: 'tg-chip' },
+            h('input', {
+              type: 'checkbox',
+              checked: d.scope.restrict,
+              onChange: (ev) =>
+                setDraft((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        scope: {
+                          ...prev.scope,
+                          restrict: ev.target.checked,
+                        },
+                      }
+                    : prev,
+                ),
+            }),
+            t('gateway.ws.scope.restrict'),
+          ),
+          d.scope.restrict &&
+            d.scope.allowPlugins.length + d.scope.allowTools.length + d.scope.allowTags.length === 0
+            ? h(
+                'p',
+                {
+                  className: 'tg-error',
+                  role: 'alert',
+                },
+                t('gateway.ws.scope.invalid'),
+              )
+            : null,
+          h(
+            'div',
+            { className: 'tg-scope-group' },
+            h('div', { className: 'tg-scope-group-title' }, t('gateway.ws.scope.plugins')),
+            h(
+              'div',
+              { className: 'tg-chips' },
+              pluginIds.map((id) =>
+                h(
+                  'label',
+                  {
+                    key: id,
+                    className: 'tg-chip',
+                  },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: d.scope.allowPlugins.includes(id),
+                    onChange: () => toggleScope('allowPlugins', id),
+                  }),
+                  id,
+                ),
+              ),
+            ),
+          ),
+          h(
+            'div',
+            { className: 'tg-scope-group' },
+            h('div', { className: 'tg-scope-group-title' }, t('gateway.ws.scope.tools')),
+            h(
+              'div',
+              {
+                className: 'tg-chips',
+                style: {
+                  maxHeight: '120px',
+                  overflow: 'auto',
+                },
+              },
+              allToolNames.map((n) =>
+                h(
+                  'label',
+                  {
+                    key: n,
+                    className: 'tg-chip',
+                  },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: d.scope.allowTools.includes(n),
+                    onChange: () => toggleScope('allowTools', n),
+                  }),
+                  n,
+                ),
+              ),
+            ),
+          ),
+          h(
+            'div',
+            { className: 'tg-scope-group' },
+            h('div', { className: 'tg-scope-group-title' }, t('gateway.ws.scope.tags')),
+            h(
+              'div',
+              { className: 'tg-chips' },
+              allTags.map((tag) =>
+                h(
+                  'label',
+                  {
+                    key: tag,
+                    className: 'tg-chip',
+                  },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: d.scope.allowTags.includes(tag),
+                    onChange: () => toggleScope('allowTags', tag),
+                  }),
+                  tag,
+                ),
+              ),
+            ),
+          ),
+        )
+        const renderRow = (row, i) => {
+          const style = { top: `${i * ROW_H}px` }
+          if (row.kind === 'group') {
+            const gs = groupStateOf(grouped.find((g) => g.plugin === row.plugin)?.tools ?? [], d)
+            const checked = gs === 'mixed' ? 'mixed' : gs === 'eligible' ? 'false' : 'true'
+            const label = row.plugin === '' ? t('gateway.ws.groupNone') : row.plugin
+            return h(
+              'div',
+              {
+                key: `g:${row.plugin}`,
+                className: 'tg-vrow tg-vrow--group',
+                role: 'row',
+                'data-row-index': i,
+                tabIndex: i === focusIdx ? 0 : -1,
+                onFocus: () => setFocusIdx(i),
+                style,
+              },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  role: 'checkbox',
+                  'aria-checked': checked,
+                  'aria-label': `${label} · ${gs === 'mixed' ? t('gateway.ws.state.mixed') : t(`gateway.ws.state.${gs}`)}`,
+                  className: 'tg-seg-btn',
+                  disabled: d.mode !== 'custom',
+                  onClick: (ev) => {
+                    ev.stopPropagation()
+                    if (d.mode === 'custom') cycleGroup(row.plugin)
+                  },
+                },
+                gs === 'mixed' ? '◐' : gs === 'eligible' ? '☐' : gs === 'pinned' ? '▣' : '⊘',
+              ),
+              h(
+                'span',
+                { className: 'tg-vrow-name' },
+                t('gateway.ws.group', {
+                  plugin: label,
+                  count: row.groupSize,
+                }),
+              ),
+              h(
+                'span',
+                { className: 'tg-muted' },
+                gs === 'mixed' ? t('gateway.ws.state.mixed') : t(`gateway.ws.state.${gs}`),
+              ),
+            )
+          }
+          const tool = row.tool
+          const st = stateOf(tool.name, d)
+          const seg = (target, text) =>
+            h(
+              'button',
+              {
+                key: target,
+                type: 'button',
+                role: 'radio',
+                'aria-checked': st === target ? 'true' : 'false',
+                'data-state': target,
+                tabIndex: -1,
+                className: 'tg-seg-btn',
+                disabled: d.mode !== 'custom',
+                onClick: (ev) => {
+                  ev.stopPropagation()
+                  if (d.mode !== 'custom') return
+                  setFocusIdx(i)
+                  setToolState(tool.name, target)
+                },
+              },
+              text,
+            )
+          const showSuggestion = tool.suggestion !== void 0 && d.autoPullMode !== 'off'
+          return h(
+            'div',
+            {
+              key: `t:${tool.name}`,
+              className: `tg-vrow${tool.eligibleByScope ? '' : ' tg-vrow--out'}`,
+              role: 'row',
+              'data-row-index': i,
+              tabIndex: i === focusIdx ? 0 : -1,
+              onFocus: () => setFocusIdx(i),
+              style,
+            },
+            h(
+              'span',
+              {
+                className: 'tg-vrow-name',
+                title: tool.name,
+              },
+              tool.name,
+              tool.managed
+                ? null
+                : h(
+                    'span',
+                    {
+                      key: 'um',
+                      className: 'tg-muted',
+                    },
+                    ` · ${t('gateway.pool.unmanaged')}`,
+                  ),
+              tool.eligibleByScope
+                ? null
+                : h(
+                    'span',
+                    {
+                      key: 'os',
+                      title: t('gateway.ws.outOfScope'),
+                    },
+                    ' ',
+                    h(Badge, { kind: 'warning' }, t('gateway.ws.outOfScope')),
+                  ),
+              tool.available
+                ? null
+                : h(
+                    'span',
+                    { key: 'na' },
+                    ' ',
+                    h(Badge, { kind: 'danger' }, t('gateway.ws.unavailable')),
+                  ),
+            ),
+            showSuggestion && tool.suggestion
+              ? h(
+                  'span',
+                  {
+                    className: 'tg-chips',
+                    style: { flex: '0 1 auto' },
+                  },
+                  h(
+                    'span',
+                    {
+                      key: 'sg',
+                      className: 'tg-badge tg-badge--info',
+                    },
+                    t('gateway.ws.suggestion', {
+                      sessions: tool.suggestion.sessions,
+                      calls: tool.suggestion.calls,
+                    }),
+                  ),
+                  h(
+                    'button',
+                    {
+                      key: 'acc',
+                      type: 'button',
+                      className: 'tg-btn tg-btn--ghost',
+                      disabled: dirty || busySug !== null,
+                      title: dirty ? t('gateway.ws.save.paused') : void 0,
+                      onClick: (ev) => {
+                        ev.stopPropagation()
+                        actSuggestion(tool.name, 'accept')
+                      },
+                    },
+                    t('gateway.action.accept'),
+                  ),
+                  h(
+                    'button',
+                    {
+                      key: 'dis',
+                      type: 'button',
+                      className: 'tg-btn tg-btn--ghost',
+                      disabled: dirty || busySug !== null,
+                      title: dirty ? t('gateway.ws.save.paused') : void 0,
+                      onClick: (ev) => {
+                        ev.stopPropagation()
+                        actSuggestion(tool.name, 'dismiss')
+                      },
+                    },
+                    t('gateway.action.dismiss'),
+                  ),
+                )
+              : null,
+            h(
+              'span',
+              {
+                className: 'tg-vrow-tags',
+                title: tool.tags.join(', '),
+              },
+              tool.tags.join(', '),
+            ),
+            h(
+              'span',
+              { className: 'tg-vrow-tokens' },
+              tool.tokens === null ? '—' : String(tool.tokens),
+            ),
+            h(
+              'span',
+              {
+                className: 'tg-vrow-seg',
+                role: 'radiogroup',
+                'aria-label': tool.name,
+              },
+              seg('eligible', t('gateway.ws.state.eligible')),
+              seg('pinned', t('gateway.ws.state.pinned')),
+              seg('denied', t('gateway.ws.state.denied')),
+            ),
+          )
+        }
+        const windowRows = []
+        for (let i = start; i < end; i += 1) {
+          const row = rows[i]
+          if (row) windowRows.push(renderRow(row, i))
+        }
+        const conflictsView =
+          preview && preview.conflicts.length > 0
+            ? h(
+                'ul',
+                {
+                  key: 'cf',
+                  className: 'tg-list',
+                },
+                preview.conflicts.map((c, i) =>
+                  h('li', { key: `${c.tool}-${c.code}-${i}` }, `${c.tool}：${reasonLabel(c.code)}`),
+                ),
+              )
+            : null
+        const conflictHint =
+          preview && preview.conflicts.some((c) => c.code === 'WORKSPACE_PINNED_OVER_BUDGET')
+            ? h(
+                'p',
+                {
+                  key: 'ob',
+                  className: 'tg-error',
+                },
+                t('gateway.ws.preview.overBudget'),
+              )
+            : null
+        const unmatchedList = preview?.unmatched
+          ? [...preview.unmatched.plugins, ...preview.unmatched.tools, ...preview.unmatched.tags]
+          : []
+        editor = [
+          degraded
+            ? h(
+                'div',
+                {
+                  key: 'deg',
+                  className: 'tg-banner',
+                  role: 'status',
+                },
+                t(`gateway.wsDegraded.${degraded}`),
+              )
+            : null,
+          conflictBlock,
+          h(
+            Card,
+            {
+              key: 'head',
+              title: `${detail.index} · ${detail.displayName || detail.pathTail}`,
+              actions: h(
+                'div',
+                { className: 'tg-row-actions' },
+                dirty
+                  ? h(
+                      Badge,
+                      {
+                        key: 'paused',
+                        kind: 'warning',
+                      },
+                      t('gateway.ws.save.paused'),
+                    )
+                  : null,
+                h(
+                  Button,
+                  {
+                    key: 'del',
+                    variant: 'ghost',
+                    disabled: saving,
+                    onClick: () => setConfirmDelete(true),
+                  },
+                  t('gateway.action.restoreInherit'),
+                ),
+              ),
+            },
+            h(
+              'div',
+              {
+                className: 'tg-ws-toolbar',
+                role: 'group',
+                'aria-label': t('gateway.ws.modeLabel'),
+              },
+              h('span', { className: 'tg-muted' }, t('gateway.ws.modeLabel')),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'tg-ws-pill',
+                  'aria-pressed': d.mode === 'custom',
+                  onClick: () =>
+                    setDraft((prev) =>
+                      prev && prev.mode !== 'custom'
+                        ? {
+                            ...prev,
+                            mode: 'custom',
+                          }
+                        : prev,
+                    ),
+                },
+                t('gateway.ws.custom'),
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'tg-ws-pill',
+                  'aria-pressed': d.mode === 'inherit',
+                  onClick: () =>
+                    setDraft((prev) =>
+                      prev && prev.mode !== 'inherit'
+                        ? {
+                            ...prev,
+                            mode: 'inherit',
+                          }
+                        : prev,
+                    ),
+                },
+                t('gateway.ws.inherit'),
+              ),
+              d.mode === 'inherit'
+                ? h('span', { className: 'tg-muted' }, t('gateway.ws.modeInheritNote'))
+                : null,
+            ),
+            d.mode === 'custom'
+              ? h(
+                  'div',
+                  { className: 'tg-ws-toolbar' },
+                  h('span', { className: 'tg-muted' }, t('gateway.ws.autoPull.label')),
+                  h(
+                    'select',
+                    {
+                      className: 'tg-select',
+                      'aria-label': t('gateway.ws.autoPull.label'),
+                      value: d.autoPullMode,
+                      onChange: (ev) =>
+                        setDraft((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                autoPullMode: ev.target.value,
+                              }
+                            : prev,
+                        ),
+                    },
+                    h('option', { value: 'off' }, t('gateway.ws.autoPull.off')),
+                    h('option', { value: 'suggest' }, t('gateway.ws.autoPull.suggest')),
+                    h('option', { value: 'auto' }, t('gateway.ws.autoPull.auto')),
+                  ),
+                  d.autoPullMode === 'auto'
+                    ? h(
+                        'span',
+                        { className: 'tg-muted' },
+                        t('gateway.ws.autoPull.autoNote', {
+                          max: detail.autoPull.effective.maxPerWeek,
+                        }),
+                      )
+                    : null,
+                )
+              : null,
+            d.mode === 'custom' ? scopeBlock : null,
+            h(
+              'div',
+              {
+                className: 'tg-muted',
+                style: { marginBottom: '6px' },
+              },
+              t('gateway.ws.kbHint'),
+            ),
+            rows.length === 0
+              ? h(Empty, { text: t('gateway.pool.empty') })
+              : h(
+                  'div',
+                  {
+                    className: 'tg-vlist',
+                    ref: listRef,
+                    role: 'grid',
+                    'aria-label': t('gateway.ws.col.name'),
+                    'aria-rowcount': rows.length,
+                    tabIndex: -1,
+                    onScroll: (ev) => setScrollTop(ev.currentTarget.scrollTop),
+                    onKeyDown: onListKeyDown,
+                  },
+                  h(
+                    'div',
+                    {
+                      className: 'tg-vlist-inner',
+                      style: { height: `${rows.length * ROW_H}px` },
+                    },
+                    windowRows,
+                  ),
+                ),
+          ),
+          h(
+            Card,
+            {
+              key: 'preview',
+              title: t('gateway.ws.preview'),
+            },
+            preview
+              ? [
+                  h(
+                    'p',
+                    { key: 'sum' },
+                    `${t('gateway.ws.preview.summary', {
+                      pinned: preview.pinnedCount,
+                      denied: preview.deniedCount,
+                      eligible: preview.eligibleCount,
+                    })} · ${t('gateway.ws.preview.seed', {
+                      tools: preview.seedCount ?? preview.pinnedCount,
+                      tokens: preview.seedTokens,
+                      ratio: Math.round(preview.savedRatio * 100),
+                    })}`,
+                  ),
+                  conflictHint,
+                  conflictsView,
+                  h(
+                    'p',
+                    {
+                      key: 'um',
+                      className: 'tg-muted',
+                    },
+                    unmatchedList.length > 0
+                      ? t('gateway.ws.preview.unmatched', { list: unmatchedList.join(', ') })
+                      : t('gateway.ws.preview.unmatchedEmpty'),
+                  ),
+                ]
+              : null,
+          ),
+          dirty
+            ? h(
+                'div',
+                {
+                  key: 'savebar',
+                  className: 'tg-savebar',
+                },
+                h(
+                  Button,
+                  {
+                    variant: 'primary',
+                    disabled: saving || conflict !== null,
+                    onClick: save,
+                  },
+                  t('gateway.ws.save', { n: changes }),
+                ),
+                h(
+                  Button,
+                  {
+                    variant: 'default',
+                    disabled: saving,
+                    onClick: () => {
+                      if (baseline) setDraft(cloneDraft(baseline))
+                      setConflict(null)
+                    },
+                  },
+                  t('gateway.action.cancel'),
+                ),
+                h(
+                  'span',
+                  { className: 'tg-savebar-hint' },
+                  limits.applyMode === 'immediate'
+                    ? t('gateway.ws.save.hintImmediate')
+                    : t('gateway.ws.save.hint'),
+                ),
+              )
+            : null,
+        ]
+      }
+      return h(
+        'div',
+        null,
+        listArea,
+        degraded
+          ? h(
+              'div',
+              {
+                className: 'tg-banner',
+                role: 'status',
+              },
+              t(`gateway.wsDegraded.${degraded}`),
+            )
+          : null,
+        editor,
+        pendingSwitch !== null
+          ? h(ConfirmModal, {
+              message: t('gateway.ws.switch.confirm'),
+              danger: true,
+              onCancel: () => setPendingSwitch(null),
+              onConfirm: () => {
+                const target = pendingSwitch
+                setPendingSwitch(null)
+                switchTo(target)
+              },
+            })
+          : null,
+        confirmDelete
+          ? h(ConfirmModal, {
+              message: t('gateway.ws.delete.confirm'),
+              danger: true,
+              confirmLabel: t('gateway.action.restoreInherit'),
+              onCancel: () => setConfirmDelete(false),
+              onConfirm: deleteWorkspace,
+            })
+          : null,
+      )
+    }
+    // src/client/drawer.ts
+    /** 解释抽屉：固定顺序 状态 → 原因链 → 下一步建议 → 操作按钮（UX-2 / 14 §3.3）。 */
+    function ExplainDrawer(props) {
+      const ex = props.explain
+      let body
+      if (props.loading && !ex) body = h(Skeleton, { cards: 2 })
+      else if (props.error) body = h(ErrorBox, { code: props.error })
+      else if (ex) {
+        const stateKind =
+          ex.state === 'active'
+            ? 'success'
+            : ex.state === 'denied'
+              ? 'danger'
+              : ex.state === 'suspended'
+                ? 'warning'
+                : 'muted'
+        const stateText = t(`gateway.pool.state.${ex.state === 'unknown' ? 'absent' : ex.state}`)
+        body = [
+          h(
+            'div',
+            {
+              key: 'state',
+              className: 'tg-section',
+            },
+            h('h4', { className: 'tg-section-title' }, t('gateway.explain.state')),
+            h(
+              'div',
+              { className: 'tg-row-actions' },
+              h(
+                Badge,
+                {
+                  key: 's',
+                  kind: stateKind,
+                },
+                `${stateText}（${ex.state}）`,
+              ),
+              h(
+                Badge,
+                {
+                  key: 'p',
+                  kind: ex.inPool ? 'success' : 'muted',
+                },
+                `${t('gateway.explain.inPool')}: ${ex.inPool ? t('gateway.common.yes') : t('gateway.common.no')}`,
+              ),
+              h(
+                Badge,
+                {
+                  key: 'm',
+                  kind: ex.managed ? 'success' : 'muted',
+                },
+                `${t('gateway.explain.managed')}: ${ex.managed ? t('gateway.common.yes') : t('gateway.common.no')}`,
+              ),
+              h(
+                Badge,
+                {
+                  key: 'b',
+                  kind: ex.baseCandidate ? 'info' : 'muted',
+                },
+                `${t('gateway.explain.baseCandidate')}: ${ex.baseCandidate ? t('gateway.common.yes') : t('gateway.common.no')}`,
+              ),
+            ),
+          ),
+          h(
+            'div',
+            {
+              key: 'chain',
+              className: 'tg-section',
+            },
+            h('h4', { className: 'tg-section-title' }, t('gateway.explain.chain')),
+            h(
+              'ul',
+              { className: 'tg-list' },
+              ex.unlock
+                ? h(
+                    'li',
+                    { key: 'u' },
+                    `${t('gateway.explain.rank', { rank: ex.unlock.triggerRank })} · ${t('gateway.explain.score', { score: ex.unlock.score.toFixed(2) })}`,
+                  )
+                : h(
+                    'li',
+                    {
+                      key: 'u-none',
+                      className: 'tg-muted',
+                    },
+                    t('gateway.common.none'),
+                  ),
+              ...(ex.unlock?.signals ?? []).map((sig, i) =>
+                h(
+                  'li',
+                  { key: `sig-${i}` },
+                  `${t('gateway.explain.signals')}: ${sig.kind} (+${sig.weight})`,
+                ),
+              ),
+              ex.blocked
+                ? h(
+                    'li',
+                    { key: 'blocked' },
+                    `${t('gateway.explain.blocked')}: ${reasonLabel(ex.blocked.code)}`,
+                  )
+                : null,
+            ),
+          ),
+          h(
+            'div',
+            {
+              key: 'next',
+              className: 'tg-section',
+            },
+            h('h4', { className: 'tg-section-title' }, t('gateway.explain.next')),
+            h('p', { className: 'tg-muted' }, ex.nextStepHint),
+          ),
+          h(
+            'div',
+            {
+              key: 'actions',
+              className: 'tg-section',
+            },
+            h('h4', { className: 'tg-section-title' }, t('gateway.explain.actions')),
+            h(
+              'div',
+              { className: 'tg-row-actions' },
+              props.actions.map((a, i) =>
+                h(
+                  Button,
+                  {
+                    key: `a-${i}`,
+                    variant: a.variant ?? 'default',
+                    onClick: a.onClick,
+                  },
+                  a.label,
+                ),
+              ),
+            ),
+          ),
+        ]
+      } else body = h('p', { className: 'tg-muted' }, t('gateway.common.none'))
+      return h(
+        Drawer,
+        {
+          title: t('gateway.explain.title', { tool: props.tool }),
+          onClose: props.onClose,
+        },
+        body,
+      )
+    }
+    // src/client/pages/Pool.ts
+    /** 工具池页：搜索 / 状态筛选 / 分页加载 / 行操作（解锁、禁用、取消禁用、为什么）。 */
+    var PAGE_SIZE = 100
+    var STATE_ORDER = ['active', 'manual', 'suspended', 'denied', 'absent']
+    function stateKind(state) {
+      if (state === 'active') return 'success'
+      if (state === 'suspended') return 'warning'
+      if (state === 'denied') return 'danger'
+      if (state === 'manual') return 'info'
+      return 'muted'
+    }
+    function PoolPage(props) {
+      const [entries, setEntries] = useS(null)
+      const [error, setError] = useS(null)
+      const [q, setQ] = useS('')
+      const [stateFilter, setStateFilter] = useS('')
+      const [shown, setShown] = useS(PAGE_SIZE)
+      const [localKey, setLocalKey] = useS(0)
+      const [busy, setBusy] = useS(null)
+      const [confirm, setConfirm] = useS(null)
+      const [drawer, setDrawer] = useS(null)
+      const requestSeq = useR(0)
+      const rowRefs = useR(/* @__PURE__ */ new Map())
+      useE(() => {
+        const ctrl = new AbortController()
+        const params = new URLSearchParams({ limit: '500' })
+        if (props.sessionIdx !== '') params.set('session', props.sessionIdx)
+        apiGet(`${API.pool}?${params.toString()}`, { signal: ctrl.signal })
+          .then((list) => {
+            setEntries(list)
+            setError(null)
+          })
+          .catch((err) => {
+            if (!isAborted(err)) setError(errorText(err).code)
+          })
+        return () => ctrl.abort()
+      }, [props.refreshKey, props.sessionIdx, localKey])
+      const filtered = useM(() => {
+        const needle = q.trim().toLowerCase()
+        return (entries ?? [])
+          .filter((e) => {
+            if (stateFilter !== '' && e.state !== stateFilter) return false
+            if (needle === '') return true
+            return (
+              e.name.toLowerCase().includes(needle) ||
+              (e.pluginId ?? '').toLowerCase().includes(needle) ||
+              e.tags.some((tag) => tag.toLowerCase().includes(needle))
+            )
+          })
+          .sort((a, b) => a.name.localeCompare(b.name))
+      }, [entries, q, stateFilter])
+      const visible = filtered.slice(0, shown)
+      const refresh = () => setLocalKey((k) => k + 1)
+      const openExplain = (tool) => {
+        if (props.sessionIdx === '') {
+          props.notify('error', t('gateway.pool.needSession'))
+          return
+        }
+        const seq = requestSeq.current + 1
+        requestSeq.current = seq
+        setDrawer({
+          tool,
+          loading: true,
+          error: null,
+          explain: null,
+        })
+        apiGet(
+          `${API.explain}?session=${encodeURIComponent(props.sessionIdx)}&tool=${encodeURIComponent(tool)}`,
+        )
+          .then((ex) => {
+            if (requestSeq.current === seq)
+              setDrawer({
+                tool,
+                loading: false,
+                error: null,
+                explain: ex,
+              })
+          })
+          .catch((err) => {
+            if (requestSeq.current === seq)
+              setDrawer({
+                tool,
+                loading: false,
+                error: errorText(err).code,
+                explain: null,
+              })
+          })
+      }
+      const runAction = (kind, tool) => {
+        if (props.sessionIdx === '') {
+          props.notify('error', t('gateway.pool.needSession'))
+          return
+        }
+        setBusy(`${kind}:${tool}`)
+        apiWrite('POST', kind === 'unlock' ? API.unlock : kind === 'deny' ? API.deny : API.undeny, {
+          session: props.sessionIdx,
+          tool,
+        })
+          .then((res) => {
+            if (res.ok) {
+              const key =
+                kind === 'unlock'
+                  ? 'gateway.pool.unlock.done'
+                  : kind === 'deny'
+                    ? 'gateway.pool.deny.done'
+                    : 'gateway.pool.undeny.done'
+              props.notify('success', t(key, { tool }))
+              refresh()
+            } else props.notify('error', reasonLabel(res.code ?? 'GW-E-501'))
+          })
+          .catch((err) => props.notify('error', reasonLabel(errorText(err).code)))
+          .finally(() => setBusy(null))
+      }
+      const confirmText = confirm
+        ? confirm.kind === 'unlock'
+          ? t('gateway.pool.unlockConfirm', { tool: confirm.tool })
+          : t('gateway.pool.denyConfirm', { tool: confirm.tool })
+        : ''
+      const drawerActions = []
+      if (drawer?.explain) {
+        const ex = drawer.explain
+        if (ex.state !== 'active')
+          drawerActions.push({
+            label: t('gateway.action.unlock'),
+            variant: 'primary',
+            onClick: () => {
+              setDrawer(null)
+              setConfirm({
+                kind: 'unlock',
+                tool: ex.tool,
+              })
+            },
+          })
+        if (ex.state === 'denied')
+          drawerActions.push({
+            label: t('gateway.action.undeny'),
+            onClick: () => {
+              setDrawer(null)
+              setConfirm({
+                kind: 'undeny',
+                tool: ex.tool,
+              })
+            },
+          })
+        else
+          drawerActions.push({
+            label: t('gateway.action.deny'),
+            variant: 'danger',
+            onClick: () => {
+              setDrawer(null)
+              setConfirm({
+                kind: 'deny',
+                tool: ex.tool,
+              })
+            },
+          })
+      }
+      const moveFocus = (index, delta) => {
+        const next = index + delta
+        if (next < 0 || next >= visible.length) return
+        const el = rowRefs.current.get(next)
+        if (el) el.focus()
+      }
+      return h(
+        'div',
+        null,
+        h(
+          Card,
+          { title: t('gateway.tab.pool') },
+          h(
+            'div',
+            { className: 'tg-toolbar' },
+            h('input', {
+              className: 'tg-input',
+              style: { minWidth: '240px' },
+              placeholder: t('gateway.pool.search'),
+              'aria-label': t('gateway.pool.search'),
+              value: q,
+              onChange: (ev) => {
+                setQ(ev.target.value)
+                setShown(PAGE_SIZE)
+              },
+            }),
+            h(
+              'select',
+              {
+                className: 'tg-select',
+                'aria-label': t('gateway.pool.filterState'),
+                value: stateFilter,
+                onChange: (ev) => {
+                  setStateFilter(ev.target.value)
+                  setShown(PAGE_SIZE)
+                },
+              },
+              h(
+                'option',
+                {
+                  key: 'all',
+                  value: '',
+                },
+                `${t('gateway.pool.filterState')}: ${t('gateway.pool.all')}`,
+              ),
+              STATE_ORDER.map((s) =>
+                h(
+                  'option',
+                  {
+                    key: s,
+                    value: s,
+                  },
+                  t(`gateway.pool.state.${s}`),
+                ),
+              ),
+            ),
+            h(
+              'span',
+              { className: 'tg-muted' },
+              t('gateway.pool.pagination', {
+                shown: visible.length,
+                total: filtered.length,
+              }),
+            ),
+          ),
+          !props.sessionIdx
+            ? h('p', { className: 'tg-muted' }, t('gateway.pool.needSession'))
+            : null,
+          error
+            ? h(ErrorBox, {
+                code: error,
+                onRetry: refresh,
+              })
+            : null,
+          entries === null && !error
+            ? h(Skeleton, { cards: 2 })
+            : filtered.length === 0
+              ? h(Empty, { text: t('gateway.pool.empty') })
+              : h(
+                  'div',
+                  { className: 'tg-table-wrap' },
+                  h(
+                    'table',
+                    { className: 'tg-table' },
+                    h(
+                      'thead',
+                      null,
+                      h(
+                        'tr',
+                        null,
+                        h('th', null, t('gateway.pool.col.name')),
+                        h('th', null, t('gateway.pool.col.state')),
+                        h('th', null, t('gateway.pool.col.tags')),
+                        h('th', null, t('gateway.pool.col.tokens')),
+                        h('th', null, t('gateway.pool.col.availability')),
+                        h('th', null, t('gateway.pool.col.actions')),
+                      ),
+                    ),
+                    h(
+                      'tbody',
+                      null,
+                      visible.map((e, i) =>
+                        h(
+                          'tr',
+                          {
+                            key: e.name,
+                            tabIndex: 0,
+                            ref: (el) => {
+                              if (el) rowRefs.current.set(i, el)
+                              else rowRefs.current.delete(i)
+                            },
+                            onKeyDown: (ev) => {
+                              if (ev.key === 'ArrowDown') {
+                                ev.preventDefault()
+                                moveFocus(i, 1)
+                              } else if (ev.key === 'ArrowUp') {
+                                ev.preventDefault()
+                                moveFocus(i, -1)
+                              } else if (ev.key === 'Enter') {
+                                ev.preventDefault()
+                                openExplain(e.name)
+                              }
+                            },
+                          },
+                          h(
+                            'td',
+                            null,
+                            h('strong', null, e.name),
+                            e.managed
+                              ? null
+                              : h(
+                                  'span',
+                                  { className: 'tg-muted' },
+                                  ` · ${t('gateway.pool.unmanaged')}`,
+                                ),
+                          ),
+                          h(
+                            'td',
+                            null,
+                            h(
+                              Badge,
+                              { kind: stateKind(e.state) },
+                              t(`gateway.pool.state.${e.state}`),
+                            ),
+                          ),
+                          h('td', null, e.tags.length > 0 ? e.tags.join(', ') : '—'),
+                          h('td', null, e.tokens === null ? '—' : String(e.tokens)),
+                          h(
+                            'td',
+                            null,
+                            e.available
+                              ? h(Badge, { kind: 'success' }, t('gateway.overview.capOn'))
+                              : h(
+                                  Badge,
+                                  { kind: 'warning' },
+                                  e.reasonCode ? reasonLabel(e.reasonCode) : 'unavailable',
+                                ),
+                          ),
+                          h(
+                            'td',
+                            null,
+                            h(
+                              'div',
+                              { className: 'tg-row-actions' },
+                              h(
+                                Button,
+                                {
+                                  key: 'why',
+                                  variant: 'ghost',
+                                  onClick: () => openExplain(e.name),
+                                },
+                                t('gateway.action.why'),
+                              ),
+                              e.state !== 'active'
+                                ? h(
+                                    Button,
+                                    {
+                                      key: 'unlock',
+                                      variant: 'default',
+                                      disabled: busy !== null || props.sessionIdx === '',
+                                      onClick: () =>
+                                        setConfirm({
+                                          kind: 'unlock',
+                                          tool: e.name,
+                                        }),
+                                    },
+                                    t('gateway.action.unlock'),
+                                  )
+                                : null,
+                              e.state === 'denied'
+                                ? h(
+                                    Button,
+                                    {
+                                      key: 'undeny',
+                                      variant: 'default',
+                                      disabled: busy !== null || props.sessionIdx === '',
+                                      onClick: () =>
+                                        setConfirm({
+                                          kind: 'undeny',
+                                          tool: e.name,
+                                        }),
+                                    },
+                                    t('gateway.action.undeny'),
+                                  )
+                                : h(
+                                    Button,
+                                    {
+                                      key: 'deny',
+                                      variant: 'ghost',
+                                      disabled: busy !== null || props.sessionIdx === '',
+                                      onClick: () =>
+                                        setConfirm({
+                                          kind: 'deny',
+                                          tool: e.name,
+                                        }),
+                                    },
+                                    t('gateway.action.deny'),
+                                  ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+          visible.length < filtered.length
+            ? h(
+                'div',
+                { style: { marginTop: '8px' } },
+                h(
+                  Button,
+                  {
+                    variant: 'default',
+                    onClick: () => setShown((n) => n + PAGE_SIZE),
+                  },
+                  t('gateway.action.loadMore'),
+                ),
+              )
+            : null,
+        ),
+        confirm
+          ? h(ConfirmModal, {
+              title:
+                confirm.kind === 'unlock'
+                  ? t('gateway.action.unlock')
+                  : confirm.kind === 'deny'
+                    ? t('gateway.action.deny')
+                    : t('gateway.action.undeny'),
+              message: confirmText,
+              danger: confirm.kind === 'deny',
+              onCancel: () => setConfirm(null),
+              onConfirm: () => {
+                const target = confirm
+                setConfirm(null)
+                runAction(target.kind, target.tool)
+              },
+            })
+          : null,
+        drawer
+          ? h(ExplainDrawer, {
+              tool: drawer.tool,
+              loading: drawer.loading,
+              error: drawer.error,
+              explain: drawer.explain,
+              actions: drawerActions,
+              onClose: () => setDrawer(null),
+            })
+          : null,
+      )
+    }
+    // src/client/pages/Session.ts
+    /** 当前会话页：工作空间归属、四组集合、指纹与最近决策原因链。 */
+    function nameList(names) {
+      if (!names || names.length === 0)
+        return [
+          h(
+            'span',
+            {
+              key: 'empty',
+              className: 'tg-muted',
+            },
+            t('gateway.session.emptyList'),
+          ),
+        ]
+      return names.map((n) =>
+        h(
+          Badge,
+          {
+            key: n,
+            kind: 'muted',
+          },
+          n,
+        ),
+      )
+    }
+    function SessionPage(props) {
+      const s = props.status.session
+      if (!s)
+        return h(
+          Card,
+          { title: t('gateway.session.title') },
+          h(Empty, { text: t('gateway.session.none') }),
+        )
+      const ws = s.workspace
+      return h(
+        'div',
+        null,
+        h(
+          Card,
+          { title: t('gateway.session.title') },
+          h(
+            'div',
+            {
+              className: 'tg-row-actions',
+              style: { marginBottom: '8px' },
+            },
+            h(
+              Badge,
+              {
+                key: 'idx',
+                kind: 'info',
+              },
+              s.index,
+            ),
+            h(
+              Badge,
+              {
+                key: 'fp',
+                kind: 'muted',
+                title: s.fingerprint,
+              },
+              `fp ${s.fingerprint ? s.fingerprint.slice(0, 12) : '—'}`,
+            ),
+            s.overBudget
+              ? h(
+                  Badge,
+                  {
+                    key: 'over',
+                    kind: 'danger',
+                  },
+                  t('gateway.session.overBudget'),
+                )
+              : null,
+          ),
+          h(
+            'p',
+            { className: 'tg-muted' },
+            t('gateway.session.fingerprint', {
+              fp: s.fingerprint ? s.fingerprint.slice(0, 12) : '—',
+              changes: s.fingerprintChanges,
+              streak: s.cacheHitStreak,
+              cooldown: s.cooldownRemaining,
+              tokens: s.tokenEstimate,
+              steps: s.steps,
+            }),
+          ),
+          h(
+            'div',
+            { className: 'tg-kv' },
+            h('span', { className: 'tg-kv-k' }, t('gateway.session.workspace')),
+            h(
+              'span',
+              { className: 'tg-kv-v' },
+              ws
+                ? `${ws.index || '—'} · ${ws.mode === 'custom' ? t('gateway.ws.custom') : t('gateway.ws.inherit')} · pinned ${ws.pinnedCount} · denied ${ws.deniedCount}`
+                : t('gateway.session.inherit'),
+            ),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'tg-grid' },
+          h(
+            Card,
+            { title: t('gateway.session.baseSet') },
+            h('div', { className: 'tg-chips' }, nameList(s.baseSet)),
+          ),
+          h(
+            Card,
+            { title: t('gateway.session.pinnedSnapshot') },
+            h('div', { className: 'tg-chips' }, nameList(s.pinnedSnapshot)),
+          ),
+          h(
+            Card,
+            { title: t('gateway.session.activeSet') },
+            h('div', { className: 'tg-chips' }, nameList(s.activeSet)),
+          ),
+          h(
+            Card,
+            { title: t('gateway.session.suspended') },
+            h('div', { className: 'tg-chips' }, nameList(s.suspended)),
+          ),
+          h(
+            Card,
+            { title: t('gateway.session.denied') },
+            h('div', { className: 'tg-chips' }, nameList(s.denied)),
+          ),
+          h(
+            Card,
+            { title: t('gateway.session.candidateHint') },
+            h('div', { className: 'tg-chips' }, nameList(s.candidateHint)),
+          ),
+        ),
+        h(
+          Card,
+          { title: t('gateway.session.lastChange') },
+          !s.lastChange
+            ? h('p', { className: 'tg-muted' }, t('gateway.session.lastChange.none'))
+            : [
+                h(
+                  'p',
+                  {
+                    key: 'meta',
+                    className: 'tg-muted',
+                  },
+                  `step ${s.lastChange.step} · ${new Date(s.lastChange.at).toLocaleString()}`,
+                ),
+                h(
+                  'h4',
+                  {
+                    key: 'r',
+                    className: 'tg-section-title',
+                  },
+                  t('gateway.session.reasons'),
+                ),
+                h(
+                  'ul',
+                  {
+                    key: 'rl',
+                    className: 'tg-list',
+                  },
+                  s.lastChange.reasons.length === 0
+                    ? h(
+                        'li',
+                        {
+                          key: 'none',
+                          className: 'tg-muted',
+                        },
+                        t('gateway.common.none'),
+                      )
+                    : s.lastChange.reasons.map((r, i) =>
+                        h(
+                          'li',
+                          { key: `r-${i}` },
+                          `${r.type}${r.tool ? ` · ${r.tool}` : ''}${r.score !== void 0 ? ` · ${r.score.toFixed(2)}` : ''}${r.detail ? ` · ${r.detail}` : ''}`,
+                        ),
+                      ),
+                ),
+                h(
+                  'h4',
+                  {
+                    key: 'b',
+                    className: 'tg-section-title',
+                  },
+                  t('gateway.session.blocked'),
+                ),
+                s.lastChange.blocked.length === 0
+                  ? h(
+                      'p',
+                      {
+                        key: 'bn',
+                        className: 'tg-muted',
+                      },
+                      t('gateway.common.none'),
+                    )
+                  : h(
+                      'ul',
+                      {
+                        key: 'bl',
+                        className: 'tg-list',
+                      },
+                      s.lastChange.blocked.map((b, i) =>
+                        h('li', { key: `b-${i}` }, `${b.name} — ${reasonLabel(b.code)}`),
+                      ),
+                    ),
+              ],
+        ),
+      )
+    }
+    // src/client/pages/Audit.ts
+    /** 审计页：最近事件表（类型前缀 / 工具过滤），仅展示脱敏字段。 */
+    function AuditPage(props) {
+      const [kind, setKind] = useS('')
+      const [tool, setTool] = useS('')
+      const [events, setEvents] = useS(null)
+      const [error, setError] = useS(null)
+      const [localKey, setLocalKey] = useS(0)
+      useE(() => {
+        const ctrl = new AbortController()
+        const timer = setTimeout(() => {
+          const params = new URLSearchParams({ limit: '200' })
+          if (kind.trim() !== '') params.set('kind', kind.trim())
+          apiGet(`${API.audit}?${params.toString()}`, { signal: ctrl.signal })
+            .then((list) => {
+              setEvents(list)
+              setError(null)
+            })
+            .catch((err) => {
+              if (!isAborted(err)) setError(errorText(err).code)
+            })
+        }, 250)
+        return () => {
+          clearTimeout(timer)
+          ctrl.abort()
+        }
+      }, [props.refreshKey, kind, localKey])
+      const filtered = (events ?? []).filter((ev) =>
+        tool.trim() === ''
+          ? true
+          : (ev.tool ?? '').toLowerCase().includes(tool.trim().toLowerCase()),
+      )
+      return h(
+        'div',
+        null,
+        h(
+          Card,
+          { title: t('gateway.audit.title') },
+          h(
+            'div',
+            { className: 'tg-toolbar' },
+            h('input', {
+              className: 'tg-input',
+              placeholder: t('gateway.audit.filterKind'),
+              'aria-label': t('gateway.audit.filterKind'),
+              value: kind,
+              onChange: (ev) => setKind(ev.target.value),
+            }),
+            h('input', {
+              className: 'tg-input',
+              placeholder: t('gateway.audit.filterTool'),
+              'aria-label': t('gateway.audit.filterTool'),
+              value: tool,
+              onChange: (ev) => setTool(ev.target.value),
+            }),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'tg-btn tg-btn--default',
+                onClick: () => setLocalKey((k) => k + 1),
+              },
+              t('gateway.nav.refresh'),
+            ),
+            h('span', { className: 'tg-muted' }, t('gateway.audit.note')),
+          ),
+          error
+            ? h(ErrorBox, {
+                code: error,
+                onRetry: () => setLocalKey((k) => k + 1),
+              })
+            : null,
+          events === null && !error
+            ? h(Skeleton, { cards: 2 })
+            : filtered.length === 0
+              ? h(Empty, { text: t('gateway.audit.empty') })
+              : h(
+                  'div',
+                  { className: 'tg-table-wrap' },
+                  h(
+                    'table',
+                    { className: 'tg-table' },
+                    h(
+                      'thead',
+                      null,
+                      h(
+                        'tr',
+                        null,
+                        h('th', null, t('gateway.audit.col.time')),
+                        h('th', null, t('gateway.audit.col.kind')),
+                        h('th', null, t('gateway.audit.col.actor')),
+                        h('th', null, t('gateway.audit.col.tool')),
+                        h('th', null, t('gateway.audit.col.code')),
+                        h('th', null, t('gateway.audit.col.workspace')),
+                        h('th', null, t('gateway.audit.col.detail')),
+                      ),
+                    ),
+                    h(
+                      'tbody',
+                      null,
+                      filtered.map((ev, i) =>
+                        h(
+                          'tr',
+                          { key: `${ev.ts}-${i}` },
+                          h('td', null, new Date(ev.ts).toLocaleTimeString()),
+                          h('td', null, ev.kind),
+                          h('td', null, ev.actor),
+                          h('td', null, ev.tool ?? '—'),
+                          h('td', null, ev.reasonCode ?? '—'),
+                          h('td', null, ev.workspace ?? '—'),
+                          h(
+                            'td',
+                            null,
+                            ev.detail
+                              ? Object.entries(ev.detail)
+                                  .map(([k, v]) => `${k}=${String(v)}`)
+                                  .join(' ')
+                              : '—',
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+        ),
+      )
+    }
+    // src/client/pages/Config.ts
+    /** 配置页：分组展示 + 结构化编辑（数值范围 / 枚举 / 布尔 / 常驻集多选），If-Match 并发保存。 */
+    function getPath(obj, path) {
+      let cur = obj
+      for (const key of path.split('.')) {
+        if (typeof cur !== 'object' || cur === null) return void 0
+        cur = cur[key]
+      }
+      return cur
+    }
+    function asText(v) {
+      if (typeof v === 'string') return v
+      if (typeof v === 'number' || typeof v === 'boolean') return String(v)
+      return ''
+    }
+    function setPath(obj, path, value) {
+      const next = JSON.parse(JSON.stringify(obj))
+      const parts = path.split('.')
+      let cur = next
+      for (let i = 0; i < parts.length - 1; i += 1) {
+        const key = parts[i]
+        if (typeof cur[key] !== 'object' || cur[key] === null) cur[key] = {}
+        cur = cur[key]
+      }
+      cur[parts[parts.length - 1]] = value
+      return next
+    }
+    function ConfigPage(props) {
+      const [env, setEnv] = useS(null)
+      const [draft, setDraft] = useS(null)
+      const [error, setError] = useS(null)
+      const [conflict, setConflict] = useS(false)
+      const [saving, setSaving] = useS(false)
+      const [localKey, setLocalKey] = useS(0)
+      const [pool, setPool] = useS([])
+      const [baseQuery, setBaseQuery] = useS('')
+      const dirty = useM(
+        () =>
+          env !== null && draft !== null && JSON.stringify(env.config) !== JSON.stringify(draft),
+        [env, draft],
+      )
+      const dirtyRef = { current: dirty }
+      useE(() => {
+        const ctrl = new AbortController()
+        apiGet(API.config, {
+          signal: ctrl.signal,
+          force: conflict,
+        })
+          .then((res) => {
+            setEnv(res)
+            setDraft(JSON.parse(JSON.stringify(res.config)))
+            setError(null)
+            if (conflict) setConflict(false)
+          })
+          .catch((err) => {
+            if (!isAborted(err)) setError(errorText(err).code)
+          })
+        return () => ctrl.abort()
+      }, [props.refreshKey, localKey])
+      useE(() => {
+        const ctrl = new AbortController()
+        apiGet(`${API.pool}?limit=500`, { signal: ctrl.signal })
+          .then((list) => setPool(list))
+          .catch(() => void 0)
+        return () => ctrl.abort()
+      }, [])
+      const reload = () => {
+        setConflict(true)
+        setLocalKey((k) => k + 1)
+      }
+      useE(() => {
+        if (env === null || dirtyRef.current) return
+        setDraft(JSON.parse(JSON.stringify(env.config)))
+      }, [env])
+      const update = (path, value) => {
+        setDraft((prev) => (prev === null ? prev : setPath(prev, path, value)))
+      }
+      const save = () => {
+        if (!env || !draft || saving) return
+        setSaving(true)
+        apiWrite('PUT', API.config, draft, { ifMatch: env.revision })
+          .then((res) => {
+            const nextEnv = {
+              revision: res.revision,
+              config: res.config,
+            }
+            setEnv(nextEnv)
+            setDraft(JSON.parse(JSON.stringify(res.config)))
+            setConflict(false)
+            props.notify('success', t('gateway.config.saved', { revision: res.revision }))
+          })
+          .catch((err) => {
+            const { code } = errorText(err)
+            if (code === 'GW-E-605') setConflict(true)
+            else
+              props.notify(
+                'error',
+                code === 'GW-E-601'
+                  ? t('gateway.config.invalid', { errors: code })
+                  : `${t('gateway.config.invalid', { errors: code })}`,
+              )
+          })
+          .finally(() => setSaving(false))
+      }
+      const dirtyGuardRef = { current: dirty }
+      useE(() => {
+        const onKey = (ev) => {
+          if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') {
+            ev.preventDefault()
+            if (dirtyGuardRef.current && !saving && !conflict) save()
+          }
+        }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+      }, [draft, env, saving, conflict])
+      if (error && !env)
+        return h(ErrorBox, {
+          code: error,
+          onRetry: () => setLocalKey((k) => k + 1),
+        })
+      if (!env || !draft) return h(Skeleton, { cards: 3 })
+      const boolField = (label, path) =>
+        h(
+          'label',
+          {
+            className: 'tg-field',
+            key: path,
+          },
+          h('span', { className: 'tg-field-label' }, label),
+          h('input', {
+            type: 'checkbox',
+            checked: getPath(draft, path) === true,
+            onChange: (ev) => update(path, ev.target.checked),
+          }),
+        )
+      const numField = (label, path, min, max, step = 1) =>
+        h(
+          'label',
+          {
+            className: 'tg-field',
+            key: path,
+          },
+          h('span', { className: 'tg-field-label' }, `${label}（${min}–${max}）`),
+          h('input', {
+            className: 'tg-input',
+            type: 'number',
+            min,
+            max,
+            step,
+            value: asText(getPath(draft, path)),
+            onChange: (ev) => {
+              const n = Number(ev.target.value)
+              update(path, Number.isFinite(n) ? n : getPath(draft, path))
+            },
+          }),
+        )
+      const selectField = (label, path, options) =>
+        h(
+          'label',
+          {
+            className: 'tg-field',
+            key: path,
+          },
+          h('span', { className: 'tg-field-label' }, label),
+          h(
+            'select',
+            {
+              className: 'tg-select',
+              value: asText(getPath(draft, path)),
+              onChange: (ev) => update(path, ev.target.value),
+            },
+            options.map((opt) =>
+              h(
+                'option',
+                {
+                  key: opt,
+                  value: opt,
+                },
+                opt,
+              ),
+            ),
+          ),
+        )
+      const textField = (label, path, placeholder = '') =>
+        h(
+          'label',
+          {
+            className: 'tg-field',
+            key: path,
+          },
+          h('span', { className: 'tg-field-label' }, label),
+          h('input', {
+            className: 'tg-input',
+            value: asText(getPath(draft, path)),
+            placeholder,
+            onChange: (ev) => update(path, ev.target.value),
+          }),
+        )
+      const baseTools = Array.isArray(getPath(draft, 'baseTools'))
+        ? getPath(draft, 'baseTools')
+        : []
+      const filteredNames = pool
+        .map((p) => p.name)
+        .sort((a, b) => a.localeCompare(b))
+        .filter(
+          (n) =>
+            baseQuery.trim() === '' || n.toLowerCase().includes(baseQuery.trim().toLowerCase()),
+        )
+      const toggleBase = (name) => {
+        const next = baseTools.includes(name)
+          ? baseTools.filter((n) => n !== name)
+          : [...baseTools, name]
+        update('baseTools', next)
+      }
+      const readonly = (path) =>
+        h(
+          'div',
+          {
+            className: 'tg-field',
+            key: `ro-${path}`,
+            style: { gridColumn: '1 / -1' },
+          },
+          h('span', { className: 'tg-field-label' }, `${path} · ${t('gateway.config.readonly')}`),
+          h('pre', { className: 'tg-pre' }, JSON.stringify(getPath(draft, path) ?? {}, null, 2)),
+        )
+      return h(
+        'div',
+        null,
+        conflict
+          ? h(
+              'div',
+              {
+                className: 'tg-banner',
+                role: 'alert',
+              },
+              h('span', null, t('gateway.config.conflict')),
+              h(
+                Button,
+                {
+                  key: 'reload',
+                  variant: 'default',
+                  onClick: reload,
+                },
+                t('gateway.config.reload'),
+              ),
+            )
+          : null,
+        h(
+          Card,
+          {
+            title: t('gateway.config.title'),
+            actions: h(
+              Badge,
+              { kind: 'info' },
+              t('gateway.config.revision', { revision: env.revision }),
+            ),
+          },
+          h(
+            'div',
+            { className: 'tg-form-grid' },
+            h(
+              Card,
+              { title: t('gateway.config.group.basic') },
+              boolField('enabled', 'enabled'),
+              selectField('mode', 'mode', ['scope-restrict', 'dispatch-proxy', 'observe-only']),
+              selectField('failMode', 'failMode', ['open', 'closed']),
+              selectField('unmanagedPolicy', 'unmanagedPolicy', ['pass-through', 'deny']),
+              numField('maxPoolTools', 'maxPoolTools', 10, 2e3),
+            ),
+            h(
+              Card,
+              { title: t('gateway.config.group.base') },
+              numField('maxBaseTools', 'maxBaseTools', 0, 64),
+              boolField('allowEmptyBase', 'allowEmptyBase'),
+              h(
+                'div',
+                {
+                  className: 'tg-field',
+                  style: { gridColumn: '1 / -1' },
+                },
+                h('span', { className: 'tg-field-label' }, `baseTools（${baseTools.length}）`),
+                h(
+                  'div',
+                  { className: 'tg-row-actions' },
+                  baseTools.map((name) =>
+                    h(
+                      'button',
+                      {
+                        key: name,
+                        type: 'button',
+                        className: 'tg-ws-pill',
+                        'aria-pressed': true,
+                        onClick: () => toggleBase(name),
+                      },
+                      `${name} ×`,
+                    ),
+                  ),
+                ),
+                h('input', {
+                  className: 'tg-input',
+                  placeholder: 'search tools…',
+                  value: baseQuery,
+                  onChange: (ev) => setBaseQuery(ev.target.value),
+                }),
+                h(
+                  'div',
+                  {
+                    className: 'tg-chips',
+                    style: {
+                      maxHeight: '120px',
+                      overflow: 'auto',
+                      marginTop: '4px',
+                    },
+                  },
+                  filteredNames.slice(0, 80).map((name) =>
+                    h(
+                      'label',
+                      {
+                        key: name,
+                        className: 'tg-chip',
+                      },
+                      h('input', {
+                        type: 'checkbox',
+                        checked: baseTools.includes(name),
+                        onChange: () => toggleBase(name),
+                      }),
+                      name,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            h(
+              Card,
+              { title: t('gateway.config.group.budget') },
+              numField('maxActiveTools', 'maxActiveTools', 1, 500),
+              numField('maxActiveTokens', 'maxActiveTokens', 500, 2e5),
+              numField('maxUnlockPerStep', 'maxUnlockPerStep', 0, 20),
+              numField('tokenWarnRatio', 'tokenWarnRatio', 0, 1, 0.05),
+            ),
+            h(
+              Card,
+              { title: t('gateway.config.group.filter') },
+              boolField('filterEnabled', 'filterEnabled'),
+              selectField('filterMode', 'filterMode', ['rules', 'rules+keywords']),
+              boolField('autoUnlock', 'autoUnlock'),
+              numField('autoUnlockThreshold', 'autoUnlockThreshold', 0, 1, 0.05),
+              numField('unlockCooldownSteps', 'unlockCooldownSteps', 0, 20),
+              readonly('synonyms'),
+              readonly('toolKeywords'),
+            ),
+            h(
+              Card,
+              { title: t('gateway.config.group.host') },
+              boolField('guardEnabled', 'guardEnabled'),
+              selectField('fallbackGuard', 'fallbackGuard', ['pre-execute', 'none']),
+              selectField('ptcPolicy', 'ptcPolicy', ['relax', 'ignore']),
+              numField('debounceMs', 'debounceMs', 0, 5e3),
+              numField('maxSessions', 'maxSessions', 1, 512),
+              boolField('statusToolEnabled', 'statusToolEnabled'),
+            ),
+            h(
+              Card,
+              { title: t('gateway.config.group.audit') },
+              numField('audit.retentionDays', 'audit.retentionDays', 1, 90),
+              numField('audit.maxEntries', 'audit.maxEntries', 100, 1e5),
+              boolField('audit.logToHost', 'audit.logToHost'),
+              numField('metrics.stepBufferSize', 'metrics.stepBufferSize', 10, 1e4),
+              numField('metrics.churnWarnPer20Steps', 'metrics.churnWarnPer20Steps', 1, 20),
+            ),
+            h(
+              Card,
+              { title: t('gateway.config.group.workspace') },
+              boolField('workspace.enabled', 'workspace.enabled'),
+              selectField('workspace.matchMode', 'workspace.matchMode', [
+                'exact',
+                'nearest-ancestor',
+              ]),
+              textField('workspace.storeDir', 'workspace.storeDir'),
+              numField('workspace.maxWorkspaces', 'workspace.maxWorkspaces', 1, 256),
+              numField('workspace.maxPinnedTools', 'workspace.maxPinnedTools', 1, 128),
+              numField('workspace.maxDeniedTools', 'workspace.maxDeniedTools', 1, 1024),
+              selectField('workspace.applyMode', 'workspace.applyMode', [
+                'next-session',
+                'immediate',
+              ]),
+              selectField('workspace.autoPull.mode', 'workspace.autoPull.mode', [
+                'off',
+                'suggest',
+                'auto',
+              ]),
+              numField('workspace.autoPull.minCalls', 'workspace.autoPull.minCalls', 1, 100),
+              numField('workspace.autoPull.minSessions', 'workspace.autoPull.minSessions', 1, 20),
+              numField('workspace.autoPull.windowDays', 'workspace.autoPull.windowDays', 1, 90),
+              numField('workspace.autoPull.cooldownDays', 'workspace.autoPull.cooldownDays', 1, 90),
+              numField('workspace.autoPull.maxPerWeek', 'workspace.autoPull.maxPerWeek', 1, 20),
+              numField(
+                'workspace.autoPull.idleDemoteDays',
+                'workspace.autoPull.idleDemoteDays',
+                0,
+                90,
+              ),
+            ),
+          ),
+          h(
+            'div',
+            { className: 'tg-savebar' },
+            h(
+              Button,
+              {
+                variant: 'primary',
+                disabled: !dirty || saving || conflict,
+                onClick: save,
+              },
+              t('gateway.config.save'),
+            ),
+            h(
+              'span',
+              { className: 'tg-savebar-hint' },
+              dirty ? t('gateway.ws.save.paused') : t('gateway.overview.ws.normal'),
+            ),
+            h(
+              Button,
+              {
+                variant: 'default',
+                disabled: !dirty || saving,
+                onClick: () => setDraft(JSON.parse(JSON.stringify(env.config))),
+              },
+              t('gateway.action.reset'),
+            ),
+          ),
+        ),
+      )
+    }
+    // src/client/app.ts
+    /** 面板外壳：顶部状态条（启用/模式/降级/会话选择器/刷新）、六标签页、2s 轮询与退避、Toast。 */
+    var TABS = ['overview', 'workspaces', 'pool', 'session', 'audit', 'config']
+    function App() {
+      const [status, setStatus] = useS(null)
+      const [error, setError] = useS(null)
+      const [failCount, setFailCount] = useS(0)
+      const [tick, setTick] = useS(0)
+      const [reloadKey, setReloadKey] = useS(0)
+      const [tab, setTab] = useS('overview')
+      const [sessionIdx, setSessionIdx] = useS('')
+      const [toast, setToast] = useS(null)
+      const [refreshing, setRefreshing] = useS(false)
+      const [retryIn, setRetryIn] = useS(0)
+      const failRef = useR(0)
+      const toastSeq = useR(0)
+      const toastTimer = useR(null)
+      const lastManual = useR(0)
+      const notify = (kind, text) => {
+        toastSeq.current += 1
+        const id = toastSeq.current
+        setToast({
+          id,
+          kind,
+          text,
+        })
+        if (toastTimer.current) clearTimeout(toastTimer.current)
+        if (kind === 'success')
+          toastTimer.current = setTimeout(() => {
+            setToast((prev) => (prev && prev.id === id ? null : prev))
+          }, 3e3)
+      }
+      useE(
+        () => () => {
+          if (toastTimer.current) clearTimeout(toastTimer.current)
+        },
+        [],
+      )
+      useE(() => {
+        let cancelled = false
+        let timer = null
+        const ctrl = new AbortController()
+        const clear = () => {
+          if (timer !== null) {
+            clearTimeout(timer)
+            timer = null
+          }
+        }
+        const schedule = (ms) => {
+          if (cancelled) return
+          clear()
+          timer = setTimeout(run, ms)
+        }
+        const run = () => {
+          if (cancelled) return
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+          const query = sessionIdx !== '' ? `?session=${encodeURIComponent(sessionIdx)}` : ''
+          setRefreshing(true)
+          apiGet(`${API.status}${query}`, { signal: ctrl.signal })
+            .then((st) => {
+              if (cancelled) return
+              setStatus(st)
+              setError(null)
+              failRef.current = 0
+              setFailCount(0)
+              setTick((v) => v + 1)
+              schedule(2e3)
+            })
+            .catch((err) => {
+              if (cancelled || isAborted(err)) return
+              const code = errorText(err).code
+              if (code === 'GW-E-504' && sessionIdx !== '') {
+                setSessionIdx('')
+                return
+              }
+              setError(code)
+              failRef.current += 1
+              const fails = failRef.current
+              setFailCount(fails)
+              const delay = fails >= 3 ? Math.min(3e4, 2e3 * Math.pow(2, fails - 3)) : 2e3
+              schedule(delay)
+            })
+            .finally(() => {
+              if (!cancelled) setRefreshing(false)
+            })
+        }
+        const onVisibility = () => {
+          if (typeof document === 'undefined') return
+          if (document.visibilityState === 'visible') {
+            clear()
+            run()
+          } else clear()
+        }
+        if (typeof document !== 'undefined')
+          document.addEventListener('visibilitychange', onVisibility)
+        run()
+        return () => {
+          cancelled = true
+          clear()
+          ctrl.abort()
+          if (typeof document !== 'undefined')
+            document.removeEventListener('visibilitychange', onVisibility)
+        }
+      }, [sessionIdx, reloadKey])
+      useE(() => {
+        const ms = status?.gateway.degradedRetryInMs ?? 0
+        if (ms <= 0) {
+          setRetryIn(0)
+          return
+        }
+        setRetryIn(Math.ceil(ms / 1e3))
+        const timer = setInterval(() => setRetryIn((s) => (s > 0 ? s - 1 : 0)), 1e3)
+        return () => clearInterval(timer)
+      }, [status?.gateway.degradedRetryInMs, status?.gateway.degraded])
+      const manualRefresh = () => {
+        const now = Date.now()
+        if (now - lastManual.current < 500) return
+        lastManual.current = now
+        setReloadKey((k) => k + 1)
+        setTick((v) => v + 1)
+      }
+      const onTabKeyDown = (ev, current) => {
+        const idx = TABS.indexOf(current)
+        let next = -1
+        if (ev.key === 'ArrowRight') next = (idx + 1) % TABS.length
+        else if (ev.key === 'ArrowLeft') next = (idx - 1 + TABS.length) % TABS.length
+        else if (ev.key === 'Home') next = 0
+        else if (ev.key === 'End') next = TABS.length - 1
+        if (next < 0) return
+        ev.preventDefault()
+        const id = TABS[next]
+        setTab(id)
+        const el = typeof document !== 'undefined' ? document.getElementById(`tg-tab-${id}`) : null
+        if (el) el.focus()
+      }
+      const gw = status?.gateway
+      const lost = failCount >= 3
+      let content
+      if (!status)
+        content = error
+          ? h(ErrorBox, {
+              code: error,
+              onRetry: manualRefresh,
+            })
+          : h(Skeleton, { cards: 4 })
+      else if (tab === 'overview')
+        content = h(OverviewPage, {
+          status,
+          refreshKey: tick,
+        })
+      else if (tab === 'workspaces')
+        content = h(WorkspacesPage, {
+          refreshKey: tick,
+          status,
+          notify,
+        })
+      else if (tab === 'pool')
+        content = h(PoolPage, {
+          refreshKey: tick,
+          sessionIdx,
+          notify,
+        })
+      else if (tab === 'session') content = h(SessionPage, { status })
+      else if (tab === 'audit') content = h(AuditPage, { refreshKey: tick })
+      else
+        content = h(ConfigPage, {
+          refreshKey: tick,
+          notify,
+        })
+      return h(
+        'div',
+        { className: 'tg-root' },
+        h(
+          'header',
+          { className: 'tg-header' },
+          h('h2', { className: 'tg-title' }, t('app.title')),
+          h('span', { className: 'tg-subtitle' }, t('app.subtitle')),
+          gw
+            ? h(
+                Badge,
+                { kind: gw.enabled ? 'success' : 'muted' },
+                gw.enabled ? t('gateway.state.enabled') : t('gateway.state.disabled'),
+              )
+            : null,
+          gw
+            ? h(
+                Badge,
+                { kind: gw.mode === 'scope-restrict' ? 'info' : 'warning' },
+                t(`gateway.mode.${gw.mode}`),
+              )
+            : null,
+          h('span', { className: 'tg-spacer' }),
+          h(
+            'label',
+            {
+              className: 'tg-muted',
+              htmlFor: 'tg-session-select',
+            },
+            `${t('gateway.session.label')} `,
+          ),
+          h(
+            'select',
+            {
+              id: 'tg-session-select',
+              className: 'tg-select',
+              value: sessionIdx,
+              onChange: (ev) => setSessionIdx(ev.target.value),
+            },
+            h('option', { value: '' }, t('gateway.session.all')),
+            (status?.sessions ?? []).map((s) =>
+              h(
+                'option',
+                {
+                  key: s.index,
+                  value: s.index,
+                },
+                t('gateway.session.option', {
+                  idx: s.index,
+                  steps: s.steps,
+                  active: s.activeCount,
+                }),
+              ),
+            ),
+            sessionIdx !== '' && !(status?.sessions ?? []).some((s) => s.index === sessionIdx)
+              ? h('option', { value: sessionIdx }, sessionIdx)
+              : null,
+          ),
+          h(
+            Button,
+            {
+              key: 'refresh',
+              variant: 'default',
+              disabled: refreshing,
+              onClick: manualRefresh,
+            },
+            refreshing ? '…' : t('gateway.nav.refresh'),
+          ),
+        ),
+        status?.gateway.degraded
+          ? h(
+              'div',
+              {
+                className: 'tg-banner',
+                role: 'status',
+              },
+              h(
+                'span',
+                null,
+                t('gateway.degraded.title', { reason: status.gateway.degradedReason ?? 'UNKNOWN' }),
+              ),
+              retryIn > 0
+                ? h('span', null, `· ${t('gateway.degraded.retry', { sec: retryIn })}`)
+                : null,
+            )
+          : null,
+        lost
+          ? h(
+              'div',
+              {
+                className: 'tg-banner tg-banner--danger',
+                role: 'status',
+              },
+              t('gateway.conn.lost'),
+            )
+          : error && status
+            ? h(
+                'div',
+                {
+                  className: 'tg-banner tg-banner--danger',
+                  role: 'status',
+                },
+                t('gateway.error.code', { code: error }),
+              )
+            : null,
+        h(
+          'div',
+          {
+            className: 'tg-tabs',
+            role: 'tablist',
+            'aria-label': t('app.title'),
+          },
+          TABS.map((id) =>
+            h(
+              'button',
+              {
+                key: id,
+                id: `tg-tab-${id}`,
+                type: 'button',
+                role: 'tab',
+                className: 'tg-tab',
+                'aria-selected': tab === id ? 'true' : 'false',
+                'aria-controls': `tg-panel-${id}`,
+                tabIndex: tab === id ? 0 : -1,
+                onClick: () => setTab(id),
+                onKeyDown: (ev) => onTabKeyDown(ev, id),
+              },
+              t(`gateway.tab.${id}`),
+            ),
+          ),
+        ),
+        h(
+          'div',
+          {
+            id: `tg-panel-${tab}`,
+            role: 'tabpanel',
+            'aria-labelledby': `tg-tab-${tab}`,
+            tabIndex: 0,
+          },
+          content,
+        ),
+        h(ToastHost, {
+          toast,
+          onClose: () => setToast(null),
+        }),
+      )
+    }
+    // src/client/main.ts
+    var NAMESPACE = 'dsh.tool-gateway'
+    var PANEL_ID = 'tool-gateway'
+    /** 模块级稳定图标组件：避免每次插件激活生成新的组件类型导致 React 重挂载。 */
+    function GatewayPanellistIcon(props) {
+      const size = typeof props?.size === 'number' ? props.size : 18
+      return h(
+        'span',
+        {
+          style: {
+            width: size,
+            height: size,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          },
+        },
+        h(GatewayIcon, { size: Math.max(12, size - 2) }),
+      )
+    }
+    /** 模块级稳定主面板组件：Slot 注册物保持同一组件身份。 */
+    function GatewayMainPanel() {
+      return h(App)
+    }
+    function applyLocale(ctx, disposers) {
+      const locale = ctx.locale
+      if (!locale?.bind || !locale.getSnapshot) return
+      let disposeDict
+      try {
+        disposeDict = locale.register?.(NAMESPACE, {
+          zh: MESSAGES.zh,
+          en: MESSAGES.en,
+        })
+      } catch {}
+      try {
+        setHostTranslator(locale.bind(NAMESPACE))
+      } catch {
+        setHostTranslator(null)
+      }
+      const sync = () => {
+        try {
+          setLocale(normalizeLocale(locale.getSnapshot?.()?.active))
+        } catch {
+          setLocale('zh')
+        }
+      }
+      sync()
+      if (locale.subscribe)
+        try {
+          const off = locale.subscribe(sync)
+          if (typeof off === 'function') disposers.push(off)
+        } catch {}
+      if (typeof disposeDict === 'function') disposers.push(disposeDict)
+    }
+    function createClient(React) {
+      initReact(React)
+      function apply(rawCtx) {
+        const ctx = typeof rawCtx === 'object' && rawCtx !== null ? rawCtx : {}
+        const disposers = []
+        let disposeStyles
+        try {
+          applyLocale(ctx, disposers)
+        } catch {
+          setHostTranslator(null)
+          setLocale('zh')
+        }
+        const mountStyles = () => {
+          disposeStyles = ensureStyles()
+        }
+        if (typeof ctx.effect === 'function')
+          try {
+            ctx.effect(() => {
+              mountStyles()
+              return () => disposeStyles?.()
+            }, 'dsh-plugin-anicgate: styles')
+          } catch {
+            mountStyles()
+          }
+        else mountStyles()
+        const slots = ctx.slots
+        try {
+          if (slots && typeof slots.register === 'function') {
+            const sidebar = slots.inject?.('sidebar.panellist', () => {
+              try {
+                const dispose = slots.register?.(
+                  {
+                    name: 'sidebar.panellist',
+                    id: PANEL_ID,
+                    label: () => t('app.title'),
+                    order: 64,
+                  },
+                  GatewayPanellistIcon,
+                )
+                if (typeof dispose === 'function') disposers.push(dispose)
+              } catch {}
+            })
+            if (typeof sidebar === 'function') disposers.push(sidebar)
+            const main = slots.inject?.('main', () => {
+              try {
+                const dispose = slots.register?.(
+                  {
+                    name: 'main',
+                    key: PANEL_ID,
+                  },
+                  GatewayMainPanel,
+                )
+                if (typeof dispose === 'function') disposers.push(dispose)
+              } catch {}
+            })
+            if (typeof main === 'function') disposers.push(main)
+          }
+        } catch {}
+        return () => {
+          for (const dispose of disposers.reverse())
+            try {
+              dispose()
+            } catch {}
+          disposers.length = 0
+          try {
+            disposeStyles?.()
+          } catch {}
+          setHostTranslator(null)
+        }
+      }
+      return {
+        inject: ['slots', 'layout', 'locale'],
+        apply,
+      }
+    }
+    exports.createClient = createClient
+    return exports
+  })({})
+
+  window.__ModuleLoader__.load({
+    id: 'dsh-plugin-anicgate',
+    factory(require) {
+      const React = require('react')
+      return __DSH_PLUGIN_ANICGATE__.createClient(React)
+    },
+  })
+})()

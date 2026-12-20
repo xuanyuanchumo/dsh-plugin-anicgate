@@ -1,0 +1,47 @@
+/**
+ * 单包宿主侧的面板桥挂载助手（纯装配，不导出为包入口）：
+ * - 仅在宿主提供 webServer 且 bridge.enabled=true 时注册 10 条 HTTP 路由；
+ * - 通过 getService/getConfig 访问同包 GatewayCore，避免跨插件服务查找；
+ * - 返回统一 disposer，由根入口的唯一 ctx.effect 负责 HMR/卸载清理。
+ */
+import type { BridgeConfig } from './config.js'
+import { createBridge, registerBridge, type WebServerFace } from './routes.js'
+import type { GatewayServiceFace } from './service.js'
+
+export interface BridgeHostFace {
+  get?: (name: string, strict?: boolean) => unknown
+  webServer?: unknown
+  [key: string]: unknown
+}
+
+export function webServerOf(host: BridgeHostFace): WebServerFace | undefined {
+  try {
+    const viaGet = host.get?.('webServer', false)
+    if (viaGet && typeof viaGet === 'object') return viaGet as WebServerFace
+  } catch {
+    // 宿主 get 可能对未注入服务抛错：按缺失处理
+  }
+  const direct = host.webServer
+  return direct && typeof direct === 'object' ? (direct as WebServerFace) : undefined
+}
+
+export interface MountBridgeOptions {
+  /** 启动时归一化后的桥配置（决定是否挂载）。 */
+  config: BridgeConfig
+  /** 动态配置源（面板 PUT /config 后同步超时/限流）。 */
+  getConfig?: () => BridgeConfig
+  getService: () => GatewayServiceFace | null | undefined
+}
+
+/** 挂载面板桥；无 webServer 或 bridge.enabled=false 时返回 null。 */
+export function mountBridge(host: BridgeHostFace, opts: MountBridgeOptions): (() => void) | null {
+  if (!opts.config.enabled) return null
+  const webServer = webServerOf(host)
+  if (!webServer) return null
+  const bridge = createBridge({
+    getService: opts.getService,
+    config: opts.config,
+    ...(opts.getConfig ? { getConfig: opts.getConfig } : {}),
+  })
+  return registerBridge(webServer, bridge)
+}

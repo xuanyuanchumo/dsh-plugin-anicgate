@@ -1,0 +1,12 @@
+# 单包 bundle 挂载层。行 id 与包名一致，DSH Desktop 插件管理页据此渲染配置。
+# 后层按相同 id 整行覆盖 config（不做深合并）；未知键告警但不阻塞。
+- insert:
+    - id: dsh-plugin-anicgate
+      name: dsh-plugin-anicgate
+      config:
+        enabled: true
+        mode: scope-restrict
+        bridge:
+          enabled: true
+          maxBodyBytes: 262144
+          timeoutMs: 60000

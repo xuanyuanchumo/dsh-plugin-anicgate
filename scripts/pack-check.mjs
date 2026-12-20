@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// scripts/pack-check.mjs — 发布面检查（files / exports / 产物扫描 / 客户端体积上限，零外部依赖）
-// 规范见 网关端规范 09 §5、16 §3.2。运行前需先 pnpm -r build。
+// scripts/pack-check.mjs — 单包发布面检查（files / exports / 产物扫描 / 客户端体积上限，零外部依赖）
+// 规范见 网关端规范 09 §5、16 §3.2。运行前需先 pnpm run build。
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const PLUGIN_NAME = 'dsh-plugin-anicgate'
 const failures = []
 const checks = []
 const ok = (name, detail = '') => checks.push(`${name}${detail ? ` (${detail})` : ''}`)
@@ -49,71 +50,111 @@ const STANDARD_EXPORT_KEYS = new Set([
   './remote',
   './cordis.patch.yml',
 ])
+const REQUIRED_EXPORTS = ['.', './client', './types', './package.json']
 
-function checkPackage(name, expectations) {
-  const dir = join(root, 'packages', name)
-  const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
-  const manifest = JSON.parse(readFileSync(join(dir, 'dsh-plugin.json'), 'utf8'))
-  if (manifest.version !== pkg.version)
-    fail(`${name}: dsh-plugin.json version ${manifest.version} != package.json ${pkg.version}`)
-  if (manifest.id !== pkg.name)
-    fail(`${name}: manifest id ${manifest.id} != package name ${pkg.name}`)
+// 单包纪律：根即插件包，不允许残留 workspace / 多包目录
+if (existsSync(join(root, 'packages')))
+  fail('single-package rule: packages/ directory must not exist')
+if (existsSync(join(root, 'pnpm-workspace.yaml')))
+  fail('single-package rule: pnpm-workspace.yaml must not exist')
+if (existsSync(join(root, 'cordis.patch.yml'))) ok('single-package root layout')
 
-  // files 白名单：每项存在 & 不含运行时数据/源码映射/测试
-  for (const entry of pkg.files ?? []) {
-    const full = join(dir, entry)
-    if (!existsSync(full)) fail(`${name}: files entry missing on disk: ${entry}`)
-    if (RUNTIME_DATA.test(entry)) fail(`${name}: files must not include runtime data ${entry}`)
-    if (entry.endsWith('.map')) fail(`${name}: files must not include source map ${entry}`)
-  }
-  for (const required of expectations.requiredFiles) {
-    if (!(pkg.files ?? []).includes(required)) fail(`${name}: files whitelist missing ${required}`)
-    if (!existsSync(join(dir, required)))
-      fail(`${name}: required publish file missing: ${required}`)
-  }
-  // exports 仅允许官方标准键集合（禁止为局部用途自造子路径）
-  for (const key of Object.keys(pkg.exports ?? {})) {
-    if (!STANDARD_EXPORT_KEYS.has(key)) fail(`${name}: non-standard exports key ${key}`)
-  }
-  // exports 目标存在
-  for (const [key, target] of Object.entries(pkg.exports ?? {})) {
-    const targetPath = typeof target === 'string' ? target : target.default
-    if (typeof targetPath === 'string') {
-      const full = join(dir, targetPath)
-      if (!existsSync(full)) fail(`${name}: exports["${key}"] target missing: ${targetPath}`)
-    }
-  }
-  // manifest facets 引用路径存在
-  for (const [facetName, facet] of Object.entries(manifest.facets ?? {})) {
-    const entry = facet?.entry
-    if (typeof entry === 'string' && !existsSync(join(dir, entry))) {
-      fail(`${name}: manifest facets.${facetName}.entry missing: ${entry}`)
-    }
-  }
-  // 运行时数据文件不得出现在 lib
-  for (const file of walk(join(dir, 'lib'))) {
-    const rel = toPosix(relative(root, file))
-    if (RUNTIME_DATA.test(relative(join(dir, 'lib'), file)))
-      fail(`${rel}: runtime data leaked into publish surface`)
-    if (file.endsWith('.map')) fail(`${rel}: source map leaked into lib`)
-    if (relative(join(dir, 'lib'), file).startsWith('client-bundle'))
-      fail(`${rel}: intermediate bundle must stay out of lib publish surface`)
-  }
-  ok(`${name} manifest/files/exports`, `v${pkg.version}`)
+const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+const manifest = JSON.parse(readFileSync(join(root, 'dsh-plugin.json'), 'utf8'))
+if (pkg.name !== PLUGIN_NAME) fail(`package.json name ${pkg.name} != ${PLUGIN_NAME}`)
+if (pkg.private === true) fail('package.json must not be private (installable DSH plugin)')
+if (manifest.name !== PLUGIN_NAME) fail(`manifest name ${manifest.name} != ${PLUGIN_NAME}`)
+if (manifest.id !== pkg.name) fail(`manifest id ${manifest.id} != package name ${pkg.name}`)
+if (manifest.version !== pkg.version)
+  fail(`dsh-plugin.json version ${manifest.version} != package.json ${pkg.version}`)
+if (manifest.manifestVersion !== '0.15')
+  fail(`dsh-plugin.json manifestVersion must be "0.15", got ${String(manifest.manifestVersion)}`)
+
+if (pkg.dsh?.bundle?.patch !== './cordis.patch.yml')
+  fail(`package.json dsh.bundle.patch must be ./cordis.patch.yml`)
+if (pkg.dsh?.client?.platform !== 'web') fail('package.json dsh.client.platform must be web')
+for (const dep of [
+  '@deepseek-ai/dsh-client-locale',
+  '@deepseek-ai/dsh-client-ui-renderer',
+  '@deepseek-ai/dsh-client-ui-layout',
+  '@deepseek-ai/dsh-client-ui-sidebar',
+]) {
+  if (!Array.isArray(pkg.dsh?.client?.inject) || !pkg.dsh.client.inject.includes(dep))
+    fail(`package.json dsh.client.inject missing ${dep}`)
+}
+if (!pkg.exports?.['./client']) fail('package.json exports["./client"] is required')
+if (!pkg.exports?.['./types']) fail('package.json exports["./types"] is required')
+if (pkg.exports?.['./client'] && typeof pkg.exports['./client'] === 'object') {
+  if (Object.hasOwn(pkg.exports['./client'], 'types'))
+    fail('exports["./client"] must not declare types (client.js is a browser IIFE)')
 }
 
-checkPackage('gateway', {
-  requiredFiles: ['lib', 'dsh-plugin.json', 'cordis.patch.yml', 'README.md'],
-})
-checkPackage('client', { requiredFiles: ['lib', 'client.js', 'dsh-plugin.json', 'README.md'] })
-
-// gateway 产物扫描
-const gwLib = join(root, 'packages/gateway/lib')
-const gwEntries = ['index.js', 'contracts.js', 'index.d.ts', 'contracts.d.ts']
-for (const f of gwEntries) {
-  if (!existsSync(join(gwLib, f))) fail(`gateway: build artifact missing lib/${f}`)
+// files 白名单：每项存在 & 不含运行时数据/源码映射/测试
+for (const entry of pkg.files ?? []) {
+  const full = join(root, entry)
+  if (!existsSync(full)) fail(`files entry missing on disk: ${entry}`)
+  if (RUNTIME_DATA.test(entry)) fail(`files must not include runtime data ${entry}`)
+  if (entry.endsWith('.map')) fail(`files must not include source map ${entry}`)
 }
-for (const file of walk(gwLib).filter((f) => f.endsWith('.js'))) {
+for (const required of ['lib', 'client.js', 'dsh-plugin.json', 'cordis.patch.yml', 'README.md']) {
+  if (!(pkg.files ?? []).includes(required)) fail(`files whitelist missing ${required}`)
+  if (!existsSync(join(root, required))) fail(`required publish file missing: ${required}`)
+}
+for (const key of Object.keys(pkg.exports ?? {})) {
+  if (!STANDARD_EXPORT_KEYS.has(key)) fail(`non-standard exports key ${key}`)
+}
+for (const key of REQUIRED_EXPORTS) {
+  if (!Object.hasOwn(pkg.exports ?? {}, key)) fail(`exports missing standard key ${key}`)
+}
+for (const [key, target] of Object.entries(pkg.exports ?? {})) {
+  if (typeof target === 'string') {
+    if (!existsSync(join(root, target))) fail(`exports["${key}"] target missing: ${target}`)
+    continue
+  }
+  for (const field of ['types', 'default']) {
+    const value = target?.[field]
+    if (typeof value === 'string' && !existsSync(join(root, value)))
+      fail(`exports["${key}"].${field} target missing: ${value}`)
+  }
+}
+for (const [facetName, facet] of Object.entries(manifest.facets ?? {})) {
+  const entry = facet?.entry
+  if (typeof entry === 'string' && !existsSync(join(root, entry)))
+    fail(`manifest facets.${facetName}.entry missing: ${entry}`)
+}
+const componentEntry = manifest.contributes?.['x-components']?.[0]?.entry
+if (componentEntry !== PLUGIN_NAME)
+  fail(`manifest x-components[0].entry ${String(componentEntry)} != package name ${PLUGIN_NAME}`)
+const ns = manifest.contributes?.['x-tool-namespaces']?.[0]?.serverName
+if (ns !== PLUGIN_NAME)
+  fail(`manifest x-tool-namespaces[0].serverName ${String(ns)} != package name ${PLUGIN_NAME}`)
+
+// 单层 bundle 补丁：只允许一行 id，必须与包名一致，禁止遗留双包行
+const patchText = readFileSync(join(root, 'cordis.patch.yml'), 'utf8')
+const patchIds = [...patchText.matchAll(/^\s*-\s+id:\s*([^\s#]+)/gmu)].map((m) => m[1])
+if (patchIds.length !== 1 || patchIds[0] !== PLUGIN_NAME) {
+  fail(
+    `cordis.patch.yml must contain exactly one row id=${PLUGIN_NAME}, got [${patchIds.join(', ')}]`,
+  )
+}
+if (/dsh-tool-gateway-client|^\s*-\s+id:\s*dsh-tool-gateway\s*$/mu.test(patchText))
+  fail('cordis.patch.yml still contains legacy gateway/client ids')
+ok('manifest/files/exports/bundle', `v${pkg.version}`)
+
+// 宿主 lib 产物扫描
+const libDir = join(root, 'lib')
+const libEntries = ['index.js', 'contracts.js', 'index.d.ts', 'contracts.d.ts']
+for (const f of libEntries) {
+  if (!existsSync(join(libDir, f))) fail(`build artifact missing lib/${f}`)
+}
+for (const file of walk(libDir)) {
+  const rel = toPosix(relative(root, file))
+  const inner = relative(libDir, file)
+  if (RUNTIME_DATA.test(inner)) fail(`${rel}: runtime data leaked into publish surface`)
+  if (file.endsWith('.map')) fail(`${rel}: source map leaked into lib`)
+  if (inner.startsWith('client-bundle')) fail(`${rel}: intermediate bundle leaked into lib`)
+}
+for (const file of walk(libDir).filter((f) => f.endsWith('.js'))) {
   const text = readFileSync(file, 'utf8')
   const rel = toPosix(relative(root, file))
   checkForbiddenText(rel, text)
@@ -123,16 +164,21 @@ for (const file of walk(gwLib).filter((f) => f.endsWith('.js'))) {
     '',
   )
   if (stripped.includes('@deepseek-ai/')) fail(`${rel}: bundled host package code detected`)
-  if (text.includes('react.production') || text.includes('ReactDOM'))
-    fail(`${rel}: bundles React runtime`)
+  if (
+    text.includes('react.production') ||
+    text.includes('ReactDOM') ||
+    text.includes('react/jsx-runtime')
+  )
+    fail(`${rel}: host bundle leaks/bundles React runtime`)
+  if (text.includes('window.__ModuleLoader__'))
+    fail(`${rel}: browser client code leaked into host lib`)
 }
-ok('gateway artifacts scan')
+ok('host lib artifacts scan')
 
-// client 产物扫描
-const clientDir = join(root, 'packages/client')
-const clientJsPath = join(clientDir, 'client.js')
+// 浏览器 client.js 扫描
+const clientJsPath = join(root, 'client.js')
 if (!existsSync(clientJsPath)) {
-  fail('client: client.js missing (run build first)')
+  fail('client.js missing (run build first)')
 } else {
   const buf = readFileSync(clientJsPath)
   const text = buf.toString('utf8')
@@ -140,62 +186,75 @@ if (!existsSync(clientJsPath)) {
   if (buf.length > 320 * 1024) fail(`client.js: ${kb.toFixed(1)} KB exceeds 320 KB budget`)
   if (!text.includes('window.__ModuleLoader__.load'))
     fail('client.js: missing ModuleLoader.load registration')
-  if (!/id:\s*['"]dsh-tool-gateway-client['"]/u.test(text)) fail('client.js: loader id mismatch')
+  if (!new RegExp(`id:\\s*['"]${PLUGIN_NAME}['"]`, 'u').test(text))
+    fail('client.js: loader id must equal package name')
+  if (/id:\s*['"]dsh-tool-gateway-client['"]/u.test(text))
+    fail('client.js: legacy loader id dsh-tool-gateway-client leaked')
   if (!/factory\(require\)/u.test(text) || !/require\(['"]react['"]\)/u.test(text))
     fail('client.js: factory must receive React via require("react")')
   if ((text.match(/require\(['"]react['"]\)/gu) ?? []).length !== 1)
     fail('client.js: React must be required exactly once (host-provided)')
-  if (!text.includes('__DSH_TOOL_GATEWAY_CLIENT__')) fail('client.js: bundle IIFE global missing')
+  if (!text.includes('__DSH_PLUGIN_ANICGATE__')) fail('client.js: bundle IIFE global missing')
   if (/@deepseek-ai\//u.test(text))
     fail('client.js: must not reference @deepseek-ai/ runtime packages')
   if (/^\s*(?:import|export)\s/mu.test(text))
     fail('client.js: must not contain static ESM import/export statements')
-  if (/react\.production|react\.development|ReactDOM/u.test(text))
+  if (/react\.production|react\.development|ReactDOM|react\/jsx-runtime/u.test(text))
     fail('client.js: bundles a React runtime')
   if (/sourceMappingURL=/u.test(text)) fail('client.js: sourceMappingURL leaked')
-  checkForbiddenText('packages/client/client.js', text)
+  checkForbiddenText('client.js', text)
   ok('client.js scan', `${kb.toFixed(1)} KB / 320 KB`)
 }
-const clientLib = join(root, 'packages/client/lib')
-for (const f of ['index.js', 'index.d.ts']) {
-  if (!existsSync(join(clientLib, f))) fail(`client: build artifact missing lib/${f}`)
-}
-const clientLibText = existsSync(join(clientLib, 'index.js'))
-  ? readFileSync(join(clientLib, 'index.js'), 'utf8')
-  : ''
-checkForbiddenText('packages/client/lib/index.js', clientLibText)
-if (/dsh-tool-gateway\/contracts|\.\.\/gateway/u.test(clientLibText)) {
-  fail(
-    'client lib/index.js: must not import dsh-tool-gateway internals at runtime (duck-typed service only)',
-  )
-}
-ok('client host bridge artifact scan')
 
 // Cordis 插件入口四件套纪律：仅 name / inject / Config / apply，禁止 default 导出与测试便利导出
 const ENTRY_EXPORTS = ['Config', 'apply', 'inject', 'name']
 async function checkEntrySurfaces() {
-  for (const name of ['gateway', 'client']) {
-    const entry = join(root, 'packages', name, 'lib/index.js')
-    if (!existsSync(entry)) continue
+  const entry = join(root, 'lib/index.js')
+  if (!existsSync(entry)) {
+    fail('lib/index.js missing; cannot verify entry surface')
+    return
+  }
+  try {
+    const mod = await import(`${pathToFileURL(entry).href}?t=${Date.now()}`)
+    const keys = Object.keys(mod).sort()
+    if (JSON.stringify(keys) !== JSON.stringify(ENTRY_EXPORTS)) {
+      fail(`entry exports must be exactly [${ENTRY_EXPORTS.join(',')}] (got [${keys.join(',')}])`)
+    }
+    if (Object.hasOwn(mod, 'default')) fail('entry must not export default')
+    if (typeof mod.apply !== 'function') fail('entry apply must be a function')
+    if (mod.name !== PLUGIN_NAME) fail(`entry name ${String(mod.name)} != ${PLUGIN_NAME}`)
+    if (!Array.isArray(mod.inject) || JSON.stringify(mod.inject) !== JSON.stringify(['tools']))
+      fail(`entry inject must be ["tools"], got ${JSON.stringify(mod.inject)}`)
+    if (typeof mod.Config !== 'function' && typeof mod.Config !== 'object') {
+      fail('entry Config schema missing')
+    }
+    const schemaKeys = Object.keys(mod.Config?.dict ?? {})
+    if (!schemaKeys.includes('bridge')) fail('entry Config schema missing nested bridge field')
+    const bridgeKeys = Object.keys(mod.Config?.dict?.bridge?.dict ?? {})
+    for (const field of [
+      'enabled',
+      'maxBodyBytes',
+      'timeoutMs',
+      'writeRatePerSec',
+      'writeRateBurst',
+      'readRatePerSec',
+      'readRateBurst',
+    ]) {
+      if (!bridgeKeys.includes(field)) fail(`entry Config schema bridge missing field ${field}`)
+    }
+    ok('host entry surface', keys.join(','))
+  } catch (err) {
+    fail(`entry import failed: ${err instanceof Error ? err.message : String(err)}`)
+  }
+  const contracts = join(root, 'lib/contracts.js')
+  if (existsSync(contracts)) {
     try {
-      const mod = await import(`${pathToFileURL(entry).href}?t=${Date.now()}`)
-      const keys = Object.keys(mod).sort()
-      if (JSON.stringify(keys) !== JSON.stringify(ENTRY_EXPORTS)) {
-        fail(
-          `${name}: entry exports must be exactly [${ENTRY_EXPORTS.join(',')}] (got [${keys.join(',')}])`,
-        )
-      }
-      if (Object.hasOwn(mod, 'default')) fail(`${name}: entry must not export default`)
-      if (typeof mod.apply !== 'function') fail(`${name}: entry apply must be a function`)
-      if (typeof mod.name !== 'string' || !Array.isArray(mod.inject)) {
-        fail(`${name}: entry name/inject shape invalid`)
-      }
-      if (typeof mod.Config !== 'function' && typeof mod.Config !== 'object') {
-        fail(`${name}: entry Config schema missing`)
-      }
-      ok(`${name} entry surface`, keys.join(','))
+      const mod = await import(`${pathToFileURL(contracts).href}?t=${Date.now()}`)
+      if (mod.API_VERSION !== pkg.version)
+        fail(`contracts API_VERSION ${String(mod.API_VERSION)} != package version ${pkg.version}`)
+      ok('contracts surface', `API_VERSION=${String(mod.API_VERSION)}`)
     } catch (err) {
-      fail(`${name}: entry import failed: ${err instanceof Error ? err.message : String(err)}`)
+      fail(`contracts import failed: ${err instanceof Error ? err.message : String(err)}`)
     }
   }
 }

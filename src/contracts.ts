@@ -1,0 +1,377 @@
+/**
+ * C1/C2 公共契约：插件端与面板端只做类型导入（`dsh-plugin-anicgate/types`，对应标准导出键 `./types`）。
+ * 本文件零宿主依赖、零 Node 依赖，可被浏览器类型检查引用。
+ */
+
+export type AvailabilityReason =
+  | 'PLUGIN_DISABLED'
+  | 'SETUP_REQUIRED'
+  | 'ENV_MISSING'
+  | 'PERMISSION_DENIED'
+  | 'SERVICE_DOWN'
+  | 'WORKSPACE_SCOPE'
+  | 'FILE_CONTEXT'
+  | 'RATE_LIMITED'
+  | 'UNKNOWN'
+
+export interface ToolManifest {
+  schemaVersion: 1
+  plugin: { id: string; version: string }
+  tool: { name: string }
+  tags: string[]
+  /** 可选筛选关键词（3～8 个，2～24 字符，^[\p{L}\p{N}_-]+$）。 */
+  keywords?: string[]
+  hints?: {
+    baseCandidate?: boolean
+    autoUnlock?: boolean
+    unlockPolicy?: 'auto' | 'manual'
+  }
+}
+
+export interface ToolAvailability {
+  toolName: string
+  available: boolean
+  reasonCode?: AvailabilityReason
+  reasonText?: string
+  revision: number
+  checkedAt: string
+}
+
+export type WorkspaceMode = 'inherit' | 'custom'
+export type WorkspaceToolState = 'pinned' | 'eligible' | 'denied'
+export type AutoPullMode = 'off' | 'suggest' | 'auto'
+export type WorkspaceSource = 'workingDirectory' | 'sessionHeader' | 'none'
+
+export interface WorkspaceScope {
+  restrict: boolean
+  allowPlugins: string[]
+  allowTools: string[]
+  allowTags: string[]
+}
+
+export interface WorkspaceProfile {
+  schemaVersion: 1
+  key: string
+  roots: string[]
+  displayName?: string
+  mode: WorkspaceMode
+  scope: WorkspaceScope
+  pinned: Array<{ tool: string; source: 'manual' | 'adopted' | 'auto'; since: number }>
+  denied: Array<{ tool: string; source: 'manual'; since: number }>
+  suppressed: Array<{ tool: string; until: number; strikes: number }>
+  suggestions: Array<{ tool: string; calls: number; sessions: number; at: number }>
+  autoPull: { mode: AutoPullMode }
+  revision: number
+  updatedAt: number
+}
+
+export interface WorkspacePatch {
+  displayName?: string
+  mode?: WorkspaceMode
+  scope?: WorkspaceScope
+  pinned?: string[]
+  denied?: string[]
+  autoPull?: { mode?: AutoPullMode }
+  clearSuppressed?: boolean
+}
+
+export type WorkspaceConflictCode =
+  | 'WORKSPACE_PINNED_DENIED'
+  | 'WORKSPACE_PINNED_OUT_OF_SCOPE'
+  | 'WORKSPACE_PINNED_UNAVAILABLE'
+  | 'WORKSPACE_PINNED_OVER_BUDGET'
+  | 'TOOL_NOT_IN_POOL'
+
+export interface WorkspaceConflict {
+  tool: string
+  code: WorkspaceConflictCode
+}
+
+export interface WorkspacePreview {
+  pinnedCount: number
+  deniedCount: number
+  eligibleCount: number
+  /** v1.4：新会话 seed 工具数（pinned 生效集 ∪ base 可用集）。 */
+  seedCount?: number
+  seedTokens: number
+  allTokens: number
+  savedRatio: number
+  conflicts: WorkspaceConflict[]
+  /** v1.4：scope 中未匹配到池的插件 / 工具 / 标签（仅 restrict=true 时非空）。 */
+  unmatched?: { plugins: string[]; tools: string[]; tags: string[] }
+}
+
+export interface WorkspaceSummary {
+  index: string
+  displayName: string
+  pathTail: string
+  hostId?: string
+  configured: boolean
+  mode: WorkspaceMode
+  revision: number
+  sessionCount: number
+  pinnedCount: number
+  deniedCount: number
+  pendingSuggestions: number
+}
+
+export interface WorkspaceDetailTool {
+  name: string
+  pluginId: string | null
+  managed: boolean
+  available: boolean
+  tokens: number | null
+  tags: string[]
+  state: WorkspaceToolState
+  eligibleByScope: boolean
+  /** v1.4：是否为常驻候选（config.baseTools ∪ hints.baseCandidate），供面板同构预览。 */
+  baseCandidate?: boolean
+  callsInWindow: number
+  sessionsInWindow: number
+  suggestion?: { calls: number; sessions: number }
+}
+
+export interface WorkspaceDetail extends WorkspaceSummary {
+  tools: WorkspaceDetailTool[]
+  /** v1.4：当前生效的 scope（inherit 时为默认 {restrict:false}），供面板回显与编辑。 */
+  scope?: WorkspaceScope
+  autoPull: {
+    mode: AutoPullMode
+    effective: {
+      minCalls: number
+      minSessions: number
+      windowDays: number
+      cooldownDays: number
+      maxPerWeek: number
+    }
+  }
+  preview: WorkspacePreview
+}
+
+export interface WorkspaceResult {
+  ok: boolean
+  code?: string
+  detail?: WorkspaceDetail
+  /** 冲突时的当前 revision（GW-E-609 时返回，供面板刷新）。 */
+  currentRevision?: number
+}
+
+export interface WorkspaceResolved {
+  index: string
+  mode: WorkspaceMode
+  source: WorkspaceSource
+  hostId?: string
+}
+
+export interface ManualResult {
+  ok: boolean
+  code?: string
+  activeSetSize?: number
+}
+
+export type BlockCode =
+  | 'NOT_REGISTERED'
+  | 'UNAVAILABLE'
+  | 'USER_DENIED'
+  | 'SUSPENDED'
+  | 'UNMANAGED'
+  | 'WORKSPACE_DENIED'
+  | 'WORKSPACE_SCOPE_BLOCKED'
+  | 'MANUAL_ONLY'
+  | 'STEP_CAP'
+  | 'COOLDOWN'
+  | 'BLOCKED_BY_MAX_ACTIVE'
+  | 'BLOCKED_BY_TOKEN_BUDGET'
+  | 'AUTO_UNLOCK_DISABLED'
+  | 'FILTER_DISABLED'
+
+export interface ToolExplain {
+  tool: string
+  inPool: boolean
+  managed: boolean
+  baseCandidate: boolean
+  state: 'active' | 'suspended' | 'denied' | 'absent' | 'unknown'
+  unlock?: { triggerRank: number; score: number; signals: { kind: string; weight: number }[] }
+  blocked?: { code: string; hint: string }
+  nextStepHint: string
+}
+
+export type AdapterMode = 'scope-restrict' | 'dispatch-proxy' | 'observe-only'
+
+export type ReasonType =
+  | 'session_init'
+  | 'base_union'
+  | 'base_restore'
+  | 'auto_unlock'
+  | 'feedback_unlock'
+  | 'manual_unlock'
+  | 'manual_deny'
+  | 'manual_undeny'
+  | 'suspended_unavailable'
+  | 'tool_unregistered'
+  | 'mode_switched'
+  | 'restore'
+  | 'session_evicted'
+  | 'workspace_seed'
+  | 'workspace_reconcile'
+  | 'workspace_switch'
+
+export interface Reason {
+  type: ReasonType
+  tool?: string
+  score?: number
+  detail?: string
+}
+
+export interface Blocked {
+  name: string
+  code: string
+}
+
+export interface GatewayStatus {
+  gateway: {
+    version: string
+    apiVersion: string
+    enabled: boolean
+    mode: AdapterMode
+    degraded: boolean
+    degradedReason?: string
+    degradedRetryInMs?: number
+    configRevision: number
+    workspaces?: {
+      total: number
+      configured: number
+      degraded: null | 'backup' | 'reset'
+    }
+    capabilities: {
+      restrict: boolean
+      guard: boolean
+      preExecute: boolean
+      toolsChange: boolean
+      preStep: boolean
+      getAll: boolean
+      schemas: boolean
+      rootRead: boolean
+      deferLoading: boolean
+      tokenCounter: boolean
+      webServer: boolean
+      workingDirectory: boolean
+    }
+  }
+  pool: {
+    total: number
+    available: number
+    managed: number
+    unmanaged: number
+    pending: number
+    overflow: number
+    tokenEstimateTotal: number
+  }
+  sessions: Array<{
+    index: string
+    startedAt: number
+    steps: number
+    activeCount: number
+    workspaceIndex?: string
+  }>
+  session: null | {
+    index: string
+    baseSet: string[]
+    pinnedSnapshot?: string[]
+    activeSet: string[]
+    suspended: string[]
+    denied: string[]
+    workspace?: null | {
+      index: string
+      mode: WorkspaceMode
+      source: WorkspaceSource
+      pinnedCount: number
+      deniedCount: number
+      reconciledRevision: number | null
+    }
+    overBudget: boolean
+    candidateHint?: string[]
+    fingerprint: string
+    cacheHitStreak: number
+    fingerprintChanges: number
+    cooldownRemaining: number
+    tokenEstimate: number
+    steps: number
+    lastChange: null | { step: number; reasons: Reason[]; blocked: Blocked[]; at: number }
+  }
+}
+
+export interface PoolEntry {
+  name: string
+  managed: boolean
+  available: boolean
+  reasonCode?: string
+  tokens: number | null
+  tags: string[]
+  baseCandidate: boolean
+  state: 'active' | 'suspended' | 'denied' | 'absent' | 'manual'
+  pluginId: string | null
+}
+
+export interface AuditEvent {
+  ts: number
+  kind: string
+  actor: 'policy' | 'user' | 'guard' | 'system'
+  tool?: string
+  reasonCode?: string
+  workspace?: string
+  detail?: Record<string, string | number | boolean>
+}
+
+/** 配置信封（GET /config 的 data）。 */
+export interface ConfigEnvelope {
+  revision: number
+  config: Record<string, unknown>
+}
+
+/** PUT /config 结果：失败携带错误码（GW-E-601 / GW-E-605）与可读错误路径。 */
+export interface ConfigUpdateResult {
+  ok: boolean
+  code?: string
+  errors?: string[]
+  revision?: number
+  config?: Record<string, unknown>
+}
+
+/** C2：插件可见的网关服务（与 04 §3 一致）。 */
+export interface ToolGatewayService {
+  readonly apiVersion: string
+  declare(manifest: ToolManifest): () => void
+  reportAvailability(report: ToolAvailability): () => void
+  reportAvailabilityBatch(reports: ToolAvailability[]): () => void
+  unlock(agentId: string | undefined, toolName: string): ManualResult
+  deny(agentId: string | undefined, toolName: string): ManualResult
+  undeny(agentId: string | undefined, toolName: string): ManualResult
+  status(agentId?: string): GatewayStatus
+  explain(agentId: string, toolName: string): ToolExplain | null
+  evaluate(agentId: string): ManualResult
+  listWorkspaces(): WorkspaceSummary[]
+  getWorkspace(index: string): WorkspaceDetail | null
+  putWorkspace(
+    index: string,
+    patch: WorkspacePatch,
+    opts: { ifMatch: number },
+  ): Promise<WorkspaceResult>
+  deleteWorkspace(index: string, opts: { ifMatch: number }): Promise<WorkspaceResult>
+  resolveWorkspace(agentId: string): WorkspaceResolved | null
+  actWorkspaceSuggestion(
+    index: string,
+    toolName: string,
+    action: 'accept' | 'dismiss',
+    opts: { ifMatch: number },
+  ): Promise<WorkspaceResult>
+  // —— 面板桥（v1.4，可选方法：缺失时 HTTP 桥对应路由返回 503 GW-E-604，不影响旧实现） ——
+  agentIdOfSessionIndex?(index: string): string | null
+  poolEntries?(agentId?: string): PoolEntry[]
+  auditEvents?(limit?: number, kind?: string): AuditEvent[]
+  getConfig?(): ConfigEnvelope
+  updateConfig?(patch: unknown, opts: { ifMatch: number }): ConfigUpdateResult
+}
+
+export const API_VERSION = '1.7.0'
+export const CONTRACTS_SCHEMA_VERSION = 1 as const

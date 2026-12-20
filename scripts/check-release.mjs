@@ -1,14 +1,15 @@
 #!/usr/bin/env node
-// scripts/check-release.mjs — 发布闭包校验（规范见 网关端规范 16 §3.2，零外部依赖）
+// scripts/check-release.mjs — 单包发布闭包校验（规范见 网关端规范 16 §3.2，零外部依赖）
 // 校验：版本一致 / files 与 manifest 路径 / 产物扫描 / 兼容性守卫 / CHANGELOG / 运行时数据隔离 /
-//       生成并复算 SHA256SUMS（可复现）。
+//       单包布局 / 生成并复算 SHA256SUMS（可复现）。
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const PLUGIN_NAME = 'dsh-plugin-anicgate'
 const failures = []
 const toPosix = (p) => p.split(sep).join('/')
 const RUNTIME_DATA = /^(workspaces.*\.json|workspace-usage.*\.json|.*\.lock|.*\.corrupt\..*)$/u
@@ -20,6 +21,13 @@ function loadJson(path) {
 const rootPkg = loadJson(join(root, 'package.json'))
 const version = rootPkg.version
 const [major, minor] = version.split('.')
+
+if (existsSync(join(root, 'packages')))
+  failures.push('single-package rule: packages/ must not exist')
+if (existsSync(join(root, 'pnpm-workspace.yaml')))
+  failures.push('single-package rule: pnpm-workspace.yaml must not exist')
+if (rootPkg.name !== PLUGIN_NAME) failures.push(`package.json name must be ${PLUGIN_NAME}`)
+if (rootPkg.private === true) failures.push('package.json must not be private')
 
 // 1. 版本一致
 const docManifestPath = join(root, 'docs/doc-manifest.json')
@@ -40,80 +48,96 @@ if (existsSync(docManifestPath)) {
   }
 }
 
-// 2/7. files 白名单、引用路径、运行时数据隔离
-const packages = ['gateway', 'client']
-const closure = []
-for (const name of packages) {
-  const dir = join(root, 'packages', name)
-  const pkg = loadJson(join(dir, 'package.json'))
-  const manifest = loadJson(join(dir, 'dsh-plugin.json'))
-  if (pkg.version !== version)
-    failures.push(`packages/${name}/package.json version ${pkg.version} != root ${version}`)
-  if (manifest.version !== version)
-    failures.push(`packages/${name}/dsh-plugin.json version ${manifest.version} != ${version}`)
-  if (manifest.manifestVersion !== '0.15')
-    failures.push(`packages/${name}/dsh-plugin.json manifestVersion must be "0.15"`)
-  if (manifest['x-host-compat']?.policy !== 'open-ended') {
-    failures.push(`packages/${name}/dsh-plugin.json x-host-compat.policy must be open-ended`)
-  }
-  if (manifest.id !== pkg.name) failures.push(`packages/${name}: manifest id mismatch`)
-  for (const entry of pkg.files ?? []) {
-    const full = join(dir, entry)
-    if (!existsSync(full)) {
-      failures.push(`packages/${name}: files entry missing ${entry}`)
-      continue
-    }
-    if (RUNTIME_DATA.test(entry))
-      failures.push(`packages/${name}: files includes runtime data ${entry}`)
-    const stat = readdirSync(dir).includes(entry)
-    if (entry === 'lib') {
-      const walk = (d) => {
-        for (const e of readdirSync(d, { withFileTypes: true })) {
-          const f = join(d, e.name)
-          if (e.isDirectory()) {
-            if (e.name === 'client-bundle') {
-              failures.push(`packages/${name}: lib/client-bundle leaked into closure`)
-              continue
-            }
-            walk(f)
-          } else {
-            if (RUNTIME_DATA.test(e.name))
-              failures.push(`packages/${name}: runtime data in lib: ${e.name}`)
-            if (e.name.endsWith('.map'))
-              failures.push(`packages/${name}: source map in lib: ${e.name}`)
-            closure.push(toPosix(relative(root, f)))
-          }
-        }
-      }
-      walk(full)
-    } else if (stat) {
-      if (entry.endsWith('.map')) failures.push(`packages/${name}: source map in closure: ${entry}`)
-      closure.push(toPosix(relative(root, full)))
-    }
-  }
-  for (const [facetName, facet] of Object.entries(manifest.facets ?? {})) {
-    if (typeof facet?.entry === 'string' && !existsSync(join(dir, facet.entry))) {
-      failures.push(`packages/${name}: manifest facets.${facetName}.entry missing ${facet.entry}`)
-    }
-  }
-  // 产物危险模式扫描
-  for (const rel of closure.filter((f) => f.startsWith(`packages/${name}/`) && f.endsWith('.js'))) {
-    const text = readFileSync(join(root, rel), 'utf8')
-    if (/\beval\s*\(|\bnew\s+Function\b|dangerouslySetInnerHTML|document\.write\s*\(/u.test(text)) {
-      failures.push(`${rel}: forbidden dynamic-code pattern`)
-    }
-    if (text.includes('sourceMappingURL=')) failures.push(`${rel}: sourceMappingURL leaked`)
+// 2/7. 单包 files 白名单、引用路径、运行时数据隔离
+const manifest = loadJson(join(root, 'dsh-plugin.json'))
+if (manifest.version !== version)
+  failures.push(`dsh-plugin.json version ${manifest.version} != ${version}`)
+if (manifest.manifestVersion !== '0.15')
+  failures.push('dsh-plugin.json manifestVersion must be "0.15"')
+if (manifest['x-host-compat']?.policy !== 'open-ended') {
+  failures.push('dsh-plugin.json x-host-compat.policy must be open-ended')
+}
+if (manifest.id !== rootPkg.name || manifest.name !== rootPkg.name)
+  failures.push('manifest id/name mismatch')
+for (const [facetName, facet] of Object.entries(manifest.facets ?? {})) {
+  if (typeof facet?.entry === 'string' && !existsSync(join(root, facet.entry))) {
+    failures.push(`manifest facets.${facetName}.entry missing ${facet.entry}`)
   }
 }
-if (!closure.includes('packages/client/client.js'))
-  failures.push('packages/client/client.js missing from release closure')
-const clientBuf = existsSync(join(root, 'packages/client/client.js'))
-  ? readFileSync(join(root, 'packages/client/client.js'))
+const patchText = readFileSync(join(root, 'cordis.patch.yml'), 'utf8')
+const patchIds = [...patchText.matchAll(/^\s*-\s+id:\s*([^\s#]+)/gmu)].map((m) => m[1])
+if (patchIds.length !== 1 || patchIds[0] !== PLUGIN_NAME) {
+  failures.push(`cordis.patch.yml must contain exactly one row id=${PLUGIN_NAME}`)
+}
+
+const closure = []
+for (const entry of rootPkg.files ?? []) {
+  const full = join(root, entry)
+  if (!existsSync(full)) {
+    failures.push(`files entry missing ${entry}`)
+    continue
+  }
+  if (RUNTIME_DATA.test(entry)) failures.push(`files includes runtime data ${entry}`)
+  const st = statSync(full)
+  if (st.isDirectory()) {
+    const walk = (d) => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        const f = join(d, e.name)
+        if (e.isDirectory()) {
+          if (e.name === 'client-bundle') {
+            failures.push(`lib/client-bundle leaked into closure`)
+            continue
+          }
+          walk(f)
+        } else {
+          if (RUNTIME_DATA.test(e.name)) failures.push(`runtime data in lib: ${e.name}`)
+          if (e.name.endsWith('.map')) failures.push(`source map in lib: ${e.name}`)
+          closure.push(toPosix(relative(root, f)))
+        }
+      }
+    }
+    walk(full)
+  } else if (st.isFile()) {
+    if (entry.endsWith('.map')) failures.push(`source map in closure: ${entry}`)
+    closure.push(toPosix(relative(root, full)))
+  }
+}
+for (const required of [
+  'lib/index.js',
+  'lib/contracts.js',
+  'lib/index.d.ts',
+  'lib/contracts.d.ts',
+  'client.js',
+  'dsh-plugin.json',
+  'cordis.patch.yml',
+  'README.md',
+  'CHANGELOG.md',
+]) {
+  if (!closure.includes(required)) failures.push(`${required} missing from release closure`)
+}
+
+// 产物危险模式扫描（覆盖全部发布的 .js）
+for (const rel of closure.filter((f) => f.endsWith('.js'))) {
+  const text = readFileSync(join(root, rel), 'utf8')
+  if (/\beval\s*\(|\bnew\s+Function\b|dangerouslySetInnerHTML|document\.write\s*\(/u.test(text)) {
+    failures.push(`${rel}: forbidden dynamic-code pattern`)
+  }
+  if (text.includes('sourceMappingURL=')) failures.push(`${rel}: sourceMappingURL leaked`)
+}
+
+// client.js 专项
+const clientBuf = existsSync(join(root, 'client.js'))
+  ? readFileSync(join(root, 'client.js'))
   : Buffer.alloc(0)
 if (clientBuf.length > 320 * 1024)
   failures.push(`client.js exceeds 320 KB (${(clientBuf.length / 1024).toFixed(1)} KB)`)
-if (clientBuf.toString('utf8').includes('@deepseek-ai/'))
+const clientText = clientBuf.toString('utf8')
+if (clientText.includes('@deepseek-ai/'))
   failures.push('client.js references @deepseek-ai/ runtime package')
+if (!new RegExp(`id:\\s*['"]${PLUGIN_NAME}['"]`, 'u').test(clientText))
+  failures.push('client.js loader id must equal package name')
+if (/dsh-tool-gateway-client/u.test(clientText))
+  failures.push('client.js still references legacy dsh-tool-gateway-client')
 
 // 4. 兼容性守卫
 try {
@@ -171,6 +195,6 @@ if (failures.length > 0) {
   process.exit(1)
 }
 console.log(
-  `release:check passed (v${version}, ${sorted.length} closure files, SHA256SUMS updated)`,
+  `release:check passed (single-package v${version}, ${sorted.length} closure files, SHA256SUMS updated)`,
 )
 for (const line of lines) console.log(`  ${line}`)

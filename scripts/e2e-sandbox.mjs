@@ -12,11 +12,9 @@ import { promisify } from 'node:util'
 
 const execFileAsync = promisify(execFile)
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const gatewayDir = join(root, 'packages/gateway')
-const clientDir = join(root, 'packages/client')
 const suffix = `${process.pid}-${Date.now().toString(36)}`
-const profile = `dsh-tg-e2e-${suffix}`
-const sandbox = await mkdtemp(join(tmpdir(), 'dsh-tg-e2e-'))
+const profile = `dsh-anicgate-e2e-${suffix}`
+const sandbox = await mkdtemp(join(tmpdir(), 'dsh-anicgate-e2e-'))
 const env = { ...process.env, DSH_HOME: join(sandbox, 'home') }
 const profileDir = join(env.DSH_HOME, 'profiles', profile)
 const checks = []
@@ -150,27 +148,29 @@ async function main() {
     await dsh([profile, '--from-default-profile', 'web', '--dump-config'])
     check('temp profile created under isolated DSH_HOME', existsSync(profileDir), profileDir)
 
-    await dsh(['plugin', '--profile', profile, 'add', `link:${gatewayDir}`, `link:${clientDir}`])
+    await dsh(['plugin', '--profile', profile, 'add', `link:${root}`])
     const composed = await dsh([profile, '--dump-config'])
-    const hasGateway = composed.includes('dsh-tool-gateway')
-    const hasClient = composed.includes('dsh-tool-gateway-client')
-    check('gateway plugin resolved in composed profile', hasGateway)
-    check('client bridge plugin resolved in composed profile', hasClient)
+    const pluginRows = [...composed.matchAll(/^\s*-\s+id:\s*([^\s#]+)/gmu)].map((m) => m[1])
+    const hasGateway = pluginRows.includes('dsh-plugin-anicgate')
+    const hasLegacyRows =
+      pluginRows.includes('dsh-tool-gateway') || pluginRows.includes('dsh-tool-gateway-client')
+    check('single-package plugin row resolved in composed profile', hasGateway)
+    check('no legacy two-package rows in composed profile', !hasLegacyRows)
 
-    if (!hasGateway || !hasClient) {
+    if (!hasGateway) {
       const patch = join(profileDir, 'cordis.patch.yml')
       const existing = existsSync(patch) ? readFileSync(patch, 'utf8') : ''
       const addition = `
 - insert:
-    - id: dsh-tool-gateway
-      name: dsh-tool-gateway
-      config: { enabled: true, mode: scope-restrict }
-    - id: dsh-tool-gateway-client
-      name: dsh-tool-gateway-client
-      config: { enabled: true, maxBodyBytes: 262144, timeoutMs: 60000 }
+    - id: dsh-plugin-anicgate
+      name: dsh-plugin-anicgate
+      config:
+        enabled: true
+        mode: scope-restrict
+        bridge: { enabled: true, maxBodyBytes: 262144, timeoutMs: 60000 }
 `
       await writeFile(patch, `${existing}\n${addition}\n`, 'utf8')
-      console.log('  (fallback) wrote explicit cordis.patch.yml insert entries')
+      console.log('  (fallback) wrote explicit cordis.patch.yml insert entry')
     }
 
     const port = await freePort()
