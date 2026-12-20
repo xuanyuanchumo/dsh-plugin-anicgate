@@ -2,8 +2,17 @@
   "name": "dsh-tool-gateway",
   "version": "1.5.0",
   "description": "DSH tool gateway: workspace-scoped minimal tool sets, progressive disclosure, dynamic filtering and cache-first visibility control.",
+  "homepage": "https://github.com/xuanyuanchumo/dsh-plugin-anicgate#readme",
+  "bugs": {
+    "url": "https://github.com/xuanyuanchumo/dsh-plugin-anicgate/issues"
+  },
   "license": "MIT",
   "author": "xuanyuanchumo",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xuanyuanchumo/dsh-plugin-anicgate.git",
+    "directory": "packages/gateway"
+  },
   "files": [
     "lib",
     "dsh-plugin.json",

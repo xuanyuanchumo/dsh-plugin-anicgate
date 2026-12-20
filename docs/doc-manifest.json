@@ -3,6 +3,9 @@
   "set": "dsh-tool-gateway-docs",
   "setVersion": "1.5",
   "updated": "2026-12-20",
+  "repository": "https://github.com/xuanyuanchumo/dsh-plugin-anicgate",
+  "author": "xuanyuanchumo",
+  "license": "MIT",
   "docs": [
     {
       "id": "readme",

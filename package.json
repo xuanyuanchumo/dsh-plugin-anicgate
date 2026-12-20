@@ -3,8 +3,16 @@
   "version": "1.5.0",
   "private": true,
   "description": "DSH tool gateway workspace: gateway host plugin (dsh-tool-gateway) and web panel bridge (dsh-tool-gateway-client).",
+  "homepage": "https://github.com/xuanyuanchumo/dsh-plugin-anicgate#readme",
+  "bugs": {
+    "url": "https://github.com/xuanyuanchumo/dsh-plugin-anicgate/issues"
+  },
   "license": "MIT",
   "author": "xuanyuanchumo",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xuanyuanchumo/dsh-plugin-anicgate.git"
+  },
   "type": "module",
   "scripts": {
     "check": "vp check",

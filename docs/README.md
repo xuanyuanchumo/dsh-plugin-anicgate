@@ -1,6 +1,8 @@
 # DSH 工具网关（dsh-tool-gateway）文档集
 
 > 状态：v1.5 基线　|　读者：插件开发者、网关开发者、评审者　|　校验：`node docs/check-docs.mjs`
+>
+> 仓库：<https://github.com/xuanyuanchumo/dsh-plugin-anicgate>　|　作者：[@xuanyuanchumo](https://github.com/xuanyuanchumo)　|　许可：MIT
 
 本目录包含两套配套文档：
 

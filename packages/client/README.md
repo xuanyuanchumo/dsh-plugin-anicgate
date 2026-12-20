@@ -2,6 +2,9 @@
 
 `dsh-tool-gateway` 的宿主侧 HTTP 桥 + 浏览器 React 面板。
 
+- 仓库：<https://github.com/xuanyuanchumo/dsh-plugin-anicgate>　|　作者：[@xuanyuanchumo](https://github.com/xuanyuanchumo)　|　问题反馈：<https://github.com/xuanyuanchumo/dsh-plugin-anicgate/issues>
+- 完整文档集：[docs/README.md](../../docs/README.md)
+
 ## 组成
 
 - **宿主侧桥**（`src/index.ts`、`src/http.ts`、`src/routes.ts`、`src/service.ts`）

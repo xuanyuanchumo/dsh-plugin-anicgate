@@ -2,6 +2,9 @@
 
 DSH（DeepSeek Harness / Cordis）宿主插件：**工作空间最小工具集 + 渐进披露 + 动态筛选 + 缓存优先**的工具可见性网关。
 
+- 仓库：<https://github.com/xuanyuanchumo/dsh-plugin-anicgate>　|　作者：[@xuanyuanchumo](https://github.com/xuanyuanchumo)　|　问题反馈：<https://github.com/xuanyuanchumo/dsh-plugin-anicgate/issues>
+- 完整文档集：[docs/README.md](../../docs/README.md)
+
 - 按会话工作空间（`workspaceRoot` 规范化路径）维护**最小工具集**：常驻集 `baseTools`（新会话 seed）→ 按需解锁（手动/自动）→ 预算（工具数/Token 数）。
 - 三层状态合成：`eligible`（可选）/ `pinned`（工作空间常驻）/ `denied`（工作空间禁止）；`deny` 优先于 `pin`，范围（scope）外工具对工作空间不可见。
 - 自动拉取：按调用次数/会话数窗口统计，产出建议（`suggest`）或在 `auto` 模式下自动提升。

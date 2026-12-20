@@ -2,8 +2,17 @@
   "name": "dsh-tool-gateway-client",
   "version": "1.5.0",
   "description": "Web panel bridge and React panel for dsh-tool-gateway.",
+  "homepage": "https://github.com/xuanyuanchumo/dsh-plugin-anicgate#readme",
+  "bugs": {
+    "url": "https://github.com/xuanyuanchumo/dsh-plugin-anicgate/issues"
+  },
   "license": "MIT",
   "author": "xuanyuanchumo",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xuanyuanchumo/dsh-plugin-anicgate.git",
+    "directory": "packages/client"
+  },
   "files": [
     "lib",
     "client.js",
