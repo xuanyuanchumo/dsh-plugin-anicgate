@@ -1,6 +1,6 @@
 /**
  * React 运行时适配：不 import 'react'（由宿主 ModuleLoader factory 以参数注入），
- * 只用 React 18.2 ∩ 19 公共 API 子集（createElement / hooks / Fragment）。
+ * 只使用 React 19 运行时（宿主经 require('react') 注入，不打包；createElement / hooks / Fragment）。
  */
 import type * as ReactNS from 'react'
 import type {

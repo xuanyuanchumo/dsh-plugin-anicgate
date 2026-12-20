@@ -1,5 +1,5 @@
 /**
- * C1/C2 公共契约：插件端与面板端只做类型导入（`dsh-tool-gateway/contracts`）。
+ * C1/C2 公共契约：插件端与面板端只做类型导入（`dsh-tool-gateway/types`，对应标准导出键 `./types`）。
  * 本文件零宿主依赖、零 Node 依赖，可被浏览器类型检查引用。
  */
 
@@ -373,5 +373,5 @@ export interface ToolGatewayService {
   updateConfig?(patch: unknown, opts: { ifMatch: number }): ConfigUpdateResult
 }
 
-export const API_VERSION = '1.5.0'
+export const API_VERSION = '1.6.0'
 export const CONTRACTS_SCHEMA_VERSION = 1 as const

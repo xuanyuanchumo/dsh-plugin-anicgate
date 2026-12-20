@@ -36,7 +36,7 @@ dsh plugin --profile web add dsh-tool-gateway dsh-tool-gateway-client
 
 ## 服务契约
 
-`ctx.provide('toolGateway', service)`，契约见 `dsh-tool-gateway/contracts`（`apiVersion` 与包主版本联动，当前 `1.4.0`）：
+`ctx.provide('toolGateway', service)`，契约见 `dsh-tool-gateway/types`（`apiVersion` 与包主版本联动，当前 `1.4.0`）：
 
 - 只读：`status`、`explain`、`listWorkspaces`、`getWorkspace`、`poolEntries`、`auditEvents`、`getConfig`、`agentIdOfSessionIndex`
 - 动作：`unlock`、`deny`、`undeny`、`putWorkspace`、`deleteWorkspace`、`actWorkspaceSuggestion`、`updateConfig`（全部带 `If-Match` 修订号乐观锁）
@@ -46,7 +46,8 @@ dsh plugin --profile web add dsh-tool-gateway dsh-tool-gateway-client
 
 ## 兼容性
 
-- `engines.dsh: >=0.2.3-alpha.2`（**只设下限、无上界**）；`@deepseek-ai/dsh-tools: >=0.2.3-alpha.2`。
+- `engines.dsh: >=0.2.3-alpha.2`（**只设下限、无上界**）；peer 使用预发布元组范围：`@deepseek-ai/cordis: >=4.0.0 || >=4.2.0-0`、`@deepseek-ai/dsh-tools: >=0.2.3-alpha.2 || >=0.3.0-0`、`@deepseek-ai/schemastery: >=3.18.5 || >=3.20.0-0`，并同时声明在 `devDependencies`。
+- 包入口只导出 Loader 四件套（`name`/`inject`/`Config`/`apply`），无默认导出；公共类型契约通过标准子路径 `dsh-tool-gateway/types` 导出（`import type`）。
 - `x-host-compat.policy = open-ended`；运行期由 `detectCapabilities` 探测可用能力并逐面降级。
 - 已验证宿主：`0.3.0-rc.4`（本机沙箱/真机），另有类型核查记录见 `docs/网关端规范/10-破坏性变更与兼容策略.md`。
 

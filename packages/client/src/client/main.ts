@@ -26,6 +26,29 @@ interface SlotsFace {
   ): () => void
 }
 
+/** 模块级稳定图标组件：避免每次插件激活生成新的组件类型导致 React 重挂载。 */
+function GatewayPanellistIcon(props: Record<string, unknown>): ReactElement {
+  const size = typeof props?.size === 'number' ? props.size : 18
+  return h(
+    'span',
+    {
+      style: {
+        width: size,
+        height: size,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      },
+    },
+    h(GatewayIcon, { size: Math.max(12, size - 2) }),
+  )
+}
+
+/** 模块级稳定主面板组件：Slot 注册物保持同一组件身份。 */
+function GatewayMainPanel(): ReactElement {
+  return h(App)
+}
+
 interface ClientContext {
   effect?: (factory: () => (() => void) | void, label?: string) => unknown
   slots?: SlotsFace
@@ -102,30 +125,13 @@ export function createClient(React: typeof ReactNS): {
     }
 
     const slots = ctx.slots
-    const renderIcon = (props: Record<string, unknown>): ReactElement => {
-      const size = typeof props?.size === 'number' ? props.size : 18
-      return h(
-        'span',
-        {
-          style: {
-            width: size,
-            height: size,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          },
-        },
-        h(GatewayIcon, { size: Math.max(12, size - 2) }),
-      )
-    }
-
     try {
       if (slots && typeof slots.register === 'function') {
         const sidebar = slots.inject?.('sidebar.panellist', () => {
           try {
             const dispose = slots.register?.(
               { name: 'sidebar.panellist', id: PANEL_ID, label: () => t('app.title'), order: 64 },
-              renderIcon,
+              GatewayPanellistIcon,
             )
             if (typeof dispose === 'function') disposers.push(dispose)
           } catch {
@@ -135,7 +141,7 @@ export function createClient(React: typeof ReactNS): {
         if (typeof sidebar === 'function') disposers.push(sidebar)
         const main = slots.inject?.('main', () => {
           try {
-            const dispose = slots.register?.({ name: 'main', key: PANEL_ID }, () => h(App))
+            const dispose = slots.register?.({ name: 'main', key: PANEL_ID }, GatewayMainPanel)
             if (typeof dispose === 'function') disposers.push(dispose)
           } catch {
             // 注册失败只丢 UI

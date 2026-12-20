@@ -10,8 +10,8 @@ DSH（DeepSeek Harness / Cordis）工具网关工作区：以「**渐进披露 +
 
 | 路径                                               | 说明                                                                                                                                                       |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`packages/gateway`](./packages/gateway/README.md) | `dsh-tool-gateway`：策略内核、工具池、工作空间最小工具集、用量统计、宿主适配与契约导出                                                                     |
-| [`packages/client`](./packages/client/README.md)   | `dsh-tool-gateway-client`：宿主侧 HTTP 桥 + 浏览器 React 面板（`client.js` 自包含 IIFE）                                                                   |
+| [`packages/gateway`](./packages/gateway/README.md) | `dsh-tool-gateway`：策略内核、工具池、工作空间最小工具集、用量统计、宿主适配与契约导出（`./types`）                                                        |
+| [`packages/client`](./packages/client/README.md)   | `dsh-tool-gateway-client`：宿主侧 HTTP 桥 + 浏览器 React 19 面板（`client.js` 自包含 IIFE，180.1 KB）                                                      |
 | [`docs`](./docs/README.md)                         | 完整规范与设计文档集（25 篇：插件端规范 7 篇 + 网关端规范 17 篇 + 总览），覆盖需求、架构、策略、数学、数据结构与算法、契约、测试、面板交互、安全、发布运维 |
 | [`scripts`](./scripts)                             | 零依赖门禁与真实宿主验证脚本（打包、兼容、发布闭包、沙箱 E2E、真机集成）                                                                                   |
 
@@ -23,6 +23,7 @@ DSH（DeepSeek Harness / Cordis）工具网关工作区：以「**渐进披露 +
 - **自动拉取**：按工作空间隔离的调用统计（schema v2）产出建议或自动晋升，支持冷却与每周限频。
 - **宿主兼容**：`engines.dsh >= 0.2.3-alpha.2` 不设上界；能力探测与 `restrict` / `guard` / `pre-execute` 降级链、半开恢复与 E-03 回读校验。
 - **安全面板桥**：仅回环监听、同源/桌面标记头校验、读写分离令牌桶限流、`If-Match` 乐观锁、固定错误信封。
+- **官方/社区插件规范对齐（v1.6）**：函数入口仅导出 Loader 四件套（`name`/`inject`/`Config`/`apply`）、标准导出键（`./types`、`./client` 对象形式）、peer 预发布范围与 devDependencies 双声明、React 19（`^19.3.1`）、slot 稳定组件与入口/HMR 清理测试（8 文件 72 条单测）。
 
 ## 快速开始
 

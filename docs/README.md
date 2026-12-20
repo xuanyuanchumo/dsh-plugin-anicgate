@@ -1,6 +1,6 @@
 # DSH 工具网关（dsh-tool-gateway）文档集
 
-> 状态：v1.5 基线　|　读者：插件开发者、网关开发者、评审者　|　校验：`node docs/check-docs.mjs`
+> 状态：v1.6 基线　|　读者：插件开发者、网关开发者、评审者　|　校验：`node docs/check-docs.mjs`
 >
 > 仓库：<https://github.com/xuanyuanchumo/dsh-plugin-anicgate>　|　作者：[@xuanyuanchumo](https://github.com/xuanyuanchumo)　|　许可：MIT
 
@@ -79,15 +79,17 @@ docs/
 >
 > **v1.4 落地**：`packages/gateway` + `packages/client` 已完整实现并通过单测 64/64、`vp check` 0 error / 0 warning、三 tsconfig、`build`、`pack:check`、`compat:check`、`docs:check`、`release:check`、真实沙箱 20/20、真机 22/22；面板改用纯 `.ts` + `h()`（无 JSX），`client.js` 为自包含 IIFE（177.0 KB）。实现对齐细节见 [04](./网关端规范/04-契约与接口设计.md)、[08 §2.9](./网关端规范/08-宿主能力基线与实证.md)、[09](./网关端规范/09-技术栈与工程规范.md)、[14 §8.1](./网关端规范/14-面板交互与体验规范.md)、[16](./网关端规范/16-发布与生命周期运维规范.md)。
 >
-> **v1.5 加固**：全量审计 v1.4 实现与文档口径并闭环：修复 `decideStep` 工作空间禁止误入用户拒绝、新增首步幂等与硬规则原因优先级、适配器降级半开探测、E-03 应用回读校验与失败回滚、用量 v2 按工作空间隔离（`schemaVersion 2`）、工具池可用性 500ms 缓冲与宿主标签保护、面板自定义/继承模式切换与闭包/竞态修复、桥接读写分离限流与请求体关闭兜底；单测 67/67、`vp check` 0 error / 0 warning、沙箱 20/20、真机 22/22（`version/apiVersion=1.5.0`）。
+> **v1.5 加固**：全量审计 v1.4 实现与文档口径并闭环：修复 `decideStep` 工作空间禁止误入用户拒绝、新增首步幂等与硬规则原因优先级、适配器降级半开探测、E-03 应用回读校验与失败回滚、用量 v2 按工作空间隔离（`schemaVersion 2`）、工具池可用性 500ms 缓冲与宿主标签保护、面板自定义/继承模式切换与闭包/竞态修复、桥接读写分离限流与请求体关闭兜底。
+>
+> **v1.6 官方/社区知识库对齐**（`feature/DSH-16-kb-alignment`）：以 `dsh-plugin-dev-kb` 快照 `2026-12-13`（`bb6cdc38`）与 `dsh-plugin-git-dev-kb` 为基线，收紧插件入口与包导出面：函数插件入口仅导出 Loader 四件套（`name`/`inject`/`Config`/`apply`），移除默认导出与测试便利 re-export；标准导出键改为 `./types`（原自造 `./contracts` 移除）；peer 依赖补可校验预发布分支并同时声明 devDependencies；客户端统一 React 19（`^19.3.1`，官方 0.2.3-alpha.2 起不再支持 React 18）；slot 贡献提升为模块级稳定 function component；新增入口导出面与 HMR 清理测试（共 8 文件 72 条单测）；`pack:check`/`compat:check` 增加标准导出键、产物入口四件套与预发布 peer 校验。单测 72/72、`vp check` 0 error / 0 warning、沙箱 20/20、真机 22/22（`version/apiVersion=1.6.0`）。
 
 ## 2.1 网关端技术栈速览
 
-网关端采用全栈 TypeScript 单链：**TypeScript 7 + Vite+（`vp`，内置 Vite / Vitest 5.1.2 / Oxlint / Oxfmt）+ React 18.2 ∩ 19 公共 API 子集（宿主提供，不打包）+ pnpm workspace**，外加零依赖 Node 脚本（`docs/check-docs.mjs`、`scripts/build-client.mjs`、`scripts/check-release.mjs`、`scripts/check-dsh-compat.mjs`、`scripts/pack-check.mjs`、`scripts/e2e-sandbox.mjs`、`scripts/verify-real.mjs`）。
+网关端采用全栈 TypeScript 单链：**TypeScript 7 + Vite+（`vp`，内置 Vite / Vitest 5.1.2 / Oxlint / Oxfmt）+ React 19（`^19.3.1`，宿主提供，不打包）+ pnpm workspace**，外加零依赖 Node 脚本（`docs/check-docs.mjs`、`scripts/build-client.mjs`、`scripts/check-release.mjs`、`scripts/check-dsh-compat.mjs`、`scripts/pack-check.mjs`、`scripts/e2e-sandbox.mjs`、`scripts/verify-real.mjs`）。
 
-宿主插件与 Web 面板分包：`dsh-tool-gateway`（策略内核 + contracts 导出）与 `dsh-tool-gateway-client`（面板桥 + React 面板，产出 `client.js` 经宿主 `ModuleLoader` 加载）。完整选型、配置样例与规范见 [09-技术栈与工程规范](./网关端规范/09-技术栈与工程规范.md)。
+宿主插件与 Web 面板分包：`dsh-tool-gateway`（策略内核 + `./types` 类型导出）与 `dsh-tool-gateway-client`（面板桥 + React 面板，产出 `client.js` 经宿主 `ModuleLoader` 加载）。完整选型、配置样例与规范见 [09-技术栈与工程规范](./网关端规范/09-技术栈与工程规范.md)。
 
-> React 版本口径：`dsh-env-general` 记录 0.2.x 宿主为 18.2，`dsh-recency-guard` 记录 0.2.3+ 宿主客户端为 React 19。本方案只使用两者公共子集，dev 类型对齐 19，另有可选 18/19 双类型门禁（08 §2.5、09 §2、V19）。
+> React 版本口径：按官方 0.2.3-alpha.2 升级说明与 `dsh-recency-guard` 实证，宿主客户端运行时统一为 React 19（dev 类型对齐 `@types/react@^19.3`）；原 0.2.x 早期 18.2 口径不再作为兼容目标，避免维护两套 API 子集（08 §2.5、09 §2、10 L-13）。
 
 ## 3. 阅读路径
 
@@ -126,7 +128,7 @@ docs/
 | 解释接口             | `explain`                              | 只读诊断接口：对某会话某工具/某次决策给出分数构成、命中词、命中的规则与被拒原因                                                                                   |
 | 会话索引             | `sessions[].index`                     | 面板与 HTTP 使用的不可逆短索引（`s<N>`），替代明文 `agentId`                                                                                                      |
 | 半开自愈             | half-open recovery                     | 降级后以 60 s 起步、指数退避、上限 600 s 的探测重试，成功后重新 `apply`                                                                                           |
-| 公共子集             | React common subset                    | React 18.2 与 19 均可用且语义一致的 API 集合（09 §8 RE-01）                                                                                                       |
+| React 19 运行时      | React 19 host runtime                  | 宿主经模块表提供的 React 19.3 运行时（官方 0.2.3-alpha.2 起不再支持 React 18）；客户端只通过 `require('react')` 取用且不打包（09 §8 RE-01）                       |
 | 作用域               | scope                                  | Agent 作用域；`agent.ctx` 上的服务调用作用于该 Agent                                                                                                              |
 | 未作用域             | unscoped                               | 全局插件上下文（非 `agent.ctx`）；0.3 中在此调用 `restrict` 会抛错                                                                                                |
 | 工作空间             | workspace（`w<N>`）                    | 由一个会话目录（规范键 `L:<canonical>` / `H:<hostId>:<canonical>`）标识的配置单元；由网关从宿主目录事实派生，未配置时为“继承默认（inherit）”                      |
@@ -159,16 +161,17 @@ docs/
 
 ## 7. 文档状态
 
-| 文档集                            | 版本 | 状态 | 说明                                                                                                                                                                                                                                                             |
-| --------------------------------- | ---- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 插件端规范（7 篇 + 索引）         | v1.4 | 基线 | 可作为插件开发与评审依据；与网关端 04 v1.4 契约对齐（`keywords`、revision 高水位、guidance 成本；工作空间职责边界：可见策略归网关，插件只报告事实）；v1.4 仅版本同步，协议内容与 v1.3 兼容                                                                       |
-| 网关端规范（17 篇：00～16）       | v1.4 | 基线 | 可作为开发排期、编码、验收与发布依据；v1.4 落地对齐：工作空间最小工具集已实现，0.3.0-rc.4 真机实证（ctx.on pre-execute、client inject=['tools']、output 契约、0.15 清单、profile patch 整块覆盖）、noisy-OR 打分与错误码顺序统一、自包含 IIFE 构建与全套门禁脚本 |
-| 文档治理（manifest + check-docs） | v1.4 | 基线 | `node docs/check-docs.mjs` 纳入 CI 门禁（09 §11）；当前 25 篇通过                                                                                                                                                                                                |
+| 文档集                            | 版本 | 状态 | 说明                                                                                                                                                                                                                                |
+| --------------------------------- | ---- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 插件端规范（7 篇 + 索引）         | v1.6 | 基线 | 可作为插件开发与评审依据；与网关端 04 v1.6 契约对齐（`dsh-tool-gateway/types`、`keywords`、revision 高水位、guidance 成本；工作空间职责边界：可见策略归网关，插件只报告事实）；官方 `package-surface` 导出纪律纳入合规清单（02/06） |
+| 网关端规范（17 篇：00～16）       | v1.6 | 基线 | 可作为开发排期、编码、验收与发布依据；v1.6 官方/社区知识库对齐：入口四件套与标准 exports 键、预发布 peer 双声明、React 19、slot 稳定组件与 HMR 清理测试、72 条单测、入口/打包/兼容门禁增强                                          |
+| 文档治理（manifest + check-docs） | v1.6 | 基线 | `node docs/check-docs.mjs` 纳入 CI 门禁（09 §11）；当前 25 篇通过                                                                                                                                                                   |
 
 ## 8. 变更记录
 
 | 版本 | 日期       | 变更                                                                                                                                                                                                                                                                                                                                      |
 | ---- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v1.6 | 2026-12-20 | 官方/社区知识库对齐：入口四件套与标准 `./types` 导出、预发布 peer 双声明（peer + devDependencies）、React 19 统一、slot 稳定组件、HMR 清理与入口测试（8 文件 72 条）、新增 v1.6 落地摘要与 1.6.0 版本口径。                                                                                                                               |
 | v1.5 | 2026-12-20 | 同步 v1.5 加固基线：工作空间模式语义（inherit 忽略 pinned/denied/scope/auto-pull）、工具池可用性缓冲与宿主标签保护、用量 v2 按工作空间隔离、适配器降级半开探测与 E-03 回读校验、桥接读写分离限流与文档口径对齐。                                                                                                                          |
 | v1.1 | 2026-12-20 | 目录树增 09/10；新增技术栈速览与网关标准用语；补充维护约定                                                                                                                                                                                                                                                                                |
 | v1.2 | 2026-12-20 | 目录树扩至 17 篇网关端 + `doc-manifest.json` + `check-docs.mjs`；技术栈改公共子集口径与 0.3.0-rc.2 宿主基线；阅读路径按角色重排并加入 11～16；术语表新增 `keywords`、`revision` 高水位、双层拒绝、`explain`、会话索引、半开自愈、公共子集、未作用域；维护约定升级为治理规则（元信息、链接、禁用词、变更流程、新增/废弃）；状态表同步 v1.2 |

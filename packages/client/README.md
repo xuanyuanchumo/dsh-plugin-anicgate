@@ -14,7 +14,7 @@
   - 安全：仅 loopback（127.0.0.0/8、::1、::ffff:127.x）；Host 白名单（localhost / 127.x / [::1]）；同源校验（`Sec-Fetch-Site` 同源/无、`Origin` 与 Host 同源或 `dsh-app://app`）；无 Origin 的写请求要求桌面标记头 `x-dsh-tg-desktop: 1`；写路由要求 `Content-Type: application/json`（POST/PUT）、请求体 ≤ `maxBodyBytes`（默认 256 KiB）、令牌桶限流（默认 10/s 突发 20）→ 429 + `Retry-After`；统一安全响应头（nosniff / DENY / no-referrer / same-origin）。
   - 读接口 ETag / `If-None-Match` → 304；修订接口（`/config`、`/workspaces/:idx`）ETag 为 `"<revision>"`，写接口强制 `If-Match`（缺失 400 `GW-E-601`，过期 409 `GW-E-605/609`）。
 - **浏览器面板**（`src/client/**`，打包为 `client.js` IIFE）
-  - 经 `window.__ModuleLoader__.load({ id: 'dsh-tool-gateway-client', factory(require) })` 注册；React 由宿主 `require('react')` 注入，bundle **不打包 React**。
+  - 经 `window.__ModuleLoader__.load({ id: 'dsh-tool-gateway-client', factory(require) })` 注册；React 19（peer `^19.3.1`）由宿主 `require('react')` 注入，bundle **不打包 React**；入口仅导出 Loader 四件套，`exports` 使用标准键（`.`、`./client` 对象形式、`./package.json`）。
   - 注册 `sidebar.panellist`（「工具网关」）与 `main`（key `tool-gateway`）两个 slot；可选消费宿主 `locale` 服务（命名空间 `dsh.tool-gateway`，缺省内置中英字典）。
   - 六个标签页：总览 / 工作空间 / 工具池 / 当前会话 / 审计 / 配置；2s 轮询（页面隐藏暂停、连续失败 3 次退避至 30s）、内存 ETag 缓存 304、无乐观更新、草稿脏检查与 `beforeunload`、工作空间虚拟滚动键盘操作、409 冲突保留草稿、解释抽屉、Toast。
   - 仅使用宿主 `--dsw-*` 主题变量；样式与逻辑失败只丢 UI。
@@ -56,7 +56,7 @@ pnpm run build   # 根目录：先 vite 生成 IIFE bundle → 包装 ModuleLoad
 
 ## 兼容性
 
-- `engines.dsh: >=0.2.3-alpha.2`（只设下限、无上界）；`peerDependencies.react: >=18.2.0`（运行时由宿主模块表提供，适配 React 18/19 公共 API 子集：`createElement` / `Fragment` / hooks）。
+- `engines.dsh: >=0.2.3-alpha.2`（只设下限、无上界）；`peerDependencies.react: ^19.3.1` 且同步在 `devDependencies`（宿主 0.2.3-alpha.2 起只提供 React 19，不再支持 React 18；运行时由宿主模块表提供，do not bundle）。
 - 已验证宿主：`0.3.0-rc.4`。可选服务（`webServer`、`slots`、`locale`、`toolGateway`）缺失时逐面降级：无 `webServer` 不注册路由；无 `slots` 不挂 UI；无 `locale` 用内置中英字典；无 `toolGateway` 返回 503。
 
 ## 开发

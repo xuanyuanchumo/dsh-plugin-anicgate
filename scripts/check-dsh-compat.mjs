@@ -61,6 +61,29 @@ function satisfiesFloor(version, range) {
   return cmpSemver(v, floor) >= 0
 }
 
+// 与 node-semver 预发布匹配规则一致：预发布版本只在同一 [major,minor,patch] 元组、
+// 且该比较子自身带预发布标签时才满足；稳定版满足任何下界。
+function satisfiesComparator(version, clause) {
+  const m = /^>=(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/u.exec(clause)
+  if (!m) return false
+  const v = parseSemver(version)
+  const base = parseSemver(m[1])
+  if (!v || !base) return false
+  if (cmpSemver(v, base) < 0) return false
+  if (v.pre.length === 0) return true
+  if (base.pre.length === 0) return false
+  return v.nums[0] === base.nums[0] && v.nums[1] === base.nums[1] && v.nums[2] === base.nums[2]
+}
+
+function satisfiesPeer(version, range) {
+  if (typeof range !== 'string' || range.includes('<')) return false
+  return range
+    .split('||')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .some((clause) => satisfiesComparator(version, clause))
+}
+
 for (const name of PACKAGES) {
   const dir = join(root, 'packages', name)
   const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
@@ -82,15 +105,31 @@ for (const name of PACKAGES) {
     }
   }
   for (const [peer, range] of Object.entries(pkg.peerDependencies ?? {})) {
+    if (!Object.hasOwn(pkg.devDependencies ?? {}, peer)) {
+      failures.push(`${name}: peer ${peer} must also be declared in devDependencies`)
+    }
     if (!peer.startsWith('@deepseek-ai/dsh-')) continue
     if (typeof range !== 'string' || range.includes('<')) {
       failures.push(`${name}: peer ${peer}@${String(range)} caps the host ceiling`)
       continue
     }
-    for (const v of [...TESTED, ...FUTURE]) {
-      if (!satisfiesFloor(v, range))
+    for (const v of [...TESTED, ...FORWARD, ...FUTURE]) {
+      if (!satisfiesPeer(v, range))
         failures.push(`${name}: peer ${peer}@${range} rejects announced host ${v}`)
     }
+  }
+  // React 19 客户端运行时（官方 0.2.3-alpha.2 起不再支持 React 18）
+  if (
+    name === 'client' &&
+    (typeof pkg.peerDependencies?.react !== 'string' ||
+      !pkg.peerDependencies.react.startsWith('^19.3.1'))
+  ) {
+    failures.push(
+      `client: peer react must be ^19.3.1 (React 19 runtime), got ${String(pkg.peerDependencies?.react)}`,
+    )
+  }
+  if (name === 'gateway' && pkg.peerDependencies?.react !== undefined) {
+    failures.push('gateway: host entry must not depend on react')
   }
   const manifestPath = join(dir, 'dsh-plugin.json')
   if (!existsSync(manifestPath)) {

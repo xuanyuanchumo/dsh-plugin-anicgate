@@ -2,6 +2,33 @@
 
 本文件记录 `dsh-tool-gateway` 与 `dsh-tool-gateway-client` 的发布变更。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.6.0] - 2026-12-20
+
+官方/社区知识库对齐版本（`feature/DSH-16-kb-alignment`）：以 `dsh-plugin-dev-kb`（2026-12-13 快照 `bb6cdc38`）与 `dsh-plugin-git-dev-kb` 为基线，收紧插件包面、依赖与客户端组件/测试规范。
+
+### Added
+
+- **入口/HMR 安全测试**：`packages/gateway/test/entry.test.ts`（入口导出面、4 个监听器/`toolGateway` 服务/`gateway_status` 注册 dispose 清理）与 `packages/client/test/entry.test.ts`（入口导出面、10 条路由反注册、slot 组件两次激活引用稳定）。
+- **门禁增强**：`pack-check.mjs` 校验 `exports` 仅含官方标准键，并通过动态 `import` 构建产物断言 gateway/client 入口运行时导出恰为 `['Config','apply','inject','name']`、无 `default`；`check-dsh-compat.mjs` 增加与 node-semver 等价的预发布感知 `satisfiesPeer`、peer/devDependencies 双声明校验、client `react === ^19.3.1` 与 gateway 无 react 校验。
+- **文档集 v1.6**：25 篇文档同步 1.6 基线；网关端 08 新增 §2.10 官方/社区知识库证据与 V24 入口四件套实测；插件端 06 新增 §1.7 包面与导出纪律检查项（33～38）；09 新增 DSH-28～31、RE-17；10 新增 §3.1 消费方迁移表与 L-18/L-19；15 新增 SEC-16；16 新增包面发布规则。
+
+### Changed
+
+- **函数入口导出面收口**：`packages/gateway/src/index.ts` 与 `packages/client/src/index.ts` 移除 `export default` 与全部内部类/函数/测试便利 re-export，仅导出 Loader 四件套 + `Config` 接口/Schema；包版本与 `ToolGatewayService.apiVersion` 升至 `1.6.0`。
+- **标准 `exports` 键**：网关将自造 `./contracts` 迁移为官方标准 `./types`（映射 `lib/contracts.js/.d.ts`）；客户端 `./client` 改为 `{ "default": "./client.js" }`；文档/README 类型导入同步为 `dsh-tool-gateway/types`。
+- **peer 依赖**：与宿主共享的 peer 使用显式预发布元组范围（`cordis >=4.0.0 || >=4.2.0-0`、`dsh-tools >=0.2.3-alpha.2 || >=0.3.0-0`、`schemastery >=3.18.5 || >=3.20.0-0`、`react ^19.3.1`）并同步声明在 devDependencies；客户端统一 React 19（dev 类型 `@types/react@^19.3`），移除 React 18 兼容/双类型门禁口径。
+- **slot 稳定组件**：`packages/client/src/client/main.ts` 将图标与主面板提升为模块级 `GatewayPanellistIcon` / `GatewayMainPanel`，避免激活时新建组件类型导致 React 卸载重挂。
+- **测试与门禁口径**：单测增至 8 文件 72 条（gateway 49 + client 23）；`client.js` 体积 180.1 KB（预算 ≤320 KB）；发布闭包 36 文件不再含 `./contracts` 导出入口说明。
+
+### Fixed
+
+- 修复 `./contracts` 非标准导出键、入口默认导出/测试便利值泄漏与 slot 组件身份不稳定等与官方插件规范偏差问题。
+- 修复 v1.5 文档中 React 18/19 双口径残留、测试数量/产物体积/V 清单版本引用过期问题。
+
+### Security
+
+- 入口收窄与标准 `exports` 键减少意外内部 API 暴露面；SEC-16 覆盖包面/供应链审计（入口导出键、标准键、peer 双声明、React 19、产物扫描、slot 稳定身份与 HMR 清理）。
+
 ## [1.5.0] - 2026-12-20
 
 加固迭代版本（`feat/v1.5-hardening`）：全量审计 v1.4 实现与文档口径，修复策略/工作空间/宿主适配/桥接闭环缺口。

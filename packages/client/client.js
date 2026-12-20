@@ -4788,6 +4788,27 @@
     // src/client/main.ts
     var NAMESPACE = 'dsh.tool-gateway'
     var PANEL_ID = 'tool-gateway'
+    /** 模块级稳定图标组件：避免每次插件激活生成新的组件类型导致 React 重挂载。 */
+    function GatewayPanellistIcon(props) {
+      const size = typeof props?.size === 'number' ? props.size : 18
+      return h(
+        'span',
+        {
+          style: {
+            width: size,
+            height: size,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          },
+        },
+        h(GatewayIcon, { size: Math.max(12, size - 2) }),
+      )
+    }
+    /** 模块级稳定主面板组件：Slot 注册物保持同一组件身份。 */
+    function GatewayMainPanel() {
+      return h(App)
+    }
     function applyLocale(ctx, disposers) {
       const locale = ctx.locale
       if (!locale?.bind || !locale.getSnapshot) return
@@ -4844,22 +4865,6 @@
           }
         else mountStyles()
         const slots = ctx.slots
-        const renderIcon = (props) => {
-          const size = typeof props?.size === 'number' ? props.size : 18
-          return h(
-            'span',
-            {
-              style: {
-                width: size,
-                height: size,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              },
-            },
-            h(GatewayIcon, { size: Math.max(12, size - 2) }),
-          )
-        }
         try {
           if (slots && typeof slots.register === 'function') {
             const sidebar = slots.inject?.('sidebar.panellist', () => {
@@ -4871,7 +4876,7 @@
                     label: () => t('app.title'),
                     order: 64,
                   },
-                  renderIcon,
+                  GatewayPanellistIcon,
                 )
                 if (typeof dispose === 'function') disposers.push(dispose)
               } catch {}
@@ -4884,7 +4889,7 @@
                     name: 'main',
                     key: PANEL_ID,
                   },
-                  () => h(App),
+                  GatewayMainPanel,
                 )
                 if (typeof dispose === 'function') disposers.push(dispose)
               } catch {}

@@ -3,7 +3,7 @@
 // 规范见 网关端规范 09 §5、16 §3.2。运行前需先 pnpm -r build。
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const failures = []
@@ -39,6 +39,17 @@ function checkForbiddenText(file, text) {
   if (/(?:^|["'`])[A-Za-z]:\\\\/u.test(text)) fail(`${file}: contains absolute Windows path`)
 }
 
+const STANDARD_EXPORT_KEYS = new Set([
+  '.',
+  './package.json',
+  './src/*',
+  './client',
+  './types',
+  './typert',
+  './remote',
+  './cordis.patch.yml',
+])
+
 function checkPackage(name, expectations) {
   const dir = join(root, 'packages', name)
   const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
@@ -59,6 +70,10 @@ function checkPackage(name, expectations) {
     if (!(pkg.files ?? []).includes(required)) fail(`${name}: files whitelist missing ${required}`)
     if (!existsSync(join(dir, required)))
       fail(`${name}: required publish file missing: ${required}`)
+  }
+  // exports 仅允许官方标准键集合（禁止为局部用途自造子路径）
+  for (const key of Object.keys(pkg.exports ?? {})) {
+    if (!STANDARD_EXPORT_KEYS.has(key)) fail(`${name}: non-standard exports key ${key}`)
   }
   // exports 目标存在
   for (const [key, target] of Object.entries(pkg.exports ?? {})) {
@@ -155,6 +170,36 @@ if (/dsh-tool-gateway\/contracts|\.\.\/gateway/u.test(clientLibText)) {
   )
 }
 ok('client host bridge artifact scan')
+
+// Cordis 插件入口四件套纪律：仅 name / inject / Config / apply，禁止 default 导出与测试便利导出
+const ENTRY_EXPORTS = ['Config', 'apply', 'inject', 'name']
+async function checkEntrySurfaces() {
+  for (const name of ['gateway', 'client']) {
+    const entry = join(root, 'packages', name, 'lib/index.js')
+    if (!existsSync(entry)) continue
+    try {
+      const mod = await import(`${pathToFileURL(entry).href}?t=${Date.now()}`)
+      const keys = Object.keys(mod).sort()
+      if (JSON.stringify(keys) !== JSON.stringify(ENTRY_EXPORTS)) {
+        fail(
+          `${name}: entry exports must be exactly [${ENTRY_EXPORTS.join(',')}] (got [${keys.join(',')}])`,
+        )
+      }
+      if (Object.hasOwn(mod, 'default')) fail(`${name}: entry must not export default`)
+      if (typeof mod.apply !== 'function') fail(`${name}: entry apply must be a function`)
+      if (typeof mod.name !== 'string' || !Array.isArray(mod.inject)) {
+        fail(`${name}: entry name/inject shape invalid`)
+      }
+      if (typeof mod.Config !== 'function' && typeof mod.Config !== 'object') {
+        fail(`${name}: entry Config schema missing`)
+      }
+      ok(`${name} entry surface`, keys.join(','))
+    } catch (err) {
+      fail(`${name}: entry import failed: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+}
+await checkEntrySurfaces()
 
 if (failures.length > 0) {
   console.error('pack:check FAILED')

@@ -36,7 +36,7 @@ import { WorkspaceManager, type ResolvedWorkspace } from '../workspace/manager.j
 import { hashKey, sessionHash } from '../workspace/usage.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.5.0'
+const VERSION = '1.6.0'
 const HINT_CAP = 16
 const PROBE_BASE_MS = 60_000
 const PROBE_MAX_MS = 600_000

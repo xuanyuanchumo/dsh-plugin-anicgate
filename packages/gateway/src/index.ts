@@ -8,71 +8,20 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export * from './contracts.js'
-export { GatewayCore, extractMessageText, agentKeyOf, deriveStepKey } from './gateway/core.js'
-export { normalizeConfig, DEFAULT_CONFIG, DEFAULT_SYNONYMS, exportConfig } from './config.js'
-export type { Config as GatewayConfig } from './config.js'
-export { PoolRegistry, validateManifest, validateAvailability, buildKeywords } from './pool/pool.js'
-export type { HostToolDef, PoolOptions } from './pool/pool.js'
-export { decideStep, applyDecision } from './policy/decide.js'
-export { resolveBase } from './policy/base.js'
-export { scoreCandidates, normalizeText, extractExplicitNames, termHit } from './policy/keywords.js'
-export { canonicalize } from './util/canonical.js'
-export { sha256Hex } from './cache/sha256.js'
-export { estimateTokens, defDigest, fingerprint, estimateToolTokens } from './cache/fingerprint.js'
-export {
-  canonicalizeWorkspacePath,
-  makeWorkspaceKey,
-  parseWorkspaceKey,
-  parentCanonical,
-} from './workspace/path.js'
-export {
-  composeWorkspaceView,
-  projectPreview,
-  projectSummary,
-  projectDetail,
-  validatePatch,
-  applyWorkspacePatch,
-  isProfileTooLarge,
-  isTightening,
-  clearViewCache,
-  inScope,
-  sortProfilesByIndex,
-} from './workspace/view.js'
-export { WorkspaceManager } from './workspace/manager.js'
-export {
-  WorkspaceUsageTracker,
-  eligibilityForAutoPull,
-  nextSuppress,
-  hashKey,
-  sessionHash,
-  dayKey,
-} from './workspace/usage.js'
-export {
-  loadWorkspaceStore,
-  persistWorkspaceStore,
-  resolveStoreDir,
-  defaultBaseDir,
-  profileChecksum,
-  isValidProfile,
-  STORE_FILE,
-  BACKUP_FILE,
-  USAGE_FILE,
-} from './workspace/store.js'
-export { HostAdapter, detectCapabilities } from './host/adapter.js'
-export { AuditLog } from './metrics/audit.js'
-export { Metrics } from './metrics/metrics.js'
-export { SessionStore, createSessionState, createRuntime } from './session/session.js'
-export type { AgentLike, GatewayCoreOptions } from './gateway/core.js'
-
 /** Cordis 插件名。 */
 export const name = 'dsh-tool-gateway'
 
 /** 宿主 tools 是硬依赖；webServer / workingDirectory 由能力探测决定。 */
 export const inject = ['tools'] as const
 
+/**
+ * 插件配置类型（与 Schemastery schema 同名；嵌套对象由 normalizeConfig 严格校验）。
+ * 官方插件入口四件套之一：类型与 schema 值同时导出。
+ */
+export interface Config extends GatewayConfig {}
+
 /** 插件配置 Schema（字段与 04 §4 对齐；未列出的深层对象（synonyms/toolKeywords）使用 Schema.any 透传，由 normalizeConfig 严格校验）。 */
-export const Config: Schema<Record<string, unknown>> = Schema.object({
+export const Config: Schema<Config> = Schema.object({
   enabled: Schema.boolean().default(true).description('是否启用工具网关'),
   mode: Schema.string()
     .default('scope-restrict')
@@ -103,7 +52,7 @@ export const Config: Schema<Record<string, unknown>> = Schema.object({
   metrics: Schema.any().description('指标配置 { stepBufferSize, churnWarnPer20Steps }'),
   statusToolEnabled: Schema.boolean().default(false),
   workspace: Schema.any().description('工作空间策略配置'),
-})
+}) as unknown as Schema<Config>
 
 interface GatewayHostContext {
   tools?: ToolsScopeFace
@@ -158,7 +107,8 @@ function readHostVersion(): string {
  * Cordis 插件入口：装配事件监听（agent/pre-step / agent/created / agent/disposed / tools/change）
  * 并提供 `toolGateway` 服务。所有宿主能力缺失都按能力探测降级，不假设宿主版本上界。
  */
-export function apply(ctx: Context, rawConfig: unknown): void {
+export function apply(ctx: Context, config: Config): void {
+  const rawConfig: unknown = config
   const host = ctx as unknown as GatewayHostContext
   const tools =
     host.tools ??
@@ -308,6 +258,3 @@ export function apply(ctx: Context, rawConfig: unknown): void {
     setup()
   }
 }
-
-const plugin = { name, inject, Config, apply }
-export default plugin

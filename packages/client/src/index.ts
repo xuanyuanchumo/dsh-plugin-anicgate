@@ -14,25 +14,6 @@ import {
   type WebServerFace,
 } from './routes.js'
 
-export {
-  API_BASE,
-  DEFAULT_BRIDGE_CONFIG,
-  WORKSPACES_BASE,
-  bridgeRoutes,
-  createBridge,
-  normalizeBridgeConfig,
-  registerBridge,
-} from './routes.js'
-export type { Bridge, BridgeConfig, BridgeDeps, WebRoute, WebServerFace } from './routes.js'
-export {
-  TokenBucket,
-  computeEtag,
-  ifNoneMatch,
-  parseIfMatch,
-  readJsonBody,
-  revisionEtag,
-} from './http.js'
-
 /** Cordis 插件名。 */
 export const name = 'dsh-tool-gateway-client'
 
@@ -42,8 +23,11 @@ export const name = 'dsh-tool-gateway-client'
  */
 export const inject = ['tools'] as const
 
+/** 桥插件配置类型（与 Schemastery schema 同名；入口四件套之一，类型与 schema 值同时导出）。 */
+export interface Config extends BridgeConfig {}
+
 /** 桥插件配置 Schema（与 04 §6.1 对齐；未列出字段走默认值）。 */
-export const Config: Schema<Record<string, unknown>> = Schema.object({
+export const Config: Schema<Config> = Schema.object({
   enabled: Schema.boolean().default(true).description('是否启用面板 HTTP 桥'),
   maxBodyBytes: Schema.number().default(262144).description('请求体字节上限（1024..4MiB）'),
   timeoutMs: Schema.number().default(60000).description('单请求处理超时（100..120000ms）'),
@@ -51,7 +35,7 @@ export const Config: Schema<Record<string, unknown>> = Schema.object({
   writeRateBurst: Schema.number().default(20).description('写路由令牌桶突发容量'),
   readRatePerSec: Schema.number().default(50).description('读路由令牌桶速率（次/秒）'),
   readRateBurst: Schema.number().default(100).description('读路由令牌桶突发容量'),
-})
+}) as unknown as Schema<Config>
 
 interface HostContext {
   get?: (name: string, strict?: boolean) => unknown
@@ -86,7 +70,8 @@ function serviceOf(ctx: HostContext): GatewayServiceFace | null {
 }
 
 /** Cordis 入口：挂载 10 条注册项（9 exact + 1 workspaces prefix），覆盖 15 条逻辑路由。 */
-export function apply(ctx: Context, rawConfig: unknown): void {
+export function apply(ctx: Context, config: Config): void {
+  const rawConfig: unknown = config
   const host = ctx as unknown as HostContext
   try {
     const cfg: BridgeConfig = normalizeBridgeConfig(rawConfig)
@@ -115,6 +100,3 @@ export function apply(ctx: Context, rawConfig: unknown): void {
     }
   }
 }
-
-const plugin = { name, inject, Config, apply }
-export default plugin
