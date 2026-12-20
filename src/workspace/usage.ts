@@ -125,7 +125,10 @@ export class WorkspaceUsageTracker {
 
   async load(): Promise<void> {
     try {
-      const text = await fs.readFile(join(this.dataDir(), USAGE_FILE), 'utf8')
+      const file = join(this.dataDir(), USAGE_FILE)
+      const st = await fs.stat(file)
+      if (!st.isFile() || st.size > 4 * 1024 * 1024) throw new Error('usage file invalid')
+      const text = await fs.readFile(file, 'utf8')
       const raw = JSON.parse(text) as {
         schemaVersion?: unknown
         days?: unknown
@@ -210,12 +213,14 @@ export class WorkspaceUsageTracker {
     this.dirty = true
   }
 
-  /** 统计窗口（过去 windowDays 天；含今日）。传 workspaceHash 时仅统计该工作空间。 */
+  /** 统计窗口（过去 windowDays 个自然日；含今日）；v1.9 修正 off-by-one（旧实现多算 1 天）。 */
   window(now: number, windowDays: number, workspaceHash?: string): Map<string, UsageWindowRow> {
-    const startDay = dayKey(now - windowDays * DAY_MS)
+    const span = Math.max(1, Math.floor(Number.isFinite(windowDays) ? windowDays : 1))
+    const startDay = dayKey(now - (span - 1) * DAY_MS)
+    const endDay = dayKey(now)
     const out = new Map<string, { calls: number; sessions: Set<string> }>()
     for (const [day, dayBucket] of Object.entries(this.days)) {
-      if (day < startDay) continue
+      if (day < startDay || day > endDay) continue
       const scopes = workspaceHash
         ? dayBucket[workspaceHash]
           ? [dayBucket[workspaceHash]!]
@@ -285,8 +290,40 @@ export class WorkspaceUsageTracker {
   }
 
   promotions7d(keyHash: string, now: number): number {
-    const cutoff = dayKey(now - 7 * DAY_MS)
+    // v1.9：滚动 7 个自然日（今日 + 前 6 日），旧实现多算 1 天
+    const cutoff = dayKey(now - 6 * DAY_MS)
     return this.promotions.filter((p) => p.workspaceKeyHash === keyHash && p.day >= cutoff).length
+  }
+
+  /**
+   * v1.9：计算应被闲置降级（idleDemoteDays）的自动晋升工具名。
+   * 仅处理 `source==='auto'` 的常驻项（用户手动/采纳项永不自动移除）；晋升已满 idleDemoteDays 且在近 idleDemoteDays 个自然日内零调用。
+   */
+  idleAutoDemote(prof: WorkspaceProfile, cfg: Config, now: number): string[] {
+    const days = cfg.workspace.autoPull.idleDemoteDays
+    if (!Number.isFinite(days) || days <= 0 || prof.mode !== 'custom') return []
+    const span = Math.floor(days)
+    const cutoffSince = now - span * DAY_MS
+    const win = this.window(now, span, hashKey(prof.key))
+    return prof.pinned
+      .filter(
+        (p) => p.source === 'auto' && p.since <= cutoffSince && (win.get(p.tool)?.calls ?? 0) === 0,
+      )
+      .map((p) => p.tool)
+      .sort(cmpStr)
+  }
+
+  /** 从 pinned 移除闲置自动常驻项（返回新 profile；不修改入参）。 */
+  static withIdleDemoted(
+    prof: WorkspaceProfile,
+    tools: readonly string[],
+    now: number,
+  ): WorkspaceProfile {
+    if (tools.length === 0) return prof
+    const drop = new Set(tools)
+    const pinned = prof.pinned.filter((p) => !(p.source === 'auto' && drop.has(p.tool)))
+    if (pinned.length === prof.pinned.length) return prof
+    return { ...prof, pinned, revision: prof.revision + 1, updatedAt: now }
   }
 
   recordPromotion(prof: WorkspaceProfile, tool: string, now: number): void {
@@ -357,7 +394,8 @@ export class WorkspaceUsageTracker {
     if (!this.dirty) return Promise.resolve()
     this.dirty = false
     const keep = Math.max(2, Math.min(30, Math.floor(retentionDays)))
-    const cutoff = dayKey(now - keep * DAY_MS)
+    // v1.9：保留 keep 个自然日（含今日）
+    const cutoff = dayKey(now - (keep - 1) * DAY_MS)
     for (const day of Object.keys(this.days)) if (day < cutoff) delete this.days[day]
     const data = JSON.stringify({
       schemaVersion: 2,
@@ -367,10 +405,11 @@ export class WorkspaceUsageTracker {
     this.saveChain = this.saveChain.then(async () => {
       try {
         const dir = this.dataDir()
-        await fs.mkdir(dir, { recursive: true })
+        await fs.mkdir(dir, { recursive: true, mode: 0o700 })
         const tmp = join(dir, `.usage.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`)
-        await fs.writeFile(tmp, data, 'utf8')
+        await fs.writeFile(tmp, data, { encoding: 'utf8', mode: 0o600 })
         await fs.rename(tmp, join(dir, USAGE_FILE))
+        await fs.chmod(join(dir, USAGE_FILE), 0o600).catch(() => {})
       } catch {
         // v1.8：best-effort 失败恢复脏标记，后续 flush 自动重试（避免静默丢失统计）
         this.dirty = true

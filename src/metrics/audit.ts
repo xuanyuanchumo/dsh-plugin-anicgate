@@ -63,7 +63,7 @@ export class AuditLog {
 
   /** 最新在前；kind 可选前缀过滤。 */
   list(limit = 50, kind?: string): AuditEvent[] {
-    const n = Math.max(1, Math.min(500, Math.floor(limit)))
+    const n = Number.isFinite(limit) ? Math.max(1, Math.min(500, Math.floor(limit))) : 50
     const filtered = kind
       ? this.items.filter(
           (e) => e.kind === kind || e.kind.startsWith(`${kind}.`) || e.kind.startsWith(`${kind}_`),

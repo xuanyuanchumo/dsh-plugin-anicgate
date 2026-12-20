@@ -111,11 +111,11 @@ function makeService(overrides: Partial<GatewayServiceFace> & Record<string, unk
     deleted: false,
   }
   const svc: GatewayServiceFace & Record<string, unknown> = {
-    apiVersion: '1.8.0',
+    apiVersion: '1.9.0',
     status(agentId?: string) {
       calls.push(`status:${agentId ?? ''}`)
       return {
-        gateway: { version: '1.8.0', apiVersion: '1.8.0' },
+        gateway: { version: '1.9.0', apiVersion: '1.9.0' },
         pool: { total: 6 },
         sessions: [{ index: 's1', startedAt: 1, steps: 2, activeCount: 1 }],
         session: agentId === 'agent-1' ? { index: 's1', activeSet: ['c1'] } : null,
@@ -375,7 +375,7 @@ describe('bridge read routes', () => {
     const res = await call(bridge, 'GET', `${API_BASE}/status`)
     expect(res.statusCode).toBe(200)
     expect(res.json().ok).toBe(true)
-    expect(res.json().data.gateway.version).toBe('1.8.0')
+    expect(res.json().data.gateway.version).toBe('1.9.0')
     expect(res.headers.etag).toBeTruthy()
     expect(res.headers['x-content-type-options']).toBe('nosniff')
     expect(res.headers['x-frame-options']).toBe('DENY')
@@ -517,6 +517,41 @@ describe('bridge security & write guards', () => {
     })
     expect(mismatch.statusCode).toBe(403)
     expect(mismatch.json().code).toBe('GW-E-606')
+  })
+
+  it('enforces protocol-aware effective ports, IPv6 hosts and strict tool names (v1.9)', async () => {
+    const bridge = bridgeFor(makeService().svc)
+    // Host 的显式 80 端口不能与 https 默认 443 误判同源
+    const httpsMismatch = await call(bridge, 'GET', `${API_BASE}/status`, {
+      headers: { host: 'localhost:80', origin: 'https://localhost' },
+    })
+    expect(httpsMismatch.statusCode).toBe(403)
+    expect(httpsMismatch.json().code).toBe('GW-E-606')
+    const httpsMatch = await call(bridge, 'GET', `${API_BASE}/status`, {
+      headers: { host: 'localhost:443', origin: 'https://localhost' },
+    })
+    expect(httpsMatch.statusCode).toBe(200)
+    const portMatch = await call(bridge, 'GET', `${API_BASE}/status`, {
+      headers: { host: 'localhost:8080', origin: 'http://localhost:8080' },
+    })
+    expect(portMatch.statusCode).toBe(200)
+    const v6Match = await call(bridge, 'GET', `${API_BASE}/status`, {
+      headers: { host: '[::1]:8080', origin: 'http://[::1]:8080' },
+    })
+    expect(v6Match.statusCode).toBe(200)
+    const v6Mismatch = await call(bridge, 'GET', `${API_BASE}/status`, {
+      headers: { host: '[::1]:8080', origin: 'http://[::1]:9090' },
+    })
+    expect(v6Mismatch.statusCode).toBe(403)
+    const badPort = await call(bridge, 'GET', `${API_BASE}/status`, {
+      headers: { host: 'localhost:99999' },
+    })
+    expect(badPort.statusCode).toBe(403)
+    const upper = await call(bridge, 'POST', `${API_BASE}/unlock`, {
+      body: { tool: 'A1' },
+    })
+    expect(upper.statusCode).toBe(400)
+    expect(upper.json().code).toBe('GW-E-601')
   })
 
   it('enforces method, content-type and body rules', async () => {
@@ -683,6 +718,22 @@ describe('bridge config routes', () => {
     expect(ok.json().data.revision).toBe(4)
     expect(state.revision).toBe(4)
     expect(calls).toContain('updateConfig:3')
+    // v1.9：需重启生效的配置变更 warnings 透传到响应
+    const warnSvc = {
+      ...svc,
+      updateConfig: () => ({
+        ok: true,
+        revision: state.revision,
+        config: state.cfg,
+        warnings: ['WORKSPACE_STORE_DIR_RESTART_REQUIRED'],
+      }),
+    }
+    const warnRes = await call(bridgeFor(warnSvc), 'PUT', `${API_BASE}/config`, {
+      body: { maxActiveTools: 70 },
+      headers: { 'if-match': String(state.revision) },
+    })
+    expect(warnRes.statusCode).toBe(200)
+    expect(warnRes.json().data.warnings).toEqual(['WORKSPACE_STORE_DIR_RESTART_REQUIRED'])
 
     const invalid = await call(bridge, 'PUT', `${API_BASE}/config`, {
       body: { maxActiveTools: 70 },

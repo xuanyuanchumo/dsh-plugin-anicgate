@@ -239,19 +239,55 @@ function peerAddress(req: IncomingMessage): string {
   return raw.startsWith('::ffff:') ? raw.slice(7) : raw
 }
 
-/** 仅接受本机回环连接（不新开端口、不暴露到局域网）。 */
-/** 小写化并去除默认端口（:80 / :443），用于同源 Host 比较。 */
-function normalizeHostPort(raw: string): string {
+/**
+ * 解析 Host 头（host[:port]，支持 IPv6 方括号）；非法返回 null。
+ * v1.9：同源比较改为「主机名 + 有效端口」精确匹配，避免 `Host: localhost:80` 被 `https://localhost`（443）误判同源。
+ */
+export function parseHostHeader(
+  raw: string,
+): { hostname: string; port: string; hasPort: boolean } | null {
   const low = raw.trim().toLowerCase()
+  if (!low) return null
+  let host: string
+  let port = ''
   if (low.startsWith('[')) {
     const end = low.indexOf(']')
-    if (end < 0) return low
+    if (end < 0) return null
+    host = low.slice(1, end)
     const rest = low.slice(end + 1)
-    return rest === ':80' || rest === ':443' ? low.slice(0, end + 1) : low
+    if (rest !== '') {
+      if (!/^:\d{1,5}$/.test(rest)) return null
+      port = rest.slice(1)
+    }
+  } else {
+    const first = low.indexOf(':')
+    if (first >= 0) {
+      if (first !== low.lastIndexOf(':')) return null // 裸 IPv6 必须带方括号
+      host = low.slice(0, first)
+      port = low.slice(first + 1)
+      if (!/^\d{1,5}$/.test(port)) return null
+    } else {
+      host = low
+    }
   }
-  return low.replace(/:(80|443)$/, '')
+  if (!host) return null
+  if (port && (Number(port) < 1 || Number(port) > 65535)) return null
+  return { hostname: host, port, hasPort: port !== '' }
 }
 
+function stripBrackets(hostname: string): string {
+  const low = hostname.toLowerCase()
+  return low.startsWith('[') && low.endsWith(']') ? low.slice(1, -1) : low
+}
+
+function effectivePort(url: URL): string {
+  if (url.port) return url.port
+  if (url.protocol === 'https:') return '443'
+  if (url.protocol === 'http:') return '80'
+  return ''
+}
+
+/** 仅接受本机回环连接（不新开端口、不暴露到局域网）。 */
 export function isLoopback(req: IncomingMessage): boolean {
   const address = peerAddress(req)
   return address === '::1' || address === '127.0.0.1' || address.startsWith('127.')
@@ -259,18 +295,12 @@ export function isLoopback(req: IncomingMessage): boolean {
 
 /** Host 头仅允许回环名称（防 DNS rebinding）。 */
 export function isAllowedHost(req: IncomingMessage): boolean {
-  const raw = headerOf(req, 'host')?.trim().toLowerCase()
+  const raw = headerOf(req, 'host')
   if (!raw) return false
-  let host: string
-  if (raw.startsWith('[')) {
-    const end = raw.indexOf(']')
-    if (end < 0) return false
-    host = raw.slice(0, end + 1)
-  } else {
-    host = raw.replace(/:\d+$/, '')
-  }
-  if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]')
-    return true
+  const parsed = parseHostHeader(raw)
+  if (!parsed) return false
+  const host = parsed.hostname
+  if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return true
   const octets = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host)
   return octets !== null && octets.slice(1).every((part) => Number(part) <= 255)
 }
@@ -281,7 +311,7 @@ export const DESKTOP_MARKER = 'x-dsh-tg-desktop'
 /**
  * 同源校验：
  * - `Sec-Fetch-Site`（存在时）必须为 same-origin / none；
- * - 有 `Origin` 时必须与 `Host` 同源（桌面端仅放行 dsh-app://app）；
+ * - 有 `Origin` 时必须与 `Host` 同源（主机名大小写无关 + 有效端口一致；桌面端仅放行 dsh-app://app）；
  * - 写路由无 `Origin` 时必须带桌面标记（浏览器跨站表单移除不了该自定义头）。
  */
 export function isSameOrigin(req: IncomingMessage, requireOrigin: boolean): boolean {
@@ -295,10 +325,16 @@ export function isSameOrigin(req: IncomingMessage, requireOrigin: boolean): bool
   try {
     const parsed = new URL(origin)
     if (parsed.protocol === 'dsh-app:' && parsed.host === 'app') return true
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
     const hostHeader = headerOf(req, 'host')
     if (!hostHeader) return false
-    // v1.8：Host 大小写与默认端口归一化，避免合法同源请求被误拒
-    return normalizeHostPort(parsed.host) === normalizeHostPort(hostHeader)
+    const hostParsed = parseHostHeader(hostHeader)
+    if (!hostParsed) return false
+    // Host 头未显式带端口时按本地 Web 服务默认 http:80 处理；显式端口必须与 Origin 有效端口一致
+    const hostPort = hostParsed.hasPort ? hostParsed.port : '80'
+    return (
+      stripBrackets(parsed.hostname) === hostParsed.hostname && effectivePort(parsed) === hostPort
+    )
   } catch {
     return false
   }

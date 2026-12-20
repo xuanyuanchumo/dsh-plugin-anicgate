@@ -252,10 +252,26 @@ export function apply(ctx: Context, config: Config): void {
     } catch {
       // 服务名冲突：不阻塞策略运行
     }
-    // 可选状态工具（默认关闭）
-    if (core.config().statusToolEnabled && tools && typeof tools.register === 'function') {
+    // 可选状态工具（默认关闭；v1.9 支持 statusToolEnabled 热切换注册/注销）
+    let statusToolDisposer: (() => void) | null = null
+    const syncStatusTool = (): boolean => {
+      const want =
+        core.config().statusToolEnabled && !!tools && typeof tools.register === 'function'
+      if (!want) {
+        if (statusToolDisposer) {
+          try {
+            statusToolDisposer()
+          } catch {
+            // 注销失败不阻塞
+          }
+          statusToolDisposer = null
+          return true
+        }
+        return false
+      }
+      if (statusToolDisposer) return false
       try {
-        const register = tools.register.bind(tools)
+        const register = tools!.register!.bind(tools)
         const d = register({
           name: 'gateway_status',
           description:
@@ -275,11 +291,24 @@ export function apply(ctx: Context, config: Config): void {
             return core.status(agent ? agentKeyOf(agent) : undefined)
           },
         })
-        if (typeof d === 'function') disposers.push(d)
+        statusToolDisposer = typeof d === 'function' ? d : () => undefined
+        return true
       } catch {
         core.metrics.inc('status_tool_register_failed_total')
+        return false
       }
     }
+    syncStatusTool()
+    const offConfigUpdated = core.onConfigUpdated(() => {
+      if (syncStatusTool()) {
+        try {
+          core.refreshPoolFromTools()
+        } catch {
+          // 池刷新失败由下次 tools/change 重试
+        }
+      }
+    })
+    disposers.push(offConfigUpdated)
     // 内嵌面板桥：与核心共用同一实例与生命周期；webServer 缺失或挂载失败只降级 UI，不影响策略。
     try {
       const disposeBridge = mountBridge(host, {
@@ -299,6 +328,14 @@ export function apply(ctx: Context, config: Config): void {
     }
     return () => {
       if (debounce) clearTimeout(debounce)
+      if (statusToolDisposer) {
+        try {
+          statusToolDisposer()
+        } catch {
+          // ignore
+        }
+        statusToolDisposer = null
+      }
       for (const d of disposers.reverse()) {
         try {
           d()

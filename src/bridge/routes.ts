@@ -93,7 +93,8 @@ interface ExactGroup {
   methods: Partial<Record<Method, EndpointDef>>
 }
 
-const TOOL_NAME_RE = /^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,127}$/
+// v1.9：与池/配置的工具名契约一致（小写开头，避免大小写歧义与无效名提前 305）
+const TOOL_NAME_RE = /^[a-z][a-z0-9_.-]{0,63}$/
 const SESSION_INDEX_RE = /^s\d{1,9}$/
 const POOL_STATES = new Set(['active', 'suspended', 'denied', 'absent', 'manual'])
 
@@ -378,7 +379,13 @@ function buildExactGroups(): ExactGroup[] {
                 undefined,
                 res.errors,
               )
-            return { data: { revision: res.revision, config: res.config } }
+            return {
+              data: {
+                revision: res.revision,
+                config: res.config,
+                ...(res.warnings && res.warnings.length > 0 ? { warnings: res.warnings } : {}),
+              },
+            }
           },
         },
       },

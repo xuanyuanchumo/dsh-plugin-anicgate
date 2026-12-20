@@ -21,6 +21,8 @@ import { cmpStr, dedupe } from '../util/text.js'
 import { INHERIT_SCOPE, type WorkspaceIndexEntry, type WorkspaceView } from './types.js'
 
 const TOOL_NAME_RE = /^[a-z][a-z0-9_.-]{0,63}$/
+const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/
+const TAG_RE = /^[a-z][a-z0-9-]{0,31}$/
 const SCOPE_KEYS = ['restrict', 'allowPlugins', 'allowTools', 'allowTags']
 const PATCH_KEYS = [
   'displayName',
@@ -279,6 +281,7 @@ export function projectDetail(
         windowDays: cfg.workspace.autoPull.windowDays,
         cooldownDays: cfg.workspace.autoPull.cooldownDays,
         maxPerWeek: cfg.workspace.autoPull.maxPerWeek,
+        idleDemoteDays: cfg.workspace.autoPull.idleDemoteDays,
       },
     },
     preview: projectPreview(view),
@@ -300,6 +303,8 @@ function validateStringList(
   path: string,
   max: number,
   maxLen: number,
+  pattern?: RegExp,
+  patternMessage?: string,
 ): { ok: boolean; list?: string[]; message?: string } {
   if (!Array.isArray(v)) return { ok: false, message: `${path}: expected string array` }
   const out: string[] = []
@@ -312,6 +317,8 @@ function validateStringList(
       /[\u0000-\u001f\u007f]/.test(item)
     )
       return { ok: false, message: `${path}: invalid item` }
+    if (pattern && !pattern.test(item))
+      return { ok: false, message: patternMessage ?? `${path}: invalid item` }
     if (!out.includes(item)) out.push(item)
     if (out.length > max) return { ok: false, message: `${path}: too many items` }
   }
@@ -355,14 +362,25 @@ export function validatePatch(input: unknown, cfg: Config): PatchValidation {
       'patch.scope.allowPlugins',
       64,
       64,
+      PLUGIN_ID_RE,
+      'patch.scope.allowPlugins: invalid plugin id',
     )
     const tools = validateStringList(
       input.scope.allowTools ?? [],
       'patch.scope.allowTools',
       128,
       64,
+      TOOL_NAME_RE,
+      'patch.scope.allowTools: invalid tool name',
     )
-    const tags = validateStringList(input.scope.allowTags ?? [], 'patch.scope.allowTags', 64, 32)
+    const tags = validateStringList(
+      input.scope.allowTags ?? [],
+      'patch.scope.allowTags',
+      64,
+      32,
+      TAG_RE,
+      'patch.scope.allowTags: invalid tag',
+    )
     if (!plugins.ok) return { ok: false, message: plugins.message }
     if (!tools.ok) return { ok: false, message: tools.message }
     if (!tags.ok) return { ok: false, message: tags.message }
@@ -389,10 +407,10 @@ export function validatePatch(input: unknown, cfg: Config): PatchValidation {
         ? Math.min(cfg.workspace.maxPinnedTools, PROFILE_MAX_PINNED)
         : Math.min(cfg.workspace.maxDeniedTools, PROFILE_MAX_DENIED),
       64,
+      TOOL_NAME_RE,
+      `patch.${field}: invalid tool name`,
     )
     if (!res.ok) return { ok: false, message: res.message }
-    const invalid = res.list!.find((n) => !TOOL_NAME_RE.test(n))
-    if (invalid !== undefined) return { ok: false, message: `patch.${field}: invalid tool name` }
     patch[field] = res.list!
   }
   if (input.autoPull !== undefined) {
@@ -499,9 +517,12 @@ export function isTightening(
   const prevDenied = new Set(prev.denied.map((d) => d.tool))
   for (const d of next.denied) if (!prevDenied.has(d.tool)) return true
   if (next.mode === 'custom') {
-    const a = prev.mode === 'custom' ? prev.scope : INHERIT_SCOPE
+    const prevCustom = prev.mode === 'custom'
+    const a = prevCustom ? prev.scope : INHERIT_SCOPE
     const b = next.scope
-    if (prev.mode === 'custom' && !a.restrict && b.restrict) return true
+    // v1.9：inherit（全允许）→ custom + restrict 也是范围收紧；旧实现只看 prev 为 custom，导致漏判
+    if (!prevCustom && b.restrict) return true
+    if (prevCustom && !a.restrict && b.restrict) return true
     if (b.restrict) {
       for (const t of a.allowTools) if (!b.allowTools.includes(t)) return true
       for (const p of a.allowPlugins) if (!b.allowPlugins.includes(p)) return true

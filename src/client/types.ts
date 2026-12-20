@@ -72,6 +72,7 @@ export interface GatewayStatus {
     apiVersion: string
     enabled: boolean
     mode: AdapterMode
+    effectiveMode?: 'scope-restrict' | 'observe-only'
     degraded: boolean
     degradedReason?: string
     degradedRetryInMs?: number
@@ -90,6 +91,7 @@ export interface GatewayStatus {
     unmanaged: number
     pending: number
     overflow: number
+    overflowNames?: string[]
     tokenEstimateTotal: number
   }
   sessions: SessionSummary[]
@@ -199,6 +201,7 @@ export interface WorkspaceDetail extends WorkspaceSummary {
       windowDays: number
       cooldownDays: number
       maxPerWeek: number
+      idleDemoteDays?: number
     }
   }
   preview: WorkspacePreview
@@ -222,4 +225,5 @@ export interface ConfigEnvelope {
 export interface ConfigUpdateResult {
   revision: number
   config: Record<string, unknown>
+  warnings?: string[]
 }

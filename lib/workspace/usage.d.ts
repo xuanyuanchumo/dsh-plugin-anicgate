@@ -45,11 +45,18 @@ export declare class WorkspaceUsageTracker {
      * @param sessionHash 会话哈希（不可逆，仅用于当日会话去重）
      */
     recordUsage(workspaceHash: string, sessionHash: string, tool: string, now: number): void;
-    /** 统计窗口（过去 windowDays 天；含今日）。传 workspaceHash 时仅统计该工作空间。 */
+    /** 统计窗口（过去 windowDays 个自然日；含今日）；v1.9 修正 off-by-one（旧实现多算 1 天）。 */
     window(now: number, windowDays: number, workspaceHash?: string): Map<string, UsageWindowRow>;
     /** 评估自动拉取候选（纯计算，不修改 profile；只统计该工作空间自身的调用）。 */
     evaluate(view: WorkspaceView, prof: WorkspaceProfile | null, pool: PoolSnapshot, cfg: Config, now: number): AutoPullOutcome;
     promotions7d(keyHash: string, now: number): number;
+    /**
+     * v1.9：计算应被闲置降级（idleDemoteDays）的自动晋升工具名。
+     * 仅处理 `source==='auto'` 的常驻项（用户手动/采纳项永不自动移除）；晋升已满 idleDemoteDays 且在近 idleDemoteDays 个自然日内零调用。
+     */
+    idleAutoDemote(prof: WorkspaceProfile, cfg: Config, now: number): string[];
+    /** 从 pinned 移除闲置自动常驻项（返回新 profile；不修改入参）。 */
+    static withIdleDemoted(prof: WorkspaceProfile, tools: readonly string[], now: number): WorkspaceProfile;
     recordPromotion(prof: WorkspaceProfile, tool: string, now: number): void;
     /** 追加建议（上限 32，去重；返回新 profile 对象）。 */
     static withSuggestion(prof: WorkspaceProfile, tool: string, calls: number, sessions: number, now: number): WorkspaceProfile;

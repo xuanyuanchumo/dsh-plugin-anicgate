@@ -308,7 +308,10 @@ export class PoolRegistry {
     const now = this.opts.now()
     const seen = new Set<string>()
     const overflowNames: string[] = []
-    let order = 0
+    // v1.9：新记录从现有最大登记序 +1 递增，保留既有顺序（修复增量 rebuild 把新工具插回 0 导致池序抖动）
+    let nextOrder = 0
+    for (const rec of this.records.values())
+      nextOrder = Math.max(nextOrder, rec.registrationOrder + 1)
     let overflow = 0
     for (const def of defs) {
       if (typeof def?.name !== 'string' || !TOOL_NAME_RE.test(def.name)) continue
@@ -382,7 +385,7 @@ export class PoolRegistry {
           manifest,
           manifestStatus: status,
           availability: null,
-          registrationOrder: order++,
+          registrationOrder: nextOrder++,
           keywords,
           defDigest: defDigest({
             name: def.name,

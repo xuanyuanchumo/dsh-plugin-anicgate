@@ -1,5 +1,5 @@
 /** 配置页：分组展示 + 结构化编辑（数值范围 / 枚举 / 布尔 / 常驻集多选），If-Match 并发保存。 */
-import { h, useE, useM, useS, type ReactElement } from '../react.js'
+import { h, useE, useM, useR, useS, type ReactElement } from '../react.js'
 import { t } from '../i18n/dict.js'
 import { API, apiGet, apiWrite, errorText, isAborted } from '../api.js'
 import { Badge, Button, Card, ErrorBox, Skeleton, type ToastMessage } from '../ui.js'
@@ -47,6 +47,7 @@ export function ConfigPage(props: {
   const [conflict, setConflict] = useS(false)
   const [saving, setSaving] = useS(false)
   const [localKey, setLocalKey] = useS(0)
+  const [remoteRevision, setRemoteRevision] = useS<number | null>(null)
   const [pool, setPool] = useS<PoolEntry[]>([])
   const [baseQuery, setBaseQuery] = useS('')
 
@@ -54,16 +55,38 @@ export function ConfigPage(props: {
     () => env !== null && draft !== null && JSON.stringify(env.config) !== JSON.stringify(draft),
     [env, draft],
   )
-  const dirtyRef = { current: dirty }
+  const envRef = useR<ConfigEnvelope | null>(null)
+  envRef.current = env
+  const dirtyRef = useR(false)
+  dirtyRef.current = dirty
+  const savingRef = useR(false)
+  savingRef.current = saving
+  const conflictRef = useR(false)
+  conflictRef.current = conflict
+  const overwriteRef = useR(false)
+  const forceNextRef = useR(false)
 
+  // v1.9：轮询不再覆盖未保存草稿；仅无草稿时同步服务端配置，有草稿且服务端 revision 变化时提示冲突。
   useE(() => {
     const ctrl = new AbortController()
-    apiGet<ConfigEnvelope>(API.config, { signal: ctrl.signal, force: conflict })
+    const overwrite = overwriteRef.current
+    const force = forceNextRef.current
+    overwriteRef.current = false
+    forceNextRef.current = false
+    apiGet<ConfigEnvelope>(API.config, { signal: ctrl.signal, force })
       .then((res) => {
-        setEnv(res)
-        setDraft(JSON.parse(JSON.stringify(res.config)) as Obj)
+        const prev = envRef.current
+        if (overwrite || !dirtyRef.current || prev === null) {
+          setEnv(res)
+          setDraft(JSON.parse(JSON.stringify(res.config)) as Obj)
+          setError(null)
+          setConflict(false)
+          setRemoteRevision(null)
+          return
+        }
+        // 有未保存修改：保留草稿，仅记录外部 revision 变化
         setError(null)
-        if (conflict) setConflict(false)
+        setRemoteRevision((cur) => (prev.revision !== res.revision ? res.revision : cur))
       })
       .catch((err) => {
         if (!isAborted(err)) setError(errorText(err).code)
@@ -80,15 +103,10 @@ export function ConfigPage(props: {
   }, [])
 
   const reload = (): void => {
-    setConflict(true)
+    overwriteRef.current = true
+    forceNextRef.current = true
     setLocalKey((k) => k + 1)
   }
-
-  // 外部刷新到达：无草稿时同步草稿；有未保存修改时忽略（不覆盖用户输入）
-  useE(() => {
-    if (env === null || dirtyRef.current) return
-    setDraft(JSON.parse(JSON.stringify(env.config)) as Obj)
-  }, [env])
 
   const update = (path: string, value: unknown): void => {
     setDraft((prev) => (prev === null ? prev : setPath(prev, path, value)))
@@ -103,7 +121,16 @@ export function ConfigPage(props: {
         setEnv(nextEnv)
         setDraft(JSON.parse(JSON.stringify(res.config)) as Obj)
         setConflict(false)
+        setRemoteRevision(null)
         props.notify('success', t('gateway.config.saved', { revision: res.revision }))
+        for (const w of res.warnings ?? []) {
+          props.notify(
+            'info',
+            w === 'WORKSPACE_STORE_DIR_RESTART_REQUIRED'
+              ? t('gateway.config.warning.restartRequired')
+              : w,
+          )
+        }
       })
       .catch((err) => {
         const { code, errors } = errorText(err)
@@ -115,19 +142,19 @@ export function ConfigPage(props: {
       })
       .finally(() => setSaving(false))
   }
-
-  const dirtyGuardRef = { current: dirty }
+  const saveRef = useR<() => void>(() => undefined)
+  saveRef.current = save
 
   useE(() => {
     const onKey = (ev: KeyboardEvent): void => {
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') {
         ev.preventDefault()
-        if (dirtyGuardRef.current && !saving && !conflict) save()
+        if (dirtyRef.current && !savingRef.current && !conflictRef.current) saveRef.current()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [draft, env, saving, conflict])
+  }, [])
 
   if (error && !env) return h(ErrorBox, { code: error, onRetry: () => setLocalKey((k) => k + 1) })
   if (!env || !draft) return h(Skeleton, { cards: 3 })
@@ -233,7 +260,18 @@ export function ConfigPage(props: {
             t('gateway.config.reload'),
           ),
         )
-      : null,
+      : remoteRevision !== null
+        ? h(
+            'div',
+            { className: 'tg-banner tg-banner--info', role: 'status' },
+            h('span', null, t('gateway.config.remoteChanged', { revision: remoteRevision })),
+            h(
+              Button,
+              { key: 'reload', variant: 'default', onClick: reload },
+              t('gateway.config.reload'),
+            ),
+          )
+        : null,
     h(
       Card,
       {
@@ -252,6 +290,9 @@ export function ConfigPage(props: {
           { title: t('gateway.config.group.basic') },
           boolField('enabled', 'enabled'),
           selectField('mode', 'mode', ['scope-restrict', 'dispatch-proxy', 'observe-only']),
+          getPath(draft, 'mode') === 'dispatch-proxy'
+            ? h('p', { className: 'tg-inline-note' }, t('gateway.config.mode.dispatchProxyNote'))
+            : null,
           selectField('failMode', 'failMode', ['open', 'closed']),
           selectField('unmanagedPolicy', 'unmanagedPolicy', ['pass-through', 'deny']),
           numField('maxPoolTools', 'maxPoolTools', L.maxPoolTools.min, L.maxPoolTools.max),
@@ -455,7 +496,7 @@ export function ConfigPage(props: {
             L.workspace.autoPull.maxPerWeek.max,
           ),
           numField(
-            'workspace.autoPull.idleDemoteDays（预留）',
+            'workspace.autoPull.idleDemoteDays',
             'workspace.autoPull.idleDemoteDays',
             L.workspace.autoPull.idleDemoteDays.min,
             L.workspace.autoPull.idleDemoteDays.max,

@@ -314,7 +314,9 @@ export function decideStep(input: DecideInput): Decision {
   const finalNames = pool.names.filter((n) => active.has(n))
   const finalSet = new Set(finalNames)
   const fpAfter = computeFingerprint(pool, [...finalNames].sort(cmpStr))
-  const prevVisible = state.appliedNames ?? pool.names.filter((n) => state.activeSet.has(n))
+  // v1.9：diff/changed 基于逻辑 activeSet（而非可能因降级滞后的 appliedNames），
+  // 避免降级/应用失败期间每步重复判定 changed、重复审计 active_set_changed 与指纹抖动。
+  const prevVisible = pool.names.filter((n) => state.activeSet.has(n))
   const diff = diffSet(prevVisible, finalNames)
   const changed = structuralChanged || diff.added.length > 0 || diff.removed.length > 0
   const finalTokens = tokensOf(pool, finalSet)

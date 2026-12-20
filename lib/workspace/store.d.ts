@@ -3,6 +3,10 @@ export declare const STORE_FILE = "workspaces.json";
 export declare const BACKUP_FILE = "workspaces.json.bak";
 export declare const LOCK_FILE = "workspaces.lock";
 export declare const USAGE_FILE = "workspace-usage.json";
+/** v1.9：存储文件硬上限（04 §4.1 / 15 TH-19），超限加载回退、写入拒绝。 */
+export declare const MAX_STORE_BYTES: number;
+/** 工作空间档案硬上限（与 config.workspace.maxWorkspaces 最大 128 对齐）。 */
+export declare const MAX_PROFILES = 128;
 export type DegradedState = 'none' | 'backup' | 'reset';
 export interface LoadResult {
     profiles: WorkspaceProfile[];
@@ -10,7 +14,7 @@ export interface LoadResult {
     /** 存储目录或主文件存在（用于区分全新安装与存储丢失）。 */
     existed: boolean;
 }
-/** 粗校验持久化 profile（损坏回退用；严格校验在 PUT 时完成）。 */
+/** 粗校验 + 安全边界校验持久化 profile（损坏/超限/非法名称回退；严格 patch 校验在 PUT 时完成）。 */
 export declare function isValidProfile(v: unknown): v is WorkspaceProfile;
 export declare function profileChecksum(payload: {
     schemaVersion: 1;
@@ -20,7 +24,7 @@ export declare function profileChecksum(payload: {
 export declare function defaultBaseDir(env?: NodeJS.ProcessEnv): string;
 /** storeDir 解析：配置目录（相对路径视为相对 ~/.dsh）或 `<DSH_HOME>/tool-gateway`。 */
 export declare function resolveStoreDir(configured: string, env?: NodeJS.ProcessEnv): string;
-/** 加载工作空间存储：主文件 → .bak → 空（degraded 标记）。 */
+/** 加载工作空间存储：主文件 → .bak → 空（degraded 标记）；超 1 MiB / 非普通文件视为损坏候选。 */
 export declare function loadWorkspaceStore(dir: string): Promise<LoadResult>;
 export type PersistResult = {
     ok: true;

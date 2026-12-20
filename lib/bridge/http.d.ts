@@ -19,6 +19,16 @@ export declare function revisionEtag(revision: number): string;
 export declare function ifNoneMatch(req: IncomingMessage, etag: string): boolean;
 /** 解析 If-Match：仅接受非负整数（允许带引号或 W/ 前缀），否则返回 null。 */
 export declare function parseIfMatch(req: IncomingMessage): number | null;
+/**
+ * 解析 Host 头（host[:port]，支持 IPv6 方括号）；非法返回 null。
+ * v1.9：同源比较改为「主机名 + 有效端口」精确匹配，避免 `Host: localhost:80` 被 `https://localhost`（443）误判同源。
+ */
+export declare function parseHostHeader(raw: string): {
+    hostname: string;
+    port: string;
+    hasPort: boolean;
+} | null;
+/** 仅接受本机回环连接（不新开端口、不暴露到局域网）。 */
 export declare function isLoopback(req: IncomingMessage): boolean;
 /** Host 头仅允许回环名称（防 DNS rebinding）。 */
 export declare function isAllowedHost(req: IncomingMessage): boolean;
@@ -27,7 +37,7 @@ export declare const DESKTOP_MARKER = "x-dsh-tg-desktop";
 /**
  * 同源校验：
  * - `Sec-Fetch-Site`（存在时）必须为 same-origin / none；
- * - 有 `Origin` 时必须与 `Host` 同源（桌面端仅放行 dsh-app://app）；
+ * - 有 `Origin` 时必须与 `Host` 同源（主机名大小写无关 + 有效端口一致；桌面端仅放行 dsh-app://app）；
  * - 写路由无 `Origin` 时必须带桌面标记（浏览器跨站表单移除不了该自定义头）。
  */
 export declare function isSameOrigin(req: IncomingMessage, requireOrigin: boolean): boolean;

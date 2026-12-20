@@ -45,7 +45,10 @@ export declare class WorkspaceManager {
     private observed;
     readonly usage: WorkspaceUsageTracker;
     private initPromise;
+    /** v1.9：串行化所有写事务（PUT/DELETE/建议处理/自动拉取），避免并发 If-Match 双通过导致丢失更新。 */
+    private mutationChain;
     constructor(opts: WorkspaceManagerOptions);
+    private runExclusive;
     dataDir(): string;
     /**
      * 幂等初始化（v1.8：缓存进行中的 Promise，消除并发 init/写入竞态；失败时清空以便重试）。
@@ -84,10 +87,14 @@ export declare class WorkspaceManager {
     actWorkspaceSuggestion(index: string, toolName: string, action: 'accept' | 'dismiss', opts: {
         ifMatch: number;
     }): Promise<WorkspaceResult>;
-    /** 会话结束后的自动拉取评估（A15）：建议写 profile.suggestions；auto 模式提升一个。 */
+    /**
+     * 会话结束后的自动拉取评估（A15）：v1.9 先执行闲置自动常驻降级（idleDemoteDays，仅 source='auto'），
+     * 再按模式写入 suggestions 或 auto 提升一个（受 maxPerWeek 与 maxPinnedTools 限制）。
+     */
     evaluateAutoPull(keyString: string, _sessionId?: string): Promise<{
         suggestions: number;
         promoted: string | null;
+        demoted: string[];
     }>;
     /** 当前状态下某工具的自动拉取资格（面板/explain 用）。 */
     autoPullModeOf(prof: WorkspaceProfile | null, cfg: Config): AutoPullMode;

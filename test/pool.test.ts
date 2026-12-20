@@ -345,4 +345,35 @@ describe('PoolRegistry', () => {
     pool.rebuild([])
     expect(pool.current().all).toHaveLength(0)
   })
+
+  it('preserves registration order across incremental rebuilds (v1.9 A2)', () => {
+    const { pool } = setup()
+    const d = (name: string) => ({ name, description: name, parameters: {} })
+    let s = pool.rebuild([d('b1'), d('a1')])
+    expect(s.names).toEqual(['b1', 'a1'])
+    // 新增工具必须追加到既有登记序之后，不得插回 0 造成池序抖动
+    s = pool.rebuild([d('b1'), d('a1'), d('c1')])
+    expect(s.names).toEqual(['b1', 'a1', 'c1'])
+    // 宿主返回定义顺序变化不影响既有登记序
+    s = pool.rebuild([d('a1'), d('c1'), d('b1')])
+    expect(s.names).toEqual(['b1', 'a1', 'c1'])
+    // 移除后重新注册获得新的更高序号，排在最后
+    s = pool.rebuild([d('a1'), d('c1')])
+    expect(s.names).toEqual(['a1', 'c1'])
+    s = pool.rebuild([d('a1'), d('c1'), d('b1')])
+    expect(s.names).toEqual(['a1', 'c1', 'b1'])
+  })
+
+  it('keeps overflow names bounded when maxPoolTools trims new tools', () => {
+    const { pool } = setup({ maxPoolTools: 2 })
+    const d = (name: string) => ({ name, description: name, parameters: {} })
+    let s = pool.rebuild([d('a1'), d('b1')])
+    expect(s.names).toEqual(['a1', 'b1'])
+    expect(s.overflow).toBe(0)
+    expect(s.overflowNames).toEqual([])
+    s = pool.rebuild([d('a1'), d('b1'), d('c1'), d('d1')])
+    expect(s.names).toEqual(['a1', 'b1'])
+    expect(s.overflow).toBe(2)
+    expect(s.overflowNames).toEqual(['c1', 'd1'])
+  })
 })

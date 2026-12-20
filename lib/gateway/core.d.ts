@@ -54,7 +54,7 @@ export declare function extractMessageText(messages: unknown): {
  * 不依赖 Cordis 运行时（index.ts 负责事件接入），可脱离宿主在测试中驱动。
  */
 export declare class GatewayCore implements ToolGatewayService {
-    readonly apiVersion = "1.8.0";
+    readonly apiVersion = "1.9.0";
     private cfg;
     readonly auditLog: AuditLog;
     readonly metrics: Metrics;
@@ -78,6 +78,7 @@ export declare class GatewayCore implements ToolGatewayService {
     private usageCounter;
     private inited;
     private cfgApplyHook?;
+    private readonly configUpdatedHooks;
     private adapterDegraded;
     private degradedReason;
     private nextProbeAt;
@@ -88,12 +89,18 @@ export declare class GatewayCore implements ToolGatewayService {
     configRevisionNumber(): number;
     /** 启动/热更新配置（内部：已校验）。 */
     applyNormalizedConfig(next: Config, revision: number): void;
+    /** v1.9：dispatch-proxy 尚未实现（v2.0 路线），执行层明确回退为 scope-restrict，避免状态与实际不一致。 */
+    private effectiveModeOf;
+    effectiveMode(): 'scope-restrict' | 'observe-only';
     /** 面板 PUT /config：合并→校验→应用；返回错误路径列表（失败不改动）。 */
     patchConfig(patch: unknown): {
         ok: boolean;
         errors: string[];
         config?: Config;
+        warnings?: string[];
     };
+    /** v1.9：订阅热更新后的配置（用于 statusToolEnabled 等需要动态注册/注销宿主能力的字段）。 */
+    onConfigUpdated(fn: (next: Config, prev: Config) => void): () => void;
     declare(manifest: ToolManifest): () => void;
     reportAvailability(report: Parameters<PoolRegistry['reportAvailability']>[0]): () => void;
     reportAvailabilityBatch(reports: Parameters<PoolRegistry['reportAvailabilityBatch']>[0]): () => void;
@@ -181,6 +188,7 @@ export declare class GatewayCore implements ToolGatewayService {
         errors?: string[];
         revision?: number;
         config?: Record<string, unknown>;
+        warnings?: string[];
     };
     sessionIndexes(): string[];
     /** 持久化使用统计（dispose 时）。 */

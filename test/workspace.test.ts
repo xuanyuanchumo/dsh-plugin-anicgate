@@ -27,6 +27,7 @@ import {
   profileChecksum,
   resolveStoreDir,
   defaultBaseDir,
+  isValidProfile,
   STORE_FILE,
   BACKUP_FILE,
   LOCK_FILE,
@@ -1074,7 +1075,11 @@ describe('WorkspaceManager lifecycle', () => {
     m.resetForTest([], 'none')
     expect(m.storeState().profiles).toEqual([])
     // evaluateAutoPull without profile is a no-op
-    expect(await m.evaluateAutoPull('L:c:/nope')).toEqual({ suggestions: 0, promoted: null })
+    expect(await m.evaluateAutoPull('L:c:/nope')).toEqual({
+      suggestions: 0,
+      promoted: null,
+      demoted: [],
+    })
   })
 
   it('serializes concurrent init and does not lose writes made while loading', async () => {
@@ -1131,5 +1136,253 @@ describe('WorkspaceManager lifecycle', () => {
       days: Record<string, unknown>
     }
     expect(Object.keys(saved.days).length).toBeGreaterThan(0)
+  })
+
+  it('serializes concurrent workspace mutations sharing one If-Match token (v1.9)', async () => {
+    manager.resolveFact('C:\\Work\\Conc2', 'sessionHeader', { sessionId: 's1' })
+    const [r1, r2] = await Promise.all([
+      manager.putWorkspace('w1', { pinned: ['a1'] }, { ifMatch: 0 }),
+      manager.putWorkspace('w1', { pinned: ['a2'] }, { ifMatch: 0 }),
+    ])
+    expect([r1, r2].filter((r) => r.ok)).toHaveLength(1)
+    const loser = [r1, r2].find((r) => !r.ok)
+    expect(loser).toMatchObject({ code: 'GW-E-609' })
+    expect(manager.getWorkspace('w1')?.revision).toBe(1)
+  })
+
+  it('idle-demotes only auto-pinned tools at evaluation time (v1.9 A15)', async () => {
+    const r = manager.resolveFact('/srv/auto-ws', 'workingDirectory', { sessionId: 's1' })
+    const idx = r.index!
+    const keyStr = r.keyString!
+    const DAY = 86_400_000
+    cfgRef = normalizeConfig(
+      {
+        workspace: {
+          autoPull: { mode: 'auto', minCalls: 2, minSessions: 2, idleDemoteDays: 14 },
+        },
+      },
+      cfg,
+    ).config
+    const put = await manager.putWorkspace(idx, { mode: 'custom', pinned: ['a1'] }, { ifMatch: 0 })
+    expect(put.ok).toBe(true)
+    const wsHash = hashKey(keyStr)
+    manager.usage.recordUsage(wsHash, 'sess-1', 'c1', now)
+    manager.usage.recordUsage(wsHash, 'sess-1', 'c1', now)
+    manager.usage.recordUsage(wsHash, 'sess-2', 'c1', now)
+    manager.usage.recordUsage(wsHash, 'sess-2', 'c1', now)
+    const first = await manager.evaluateAutoPull(keyStr)
+    expect(first.promoted).toBe('c1')
+    expect(first.demoted).toEqual([])
+    let detail = manager.getWorkspace(idx)!
+    expect(detail.revision).toBe(2)
+    expect(detail.tools.find((t) => t.name === 'c1')?.state).toBe('pinned')
+    // 推进 15 天：c1（auto）闲置零调用被降级，a1（manual）保留
+    now += 15 * DAY
+    const second = await manager.evaluateAutoPull(keyStr)
+    expect(second.demoted).toEqual(['c1'])
+    expect(second.promoted).toBeNull()
+    detail = manager.getWorkspace(idx)!
+    expect(detail.revision).toBe(3)
+    expect(detail.tools.find((t) => t.name === 'c1')?.state).not.toBe('pinned')
+    expect(detail.tools.find((t) => t.name === 'a1')?.state).toBe('pinned')
+    expect(audits.some((a) => a.kind === 'auto_pull_demoted' && a.detail?.count === 1)).toBe(true)
+    expect(committed.at(-1)).toMatchObject({ key: keyStr, tighten: false, hasProfile: true })
+    const third = await manager.evaluateAutoPull(keyStr)
+    expect(third.demoted).toEqual([])
+  })
+})
+
+describe('workspace v1.9 hardening', () => {
+  const mkProf = (key = 'L:c:/a', rev = 1): WorkspaceProfile => ({
+    schemaVersion: 1,
+    key,
+    roots: [key.slice(2)],
+    mode: 'custom',
+    scope: { restrict: false, allowPlugins: [], allowTools: [], allowTags: [] },
+    pinned: [{ tool: 'a1', source: 'manual', since: 1 }],
+    denied: [],
+    suppressed: [],
+    suggestions: [],
+    autoPull: { mode: 'suggest' },
+    revision: rev,
+    updatedAt: 1,
+  })
+
+  it('validates scope identifiers and tightening transitions including inherit→custom restrict', () => {
+    const { cfg } = makePoolAndCfg()
+    expect(validatePatch({ scope: { restrict: true, allowPlugins: ['Bad Plugin'] } }, cfg).ok).toBe(
+      false,
+    )
+    expect(validatePatch({ scope: { restrict: true, allowTags: ['Bad_Tag'] } }, cfg).ok).toBe(false)
+    expect(
+      validatePatch({ scope: { restrict: true, allowTools: ['a1'] }, pinned: ['BAD TOOL'] }, cfg)
+        .ok,
+    ).toBe(false)
+    const ok = validatePatch(
+      {
+        scope: { restrict: true, allowPlugins: ['pa'], allowTools: ['a1'], allowTags: ['read'] },
+      },
+      cfg,
+    )
+    expect(ok.ok).toBe(true)
+    expect(ok.patch?.scope).toEqual({
+      restrict: true,
+      allowPlugins: ['pa'],
+      allowTools: ['a1'],
+      allowTags: ['read'],
+    })
+    const base = mkProf('L:c:/tight')
+    const restricted = {
+      ...base,
+      mode: 'custom' as const,
+      scope: { restrict: true, allowPlugins: ['pa'], allowTools: [], allowTags: [] },
+    }
+    expect(isTightening(null, restricted)).toBe(true)
+    expect(isTightening({ ...base, mode: 'inherit' }, restricted)).toBe(true)
+    expect(
+      isTightening(
+        { ...base, mode: 'inherit' },
+        {
+          ...base,
+          mode: 'custom',
+          scope: { restrict: false, allowPlugins: [], allowTools: [], allowTags: [] },
+        },
+      ),
+    ).toBe(false)
+    expect(
+      isTightening(base, {
+        ...base,
+        pinned: [...base.pinned, { tool: 'a2', source: 'manual', since: 2 }],
+      }),
+    ).toBe(false)
+  })
+
+  it('bounds store size, profile count, and validates loaded profiles strictly', async () => {
+    const dir = join(tmpdir(), `tg-store-v19-${process.pid}-${Math.random().toString(36).slice(2)}`)
+    await fs.mkdir(dir, { recursive: true })
+    try {
+      const good = mkProf()
+      expect(await persistWorkspaceStore(dir, [good], 1)).toEqual({ ok: true })
+      const bakPayload = {
+        schemaVersion: 1 as const,
+        updatedAt: 1,
+        profiles: [good],
+        checksum: profileChecksum({ schemaVersion: 1, updatedAt: 1, profiles: [good] }),
+      }
+      await fs.writeFile(join(dir, BACKUP_FILE), JSON.stringify(bakPayload), 'utf8')
+      // 主文件超 1 MiB：视为损坏候选并回退 .bak
+      await fs.writeFile(join(dir, STORE_FILE), 'x'.repeat(1024 * 1024 + 16), 'utf8')
+      const loaded = await loadWorkspaceStore(dir)
+      expect(loaded.degraded).toBe('backup')
+      expect(loaded.profiles.map((p) => p.key)).toEqual([good.key])
+
+      const tooMany = Array.from({ length: 129 }, (_, i) => mkProf(`L:c:/p${i}`))
+      expect(await persistWorkspaceStore(dir, tooMany, 2)).toEqual({
+        ok: false,
+        reason: 'too-many-profiles',
+      })
+      const hugeRoot = 'a'.repeat(4096)
+      const huge = (i: number): WorkspaceProfile => ({
+        ...mkProf(`L:c:/h${i}`),
+        roots: Array.from({ length: 16 }, () => hugeRoot),
+      })
+      const tooBig = Array.from({ length: 17 }, (_, i) => huge(i))
+      expect(await persistWorkspaceStore(dir, tooBig, 3)).toEqual({
+        ok: false,
+        reason: 'store-too-large',
+      })
+
+      expect(
+        isValidProfile({
+          ...good,
+          scope: { restrict: false, allowPlugins: ['Bad'], allowTools: [], allowTags: [] },
+        }),
+      ).toBe(false)
+      expect(
+        isValidProfile({ ...good, pinned: [{ tool: 'BAD', source: 'manual', since: 1 }] }),
+      ).toBe(false)
+      expect(
+        isValidProfile({
+          ...good,
+          pinned: Array.from({ length: 65 }, (_, i) => ({
+            tool: `t${i}`,
+            source: 'manual',
+            since: 1,
+          })),
+        }),
+      ).toBe(false)
+      expect(
+        isValidProfile({
+          ...good,
+          denied: Array.from({ length: 257 }, (_, i) => ({ tool: `t${i}`, source: 'manual' })),
+        }),
+      ).toBe(false)
+      expect(isValidProfile({ ...good, suppressed: [{ tool: 'a1', until: 9, strikes: 9 }] })).toBe(
+        false,
+      )
+      expect(
+        isValidProfile({
+          ...good,
+          suggestions: Array.from({ length: 33 }, (_, i) => ({ tool: `t${i}` })),
+        }),
+      ).toBe(false)
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('fixes usage window off-by-one, 7-day promotion cutoff and idle auto demotion', () => {
+    const now = Date.UTC(2026, 11, 20, 12)
+    const DAY = 86_400_000
+    const tr = new WorkspaceUsageTracker(() => tmpdir())
+    const ws = hashKey('L:c:/proj/a')
+    tr.recordUsage(ws, 's0', 'old', now - 14 * DAY)
+    tr.recordUsage(ws, 's1', 'edge', now - 13 * DAY)
+    tr.recordUsage(ws, 's2', 'today', now)
+    const win14 = tr.window(now, 14, ws)
+    expect(win14.has('old')).toBe(false)
+    expect(win14.get('edge')).toEqual({ calls: 1, sessions: 1 })
+    expect(win14.get('today')).toEqual({ calls: 1, sessions: 1 })
+    expect(tr.window(now, 1, ws).get('edge')).toBeUndefined()
+    expect(tr.window(now, 1, ws).get('today')).toEqual({ calls: 1, sessions: 1 })
+
+    const internal = tr as unknown as {
+      promotions: Array<{ day: string; tool: string; workspaceKeyHash: string }>
+    }
+    internal.promotions = [
+      { day: dayKey(now - 6 * DAY), tool: 'a1', workspaceKeyHash: ws },
+      { day: dayKey(now - 7 * DAY), tool: 'a2', workspaceKeyHash: ws },
+    ]
+    expect(tr.promotions7d(ws, now)).toBe(1)
+
+    const autoProf: WorkspaceProfile = {
+      ...mkProf('L:c:/proj/a'),
+      pinned: [
+        { tool: 'a1', source: 'manual', since: now - 40 * DAY },
+        { tool: 'a2', source: 'auto', since: now - 30 * DAY },
+        { tool: 'b1', source: 'auto', since: now - 30 * DAY },
+        { tool: 'c1', source: 'auto', since: now - 5 * DAY },
+        { tool: 'd1', source: 'adopted', since: now - 40 * DAY },
+      ],
+    }
+    tr.recordUsage(ws, 's3', 'a2', now - 2 * DAY)
+    tr.recordUsage(ws, 's4', 'b1', now - 20 * DAY)
+    const cfgDemote = normalizeConfig(
+      { workspace: { autoPull: { idleDemoteDays: 14 } } },
+      makePoolAndCfg().cfg,
+    ).config
+    expect(tr.idleAutoDemote(autoProf, cfgDemote, now)).toEqual(['b1'])
+    expect(
+      tr.idleAutoDemote(
+        autoProf,
+        normalizeConfig({ workspace: { autoPull: { idleDemoteDays: 0 } } }, cfgDemote).config,
+        now,
+      ),
+    ).toEqual([])
+    const next = WorkspaceUsageTracker.withIdleDemoted(autoProf, ['b1'], now)
+    expect(next.pinned.map((p) => p.tool)).toEqual(['a1', 'a2', 'c1', 'd1'])
+    expect(next.revision).toBe(autoProf.revision + 1)
+    expect(WorkspaceUsageTracker.withIdleDemoted(autoProf, [], now)).toBe(autoProf)
+    expect(WorkspaceUsageTracker.withIdleDemoted(autoProf, ['a1', 'd1'], now)).toBe(autoProf)
   })
 })

@@ -155,6 +155,26 @@ export function App(): ReactElement {
 
   const gw = status?.gateway
   const lost = failCount >= 3
+  const effectiveMode = gw?.effectiveMode ?? gw?.mode
+  const liveRef = useR<{ sig: string; text: string }>({ sig: '', text: '' })
+  if (gw) {
+    const liveSig = `${gw.version}|${gw.enabled}|${gw.mode}|${effectiveMode ?? ''}|${gw.degraded}|${gw.degradedReason ?? ''}|${lost}|${status?.sessions.length ?? 0}|${status?.session?.activeSet?.length ?? 0}|${error ?? ''}`
+    if (liveSig !== liveRef.current.sig) {
+      liveRef.current.sig = liveSig
+      let text: string
+      if (lost) text = t('gateway.conn.lost')
+      else if (gw.degraded)
+        text = t('gateway.degraded.title', { reason: gw.degradedReason ?? 'UNKNOWN' })
+      else if (error) text = t('gateway.error.code', { code: error })
+      else
+        text = t('gateway.a11y.status', {
+          version: gw.version,
+          sessions: status?.sessions.length ?? 0,
+          active: status?.session?.activeSet?.length ?? 0,
+        })
+      liveRef.current.text = text
+    }
+  }
 
   let content: unknown
   if (!status) {
@@ -186,8 +206,16 @@ export function App(): ReactElement {
       gw
         ? h(
             Badge,
-            { kind: gw.mode === 'scope-restrict' ? 'info' : 'warning' },
-            t(`gateway.mode.${gw.mode}`),
+            {
+              kind: effectiveMode === 'scope-restrict' ? 'info' : 'warning',
+              title:
+                effectiveMode && effectiveMode !== gw.mode
+                  ? t('gateway.mode.fallback', { mode: t(`gateway.mode.${effectiveMode}`) })
+                  : undefined,
+            },
+            effectiveMode && effectiveMode !== gw.mode
+              ? `${t(`gateway.mode.${gw.mode}`)} → ${t(`gateway.mode.${effectiveMode}`)}`
+              : t(`gateway.mode.${gw.mode}`),
           )
         : null,
       h('span', { className: 'tg-spacer' }),
@@ -275,6 +303,11 @@ export function App(): ReactElement {
       'div',
       { id: `tg-panel-${tab}`, role: 'tabpanel', 'aria-labelledby': `tg-tab-${tab}`, tabIndex: 0 },
       content as never,
+    ),
+    h(
+      'div',
+      { className: 'tg-sr-only', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' },
+      liveRef.current.text,
     ),
     h(ToastHost, { toast, onClose: () => setToast(null) }),
   )

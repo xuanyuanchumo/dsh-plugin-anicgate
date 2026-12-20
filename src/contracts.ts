@@ -143,6 +143,7 @@ export interface WorkspaceDetail extends WorkspaceSummary {
       windowDays: number
       cooldownDays: number
       maxPerWeek: number
+      idleDemoteDays?: number
     }
   }
   preview: WorkspacePreview
@@ -235,6 +236,8 @@ export interface GatewayStatus {
     apiVersion: string
     enabled: boolean
     mode: AdapterMode
+    /** v1.9：实际执行模式（dispatch-proxy 为 v2.0 预留，当前回退为 scope-restrict）。 */
+    effectiveMode?: 'scope-restrict' | 'observe-only'
     degraded: boolean
     degradedReason?: string
     degradedRetryInMs?: number
@@ -266,6 +269,8 @@ export interface GatewayStatus {
     unmanaged: number
     pending: number
     overflow: number
+    /** v1.9：溢出池上限被裁剪的工具名（按 registrationOrder 保留前 maxPoolTools 个）。 */
+    overflowNames?: string[]
     tokenEstimateTotal: number
   }
   sessions: Array<{
@@ -337,6 +342,8 @@ export interface ConfigUpdateResult {
   errors?: string[]
   revision?: number
   config?: Record<string, unknown>
+  /** v1.9：需重启才能完全生效的变更提示（如 WORKSPACE_STORE_DIR_RESTART_REQUIRED）。 */
+  warnings?: string[]
 }
 
 /** C2：插件可见的网关服务（与 04 §3 一致）。 */
@@ -379,5 +386,5 @@ export interface ToolGatewayService {
   updateConfig?(patch: unknown, opts: { ifMatch: number }): ConfigUpdateResult
 }
 
-export const API_VERSION = '1.8.0'
+export const API_VERSION = '1.9.0'
 export const CONTRACTS_SCHEMA_VERSION = 1 as const

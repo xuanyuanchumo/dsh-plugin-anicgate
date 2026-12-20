@@ -2,7 +2,7 @@
 
 > 单包 DSH 插件：**工作空间最小工具集 + 渐进披露 + 动态筛选 + 缓存优先**，并内置只读优先的 React 运维面板与宿主侧 HTTP 桥。
 >
-> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7/v1.8 已在真实 DSH 0.3.0-rc.4 桌面宿主完成沙箱与真机验证。
+> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7/v1.8/v1.9 已在真实 DSH 0.3.0-rc.4 桌面宿主完成沙箱与真机验证。
 
 ## 特性
 
@@ -11,18 +11,18 @@
 - **缓存优先**：对可见工具集合与 schema 做稳定指纹，减少无意义变更以命中模型提供方前缀缓存；工具调用触发解锁时按策略延迟/合并。
 - **工作空间隔离**：工作空间策略、自动拉取与用量统计保存在 `<DSH_HOME>/tool-gateway/`（原子写 + `.bak` + 校验和 + 单写队列），默认不触碰宿主其他数据。
 - **运维面板**：六标签（Overview / Workspaces / Pool / Session / Audit / Config），支持策略矩阵、预览、乐观锁保存（`If-Match`）、审计与只读解释；面板失败仅丢 UI，不影响网关策略。
-- **安全边界**：HTTP 桥仅本机回环 + 同源 + 桌面标记校验（Host 小写化并去除默认端口后比较）；写路由 Content-Type 校验与令牌桶限流；请求体上限、超时、统一错误码信封与可选字段路径 `errors`；`bridge.enabled=false` 热禁用即时 503。
+- **安全边界**：HTTP 桥仅本机回环 + 同源 + 桌面标记校验（v1.9 协议感知有效端口 + IPv6/坏端口校验）；写路由 Content-Type 校验与令牌桶限流；请求体上限、超时、统一错误码信封与可选字段路径 `errors`；`bridge.enabled=false` 热禁用即时 503；工作空间存储 1 MiB/128 档案硬上限与 POSIX `0700/0600` 权限。
 
-## v1.8 审计加固摘要
+## v1.9 可靠性与 UX 摘要
 
-v1.8（`feature/DSH-18-audit-hardening`）在保持 `engines.dsh` 无上界与对外协议向后兼容的前提下，补齐 16 项策略/工作空间/宿主观测/桥安全缺口：
+v1.9（`feature/DSH-19-reliability-ux`）在保持 `engines.dsh` 无上界与对外协议向后兼容的前提下，完成 15 组可靠性与面板体验优化：
 
-- **策略闭环**：工作空间切换丢弃旧空间解锁集（P-08）；`unmanagedPolicy=deny` 对账未纳管工具（U-01）；反馈队列暂态阻断候选保留到下一步（U-02）；`resolveBase` 显式优先、过滤 `destructive/manual/unmanaged` hint、按 `pluginId→name` 排序、空 base 回退 `P_av` 并记 `EMPTY_BASE_FALLBACK`（A3）。
-- **宿主能力观测**：只读解析 `ToolDefinition.guidance`（字符串或函数）计入摘要/token 估算，不可读记 `guidance_unmeasured_total`；`deferLoading` 首见记 `defer_loading_observed` 并置能力位；`gateway_status` 按调用方 `agent` 返回会话状态；`dispose()` 写入 `gateway_disposed` 审计。
-- **工作空间与健壮性**：池溢出工具在 `pass-through` 下保持可见、`deny` 下拦截；`denied` 有效上限对齐 256；`WorkspaceManager.init()` 并发安全；`UsageTracker.flush()` 失败保留 `dirty` 重试；新增 `POST /workspaces/:idx/preview` 闭环（第 16 条逻辑路由）。
-- **桥与配置面板**：`bridge.enabled` 热生效 503；同源 Host 归一化；错误信封 `errors`（仅字段路径，≤30×120 字符，不回显输入）；`src/shared/limits.ts` 统一服务端与客户端配置范围；面板错误提示/上限标注/预留项标注同步。
+- **工作空间闭环**：`idleDemoteDays` 闲置自动降级落地（仅 `source='auto'` 且满期零调用；manual/adopted 免疫；审计 `auto_pull_demoted` + 指标 `auto_pull_demoted_total`）；用量窗口与 7 日限频 off-by-one 修正；`WorkspaceManager` 以 `mutationChain` 串行化全部变更（同 `If-Match` 并发仅一成功其余 `GW-E-609`）；存储 1 MiB/128 档案硬上限、`stat` 守卫回退 `.bak`、逐字段严格校验与 `0700/0600` 权限；scope 正则/上限与 `isTightening` 修正。
+- **核心与兼容**：`dispatch-proxy` 保留枚举并按有效模式 `scope-restrict` 执行（`status.gateway.effectiveMode` 显式报告，稳态不重施约束）；适配层降级多步指纹/审计稳定与半开探测成功提交指纹；`hiddenCallVerdict` 顺序对齐 `SUSPENDED` 先于 `UNMANAGED`；配置热改 `workspace.storeDir` 返回 `WORKSPACE_STORE_DIR_RESTART_REQUIRED` 告警并审计；`statusToolEnabled` 支持热切换；池增量 `registrationOrder` 取最大序+1；`pool.overflowNames` 状态输出。
+- **桥与面板 UX**：协议感知同源端口比较 + IPv6 方括号/端口范围校验；`PUT /config` 透传 `warnings`；配置页草稿保护（远端变更信息横幅 + 重新载入）、`warnings` toast、`dispatch-proxy` 说明；工作空间页服务端权威预览 150 ms 去抖（失败回退本地）；共用 `useDialogFocus` 焦点陷阱（Tab 循环/Escape/恢复焦点）与 `useId` 标题关联；外壳 `aria-live` 状态播报、模式徽标显示 `mode → effectiveMode`、池超限 `title` 列出忽略工具名；720px/480px 响应式断点与 `:focus-visible` 样式；中英 i18n 5 新键。
+- **质量**：8 文件 102 条单测全过、`vp check` 0 error / 0 warning、`gate` 全绿、沙箱 20/20、真机 22/22（`version/apiVersion=1.9.0`）；docs 25 篇同步 v1.9。
 
-## 单包结构（v1.8 加固）
+## 单包结构（v1.9 可靠性增强）
 
 | 路径                                                                                                   | 说明                                                                                                                        |
 | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
@@ -33,9 +33,9 @@ v1.8（`feature/DSH-18-audit-hardening`）在保持 `engines.dsh` 无上界与�
 | `src/bridge/`                                                                                          | 同包宿主侧 HTTP 桥（`/api/tool-gateway/*`：10 条注册 / 16 条逻辑路由）                                                      |
 | `src/shared/limits.ts`                                                                                 | 配置范围与实体上限单一事实来源（服务端校验与客户端表单共用，零依赖）                                                        |
 | `src/client/`                                                                                          | React 19 操作面板（纯 `.ts` + `h()`，构建为根 `client.js`）                                                                 |
-| `lib/`                                                                                                 | 构建产物：`index.js`（约 204.3 KB / 209,209 B） / `index.d.ts` / `contracts.js`（135 B） / `contracts.d.ts`                 |
-| `client.js`                                                                                            | 浏览器面板产物：自包含 IIFE（`__DSH_PLUGIN_ANICGATE__`，184.9 KB / 189,338 B）                                              |
-| `test/`                                                                                                | 8 文件 88 条单测（网关内核 + 面板桥 + 单包入口 / HMR / slot / guidance 观测）                                               |
+| `lib/`                                                                                                 | 构建产物：`index.js`（约 214.6 KB / 219,739 B） / `index.d.ts` / `contracts.js`（135 B） / `contracts.d.ts`                 |
+| `client.js`                                                                                            | 浏览器面板产物：自包含 IIFE（`__DSH_PLUGIN_ANICGATE__`，193.9 KB / 198,506 B）                                              |
+| `test/`                                                                                                | 8 文件 102 条单测（网关内核 + 面板桥 + 单包入口 / HMR / slot / guidance 观测 / v1.9 可靠性）                                |
 | `scripts/`                                                                                             | 构建、发布面、兼容性、文档、发布闭包、沙箱与真机验证脚本                                                                    |
 
 导出面（仅官方标准键）：
@@ -54,8 +54,8 @@ v1.8（`feature/DSH-18-audit-hardening`）在保持 `engines.dsh` 无上界与�
 尚未发布到 npm 时，可从 GitHub 分支安装：
 
 ```bash
-# 单包（v1.8 分支；合入 main 后可省略 #branch）
-dsh plugin --profile desktop add github:xuanyuanchumo/dsh-plugin-anicgate#feature/DSH-18-audit-hardening
+# 单包（v1.9 分支；合入 main 后可省略 #branch）
+dsh plugin --profile desktop add github:xuanyuanchumo/dsh-plugin-anicgate#feature/DSH-19-reliability-ux
 
 # 本地开发（link 安装，参数为仓库根路径）
 dsh plugin --profile desktop add link:<仓库根路径>

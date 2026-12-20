@@ -55,6 +55,7 @@ export interface ConfigUpdateResult {
   errors?: string[]
   revision?: number
   config?: Record<string, unknown>
+  warnings?: string[]
 }
 
 export interface ManualResultLike {

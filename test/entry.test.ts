@@ -101,6 +101,73 @@ describe('single-package cordis entry surface', () => {
     )
   })
 
+  it('hot-toggles gateway_status when statusToolEnabled changes (v1.9)', () => {
+    const storeDir = mkdtempSync(join(tmpdir(), 'anicgate-entry-'))
+    tempDirs.push(storeDir)
+    let registerCount = 0
+    let unregisterCount = 0
+    const effectDisposers: Array<() => void> = []
+    let service: {
+      updateConfig(patch: unknown, opts: { ifMatch: number }): { ok: boolean; revision?: number }
+      status(): { gateway: { configRevision: number } }
+    } | null = null
+    const tools = {
+      getAll: () => [
+        { name: 'a1', description: 'alpha' },
+        { name: 'b1', description: 'beta' },
+      ],
+      register() {
+        registerCount += 1
+        return () => {
+          unregisterCount += 1
+        }
+      },
+    }
+    const ctx = {
+      tools,
+      on() {
+        return () => undefined
+      },
+      get() {
+        return undefined
+      },
+      provide(_name: string, svc: unknown) {
+        service = svc as typeof service
+        return () => undefined
+      },
+      effect(fn: () => (() => void) | void) {
+        const dispose = fn()
+        if (typeof dispose === 'function') effectDisposers.push(dispose)
+      },
+    }
+    entry.apply(
+      ctx as never,
+      {
+        statusToolEnabled: false,
+        workspace: { enabled: false, storeDir },
+        bridge: { enabled: false },
+      } as never,
+    )
+    expect(service).not.toBeNull()
+    expect(registerCount).toBe(0)
+    const svc = service!
+    let res = svc.updateConfig(
+      { statusToolEnabled: true },
+      { ifMatch: svc.status().gateway.configRevision },
+    )
+    expect(res.ok).toBe(true)
+    expect(registerCount).toBe(1)
+    res = svc.updateConfig({ statusToolEnabled: false }, { ifMatch: res.revision! })
+    expect(res.ok).toBe(true)
+    expect(unregisterCount).toBe(1)
+    res = svc.updateConfig({ statusToolEnabled: true }, { ifMatch: res.revision! })
+    expect(res.ok).toBe(true)
+    expect(registerCount).toBe(2)
+    expect(effectDisposers).toHaveLength(1)
+    effectDisposers[0]!()
+    expect(unregisterCount).toBe(2)
+  })
+
   it('reads host guidance/deferLoading and passes the session agent to gateway_status', async () => {
     const storeDir = mkdtempSync(join(tmpdir(), 'anicgate-entry-'))
     tempDirs.push(storeDir)

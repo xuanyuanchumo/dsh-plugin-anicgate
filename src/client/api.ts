@@ -145,6 +145,41 @@ export async function apiWrite<T>(
   }
 }
 
+/** v1.9：工作空间影响预览（POST /workspaces/:idx/preview，纯计算，不清空 GET 缓存）。 */
+export async function apiPreviewWorkspace<T>(
+  idx: string,
+  patch: unknown,
+  opts: { signal?: AbortSignal } = {},
+): Promise<T> {
+  const headers: Record<string, string> = {
+    accept: 'application/json',
+    'content-type': 'application/json',
+    [DESKTOP_MARKER]: '1',
+  }
+  const guard = makeAbort(opts.signal, WRITE_TIMEOUT_MS)
+  try {
+    const res = await fetch(`${workspacePath(idx)}/preview`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(patch),
+      signal: guard.signal,
+      credentials: 'same-origin',
+      cache: 'no-store',
+    })
+    const payload = await readEnvelope<T>(res)
+    if (!res.ok || !payload || payload.ok !== true) {
+      throw new ApiError(res.status, payload?.code ?? 'GW-E-604', payload?.message, payload?.errors)
+    }
+    return payload.data as T
+  } catch (err) {
+    if (err instanceof ApiError) throw err
+    if (opts.signal?.aborted) throw new ApiError(0, 'ABORTED')
+    throw new ApiError(0, guard.timedOut() ? 'GW-E-604' : 'GW-E-604')
+  } finally {
+    guard.done()
+  }
+}
+
 export const API = {
   status: '/api/tool-gateway/status',
   sessions: '/api/tool-gateway/sessions',

@@ -1,5 +1,13 @@
 /** 通用 UI 基元 + 宿主主题变量样式（仅 `--dsw-*` 变量 + 回退值，不硬编码散落色值）。 */
-import { h, useE, useR, type CSSProperties, type ReactElement, type ReactNode } from './react.js'
+import {
+  h,
+  useE,
+  useId,
+  useR,
+  type CSSProperties,
+  type ReactElement,
+  type ReactNode,
+} from './react.js'
 import { t } from './i18n/dict.js'
 
 export type BadgeKind = 'success' | 'warning' | 'danger' | 'muted' | 'info'
@@ -122,24 +130,22 @@ export function ProgressBar(props: {
   )
 }
 
-export function Modal(props: {
-  title: string
-  onClose: () => void
-  children?: ReactNode
-  footer?: ReactNode
-}): ReactElement {
-  const ref = useR<HTMLDivElement | null>(null)
+const FOCUSABLE_SELECTOR =
+  'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+
+/** v1.9：Modal / Drawer 共用焦点陷阱、Escape 关闭与关闭后焦点恢复（供 NVDA/VoiceOver 语义一致）。 */
+function useDialogFocus(ref: { current: HTMLElement | null }, onClose: () => void): void {
+  const closeRef = useR(onClose)
+  closeRef.current = onClose
   useE(() => {
     const previous =
       typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null
     const node = ref.current
     const focusables = (): HTMLElement[] => {
       if (!node) return []
-      return Array.from(
-        node.querySelectorAll<HTMLElement>(
-          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-        ),
-      ).filter((el) => !el.hasAttribute('disabled'))
+      return Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+        (el) => !el.hasAttribute('disabled') && el.getAttribute('aria-hidden') !== 'true',
+      )
     }
     const first = focusables()[0]
     if (first) first.focus()
@@ -147,21 +153,31 @@ export function Modal(props: {
     const onKey = (ev: KeyboardEvent): void => {
       if (ev.key === 'Escape') {
         ev.preventDefault()
-        props.onClose()
+        closeRef.current()
         return
       }
-      if (ev.key === 'Tab') {
-        const list = focusables()
-        if (list.length === 0) return
-        const firstEl = list[0] as HTMLElement
-        const lastEl = list[list.length - 1] as HTMLElement
-        if (ev.shiftKey && document.activeElement === firstEl) {
-          ev.preventDefault()
-          lastEl.focus()
-        } else if (!ev.shiftKey && document.activeElement === lastEl) {
-          ev.preventDefault()
-          firstEl.focus()
-        }
+      if (ev.key !== 'Tab') return
+      const list = focusables()
+      if (list.length === 0) {
+        ev.preventDefault()
+        node?.focus()
+        return
+      }
+      const firstEl = list[0] as HTMLElement
+      const lastEl = list[list.length - 1] as HTMLElement
+      const active = document.activeElement
+      const inside = !!node && active instanceof Node && node.contains(active)
+      if (!inside) {
+        ev.preventDefault()
+        ;(ev.shiftKey ? lastEl : firstEl).focus()
+        return
+      }
+      if (ev.shiftKey && (active === firstEl || active === node)) {
+        ev.preventDefault()
+        lastEl.focus()
+      } else if (!ev.shiftKey && active === lastEl) {
+        ev.preventDefault()
+        firstEl.focus()
       }
     }
     document.addEventListener('keydown', onKey)
@@ -170,6 +186,17 @@ export function Modal(props: {
       if (previous && typeof previous.focus === 'function') previous.focus()
     }
   }, [])
+}
+
+export function Modal(props: {
+  title: string
+  onClose: () => void
+  children?: ReactNode
+  footer?: ReactNode
+}): ReactElement {
+  const ref = useR<HTMLDivElement | null>(null)
+  const titleId = useId('tg-modal')
+  useDialogFocus(ref, props.onClose)
   return h(
     'div',
     {
@@ -185,13 +212,14 @@ export function Modal(props: {
         role: 'dialog',
         'aria-modal': 'true',
         'aria-label': props.title,
+        'aria-labelledby': titleId,
         ref,
         tabIndex: -1,
       },
       h(
         'div',
         { className: 'tg-modal-head' },
-        h('h3', { className: 'tg-modal-title' }, props.title),
+        h('h3', { className: 'tg-modal-title', id: titleId }, props.title),
         h(
           'button',
           {
@@ -298,22 +326,8 @@ export function Drawer(props: {
   children?: ReactNode
 }): ReactElement {
   const ref = useR<HTMLDivElement | null>(null)
-  useE(() => {
-    const previous =
-      typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null
-    ref.current?.focus()
-    const onKey = (ev: KeyboardEvent): void => {
-      if (ev.key === 'Escape') {
-        ev.preventDefault()
-        props.onClose()
-      }
-    }
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      if (previous && typeof previous.focus === 'function') previous.focus()
-    }
-  }, [])
+  const titleId = useId('tg-drawer')
+  useDialogFocus(ref, props.onClose)
   return h(
     'div',
     {
@@ -329,13 +343,14 @@ export function Drawer(props: {
         role: 'dialog',
         'aria-modal': 'true',
         'aria-label': props.title,
+        'aria-labelledby': titleId,
         ref,
         tabIndex: -1,
       },
       h(
         'div',
         { className: 'tg-drawer-head' },
-        h('h3', { className: 'tg-drawer-title' }, props.title),
+        h('h3', { className: 'tg-drawer-title', id: titleId }, props.title),
         h(
           'button',
           {
@@ -362,7 +377,9 @@ const CSS = `
 .tg-subtitle { color: var(--dsw-text-3, #6e7781); font-size: 12px; margin-right: 8px; }
 .tg-spacer { flex: 1 1 auto; }
 .tg-select, .tg-input, .tg-textarea { background: var(--dsw-surface-1, #fff); color: var(--dsw-text-1, #1f2328); border: 1px solid var(--dsw-border-1, #d0d7de); border-radius: var(--dsw-radius-m, 8px); padding: 4px 8px; font: inherit; }
-.tg-input:focus-visible, .tg-select:focus-visible, .tg-btn:focus-visible, .tg-tab:focus-visible, .tg-iconbtn:focus-visible, .tg-row:focus-visible, .tg-group:focus-visible { outline: 2px solid var(--dsw-color-accent, #0969da); outline-offset: 1px; }
+.tg-input:focus-visible, .tg-select:focus-visible, .tg-btn:focus-visible, .tg-tab:focus-visible, .tg-iconbtn:focus-visible, .tg-row:focus-visible, .tg-group:focus-visible, .tg-ws-pill:focus-visible, .tg-seg-btn:focus-visible, .tg-scope summary:focus-visible { outline: 2px solid var(--dsw-color-accent, #0969da); outline-offset: 1px; }
+.tg-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.tg-inline-note { font-size: 12px; color: var(--dsw-text-3, #6e7781); margin: 4px 0 0; }
 .tg-card { background: var(--dsw-surface-1, #fff); color: var(--dsw-text-1, #1f2328); border: 1px solid var(--dsw-border-1, #d0d7de); border-radius: var(--dsw-radius-m, 8px); padding: 12px 16px; margin-bottom: 12px; }
 .tg-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .tg-card-title { font-size: 16px; font-weight: 600; margin: 0; }
@@ -451,7 +468,20 @@ const CSS = `
 .tg-diff-add { color: var(--dsw-color-success, #1a7f37); }
 .tg-diff-del { color: var(--dsw-color-danger, #cf222e); }
 @media (prefers-reduced-motion: reduce) { .tg-progress-fill, .tg-skeleton { transition: none; animation: none; } }
-@media (max-width: 720px) { .tg-root { padding: 12px 12px 96px; } .tg-vrow-tags { display: none; } }
+@media (max-width: 720px) {
+  .tg-root { padding: 12px 12px 96px; }
+  .tg-vrow-tags { display: none; }
+  .tg-form-grid { grid-template-columns: 1fr; }
+  .tg-card { padding: 10px 12px; }
+  .tg-title { font-size: 18px; }
+  .tg-savebar { padding: 8px; }
+}
+@media (max-width: 480px) {
+  .tg-header { gap: 6px; }
+  .tg-session-select, .tg-select { max-width: 100%; }
+  .tg-toast-host { left: 8px; right: 8px; bottom: 8px; }
+  .tg-toast { max-width: none; }
+}
 `
 
 /** 注入面板样式（幂等）；返回清理函数（宿主卸载时移除）。 */

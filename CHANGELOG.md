@@ -2,6 +2,41 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.9.0] - 2026-12-20
+
+可靠性与体验深化版本（`feature/DSH-19-reliability-ux`）：围绕并发写一致、存储与输入硬边界、池序与指纹稳定、自动常驻闲置回收、同源端口安全、状态工具热切换及配置/工作空间页面 UX 修复多项缺口；保持 `engines.dsh: ">=0.2.3-alpha.2"` 不设上界与协议向后兼容，`API_VERSION` 升至 `1.9.0`（仅可选字段/告警增量）。
+
+### Added
+
+- **自动拉取闲置降级（A15）**：`workspace.autoPull.idleDemoteDays` 真正生效——会话结束评估时，仅对 `source='auto'` 且已满期、近 N 个自然日零调用的常驻工具降级（`WorkspaceUsageTracker.idleAutoDemote`/`withIdleDemoted`）；manual/adopted 永不自动移除；新增审计 `auto_pull_demoted` 与指标 `auto_pull_demoted_total`；`WorkspaceDetail.autoPull.effective.idleDemoteDays` 暴露生效值。
+- **状态与配置契约增量**：`GatewayStatus.gateway.effectiveMode`（`dispatch-proxy` 仅保留配置值，当前按 `scope-restrict` 执行并显式报告）、`GatewayStatus.pool.overflowNames`、`ConfigUpdateResult.warnings`（`workspace.storeDir` 热变更返回 `WORKSPACE_STORE_DIR_RESTART_REQUIRED` 并写 `config_restart_required` 审计，面板 toast 提示）。
+- **状态工具热切换**：`core.onConfigUpdated` 订阅钩子；`statusToolEnabled` 在运行时动态注册/注销 `gateway_status` 并刷新工具池，插件卸载时兜底注销。
+- **面板体验与无障碍**：配置页脏草稿保护（轮询不再覆盖未保存编辑，服务端 revision 变化显示非破坏性提示与重载按钮，Ctrl+S 使用真实 ref 守卫）；工作空间页 150ms 去抖调用 `POST /workspaces/:idx/preview`（`apiPreviewWorkspace`，不清空 GET 缓存、失败回退本地 `computePreview`）；Modal/Drawer 共用 `useDialogFocus`（Tab 焦点陷阱、Escape、焦点恢复、`aria-labelledby`）；`App` 增加 `aria-live` 状态播报与 `.tg-sr-only`；补充 720px/480px 响应式样式与统一 `:focus-visible`。
+- **测试**：新增 14 条单测（8 文件 102 条），覆盖池增量登记序与 `overflowNames`、scope 标识符正则/`isTightening`、存储 1 MiB/128 上限与加载回退、用量窗口 off-by-one/7 日限频/闲置降级、并发同 `If-Match` 串行化、`dispatch-proxy` 有效模式、storeDir 告警、降级多步稳定与半开恢复、guard 原因顺序、`auto_pull_demoted_total`、`gateway_status` 热切换、协议感知同源端口/IPv6 与严格工具名。
+
+### Changed
+
+- **池与缓存指纹**：`PoolRegistry.rebuild` 增量重建从现有最大 `registrationOrder + 1` 追加新工具，消除新工具插回 0 造成的池序抖动；降级/应用失败期间的策略 diff/`changed` 改基于逻辑 `activeSet`，并回滚 `fingerprintChanges`/`cacheHitStreak`，半开探测恢复后提交新 `appliedFingerprint`/`appliedNames`；`dispatch-proxy` 与 `scope-restrict` 均按有效模式 `scope-restrict` 执行与比较。
+- **用量窗口数学模型**：`window()` 改为 `span=max(1,floor(windowDays))`、`startDay=dayKey(now-(span-1)*DAY_MS)`、忽略未来日；`promotions7d` 滚动 7 日（今日+前 6 日）；`flush` 保留 `now-(keep-1)*DAY_MS` 之后数据；usage 文件加载限 4 MiB/普通文件，写盘 `0700/0600` 权限。
+- **输入与存储边界**：`validatePatch` 对 `allowPlugins`/`allowTools`/`allowTags`/`pinned`/`denied` 实施正则与上限校验；`isTightening` 补判 `inherit → custom + restrict`；`isValidProfile` 严格校验 scope 数组、pinned/denied/suppressed/suggestions 上限与字段类型；存储加载/写入硬上限 `MAX_STORE_BYTES=1 MiB`、`MAX_PROFILES=128`，主文件超限回退 `.bak`，写盘 `store-too-large`/`too-many-profiles` 映射为 `GW-E-309`。
+- **并发与生命周期**：`WorkspaceManager` 引入 `mutationChain` 串行化 `putWorkspace`/`deleteWorkspace`/`actWorkspaceSuggestion`/`evaluateAutoPull`；`observe()` 已存在 key 仅更新会话索引不重建全部条目；`evaluateAutoPull` 返回 `{suggestions,promoted,demoted}`；配置/工作空间/总览页展示有效模式与溢出名单。
+- **桥与文档**：`bridge/routes.ts` 工具名正则与池/配置统一为 `/^[a-z][a-z0-9_.-]{0,63}$/`；`ConfigUpdateResult.warnings` 经 PUT `/config` 透传；版本元数据升至 1.9.0（`package.json`、`dsh-plugin.json`、`API_VERSION`、`VERSION`、`verify-real.mjs` 断言）；25 篇文档同步 v1.9 状态、快照与追溯矩阵。
+
+### Fixed
+
+- 修复配置页 2s 轮询无条件覆盖未保存草稿与快捷键守卫引用失效的问题。
+- 修复工作空间页本地预览与服务端 `projectPreview` 漂移、未使用 `POST /workspaces/:idx/preview` 的问题。
+- 修复降级/应用失败期间每步重复判定 `changed`、重复写 `active_set_changed` 审计、指纹计数漂移，以及探测恢复后 `appliedFingerprint` 永久滞留旧值。
+- 修复 `PoolRegistry` 增量重建导致新工具池序抖动；修复 `UsageTracker` 窗口与 7 日限频多算 1 天；修复 `dispatch-proxy` 配置下每步重复施加约束；修复 `hiddenCallVerdict` 中 `UNMANAGED` 先于 `SUSPENDED` 的顺序偏差。
+- 修复 `Drawer` 缺少 Tab 焦点陷阱、Modal/Drawer 缺少 `aria-labelledby`、主面板缺少状态播报的问题；修复 `statusToolEnabled` 热更新后不动态注册/注销 `gateway_status`。
+
+### Security
+
+- 存储层：`workspaces.json`/`.bak`/usage 文件大小与档案数硬上限、严格档案字段校验、锁文件 `wx`+`0600`、目录 `0700` 与文件 `0600`（POSIX best-effort），防止超大/畸形存储导致内存与磁盘滥用。
+- 桥层：同源校验改为协议感知的“主机名 + 有效端口”精确比较（`Host: localhost:80` 不再与 `https://localhost` 误判同源，支持 IPv6 方括号与端口 1..65535 校验）；工具名严格小写正则，拒绝大写/冒号/控制符输入。
+- 并发一致性：同一 `If-Match` 的并发工作空间写/删/建议操作严格串行，仅一个成功、其余返回 `GW-E-609` 冲突；配置 revision 与写队列保持原子提交。
+- 宿主兼容：`engines.dsh` 与 `x-host-compat` 保持开放上界；新增能力均为可选探测/可选字段，旧宿主与旧客户端可降级运行。
+
 ## [1.8.0] - 2026-12-20
 
 审计加固版本（`feature/DSH-18-audit-hardening`）：围绕策略闭环、工作空间边界、宿主能力观测、桥安全与配置一致性修复 16 项缺口；保持 `engines.dsh: ">=0.2.3-alpha.2"` 不设上界与 HTTP/服务/存储兼容，新增第 16 条逻辑路由 `POST /api/tool-gateway/workspaces/:idx/preview`。

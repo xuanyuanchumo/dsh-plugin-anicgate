@@ -55,6 +55,7 @@ export function OverviewPage(props: { status: GatewayStatus; refreshKey: number 
   }, [status.gateway.degradedRetryInMs, status.gateway.degraded])
 
   const gw = status.gateway
+  const effectiveMode = gw.effectiveMode ?? gw.mode
   const pool = status.pool
   const ws = gw.workspaces
   const session = status.session
@@ -118,8 +119,17 @@ export function OverviewPage(props: { status: GatewayStatus; refreshKey: number 
           ),
           h(
             Badge,
-            { key: 'mode', kind: gw.mode === 'scope-restrict' ? 'info' : 'warning' },
-            t(`gateway.mode.${gw.mode}`),
+            {
+              key: 'mode',
+              kind: effectiveMode === 'scope-restrict' ? 'info' : 'warning',
+              title:
+                effectiveMode !== gw.mode
+                  ? t('gateway.mode.fallback', { mode: t(`gateway.mode.${effectiveMode}`) })
+                  : undefined,
+            },
+            effectiveMode !== gw.mode
+              ? `${t(`gateway.mode.${gw.mode}`)} → ${t(`gateway.mode.${effectiveMode}`)}`
+              : t(`gateway.mode.${gw.mode}`),
           ),
           h(
             Badge,
@@ -166,7 +176,17 @@ export function OverviewPage(props: { status: GatewayStatus; refreshKey: number 
           'div',
           { className: 'tg-kv' },
           h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.overflow')),
-          h('span', { className: 'tg-kv-v' }, String(pool.overflow)),
+          h(
+            'span',
+            {
+              className: 'tg-kv-v',
+              title:
+                pool.overflowNames && pool.overflowNames.length > 0
+                  ? pool.overflowNames.join(', ')
+                  : undefined,
+            },
+            String(pool.overflow),
+          ),
         ),
         h(
           'div',

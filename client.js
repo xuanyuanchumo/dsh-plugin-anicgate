@@ -27,6 +27,11 @@
     function useR(initial) {
       return RL().useRef(initial)
     }
+    function useId(prefix = 'tg') {
+      return `${prefix}-${RL()
+        .useId()
+        .replace(/[^a-zA-Z0-9_-]/g, '')}`
+    }
     // src/client/i18n/dict.ts
     var MESSAGES = {
       zh: {
@@ -36,8 +41,10 @@
         'gateway.state.enabled': '已启用',
         'gateway.state.disabled': '已停用',
         'gateway.mode.scope-restrict': '作用域限制',
-        'gateway.mode.dispatch-proxy': '调度代理（降级）',
+        'gateway.mode.dispatch-proxy': '调度代理（v2.0 预留）',
         'gateway.mode.observe-only': '只观察',
+        'gateway.mode.fallback': '实际执行：{mode}',
+        'gateway.a11y.status': '网关 v{version}，{sessions} 个会话，{active} 个活跃工具',
         'gateway.session.label': '当前会话',
         'gateway.session.all': '全局（不绑定会话）',
         'gateway.session.option': '{idx} · {steps} 步 · {active} 个可见',
@@ -242,6 +249,10 @@
         'gateway.config.readonly': '只读（高级部署项）',
         'gateway.config.default': '默认 {value}',
         'gateway.config.empty': '无配置数据',
+        'gateway.config.remoteChanged': '配置已在其他窗口更新（revision {revision}）',
+        'gateway.config.mode.dispatchProxyNote':
+          'dispatch-proxy 为 v2.0 预留，当前按 scope-restrict 执行',
+        'gateway.config.warning.restartRequired': '已保存；工作空间存储目录变更需重启宿主后生效',
         'gateway.common.none': '无',
         'gateway.common.on': '开启',
         'gateway.common.off': '关闭',
@@ -255,8 +266,10 @@
         'gateway.state.enabled': 'Enabled',
         'gateway.state.disabled': 'Disabled',
         'gateway.mode.scope-restrict': 'Scope restrict',
-        'gateway.mode.dispatch-proxy': 'Dispatch proxy (degraded)',
+        'gateway.mode.dispatch-proxy': 'Dispatch proxy (planned for v2.0)',
         'gateway.mode.observe-only': 'Observe only',
+        'gateway.mode.fallback': 'Effective: {mode}',
+        'gateway.a11y.status': 'Gateway v{version}, {sessions} sessions, {active} active tools',
         'gateway.session.label': 'Session',
         'gateway.session.all': 'Global (no session)',
         'gateway.session.option': '{idx} · {steps} steps · {active} visible',
@@ -469,6 +482,12 @@
         'gateway.config.readonly': 'Read-only (advanced)',
         'gateway.config.default': 'default {value}',
         'gateway.config.empty': 'No config data',
+        'gateway.config.remoteChanged':
+          'Configuration updated in another window (revision {revision})',
+        'gateway.config.mode.dispatchProxyNote':
+          'dispatch-proxy is reserved for v2.0 and currently executes as scope-restrict',
+        'gateway.config.warning.restartRequired':
+          'Saved; restart the host to apply the workspace store directory change',
         'gateway.common.none': 'None',
         'gateway.common.on': 'On',
         'gateway.common.off': 'Off',
@@ -638,6 +657,40 @@
         guard.done()
       }
     }
+    /** v1.9：工作空间影响预览（POST /workspaces/:idx/preview，纯计算，不清空 GET 缓存）。 */
+    async function apiPreviewWorkspace(idx, patch, opts = {}) {
+      const headers = {
+        accept: 'application/json',
+        'content-type': 'application/json',
+        [DESKTOP_MARKER]: '1',
+      }
+      const guard = makeAbort(opts.signal, WRITE_TIMEOUT_MS)
+      try {
+        const res = await fetch(`${workspacePath(idx)}/preview`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(patch),
+          signal: guard.signal,
+          credentials: 'same-origin',
+          cache: 'no-store',
+        })
+        const payload = await readEnvelope(res)
+        if (!res.ok || !payload || payload.ok !== true)
+          throw new ApiError(
+            res.status,
+            payload?.code ?? 'GW-E-604',
+            payload?.message,
+            payload?.errors,
+          )
+        return payload.data
+      } catch (err) {
+        if (err instanceof ApiError) throw err
+        if (opts.signal?.aborted) throw new ApiError(0, 'ABORTED')
+        throw new ApiError(0, guard.timedOut() ? 'GW-E-604' : 'GW-E-604')
+      } finally {
+        guard.done()
+      }
+    }
     var API = {
       status: '/api/tool-gateway/status',
       sessions: '/api/tool-gateway/sessions',
@@ -774,18 +827,20 @@
         }),
       )
     }
-    function Modal(props) {
-      const ref = useR(null)
+    var FOCUSABLE_SELECTOR =
+      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+    /** v1.9：Modal / Drawer 共用焦点陷阱、Escape 关闭与关闭后焦点恢复（供 NVDA/VoiceOver 语义一致）。 */
+    function useDialogFocus(ref, onClose) {
+      const closeRef = useR(onClose)
+      closeRef.current = onClose
       useE(() => {
         const previous = typeof document !== 'undefined' ? document.activeElement : null
         const node = ref.current
         const focusables = () => {
           if (!node) return []
-          return Array.from(
-            node.querySelectorAll(
-              'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-            ),
-          ).filter((el) => !el.hasAttribute('disabled'))
+          return Array.from(node.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
+            (el) => !el.hasAttribute('disabled') && el.getAttribute('aria-hidden') !== 'true',
+          )
         }
         const first = focusables()[0]
         if (first) first.focus()
@@ -793,21 +848,30 @@
         const onKey = (ev) => {
           if (ev.key === 'Escape') {
             ev.preventDefault()
-            props.onClose()
+            closeRef.current()
             return
           }
-          if (ev.key === 'Tab') {
-            const list = focusables()
-            if (list.length === 0) return
-            const firstEl = list[0]
-            const lastEl = list[list.length - 1]
-            if (ev.shiftKey && document.activeElement === firstEl) {
-              ev.preventDefault()
-              lastEl.focus()
-            } else if (!ev.shiftKey && document.activeElement === lastEl) {
-              ev.preventDefault()
-              firstEl.focus()
-            }
+          if (ev.key !== 'Tab') return
+          const list = focusables()
+          if (list.length === 0) {
+            ev.preventDefault()
+            node?.focus()
+            return
+          }
+          const firstEl = list[0]
+          const lastEl = list[list.length - 1]
+          const active = document.activeElement
+          if (!(!!node && active instanceof Node && node.contains(active))) {
+            ev.preventDefault()
+            ;(ev.shiftKey ? lastEl : firstEl).focus()
+            return
+          }
+          if (ev.shiftKey && (active === firstEl || active === node)) {
+            ev.preventDefault()
+            lastEl.focus()
+          } else if (!ev.shiftKey && active === lastEl) {
+            ev.preventDefault()
+            firstEl.focus()
           }
         }
         document.addEventListener('keydown', onKey)
@@ -816,6 +880,11 @@
           if (previous && typeof previous.focus === 'function') previous.focus()
         }
       }, [])
+    }
+    function Modal(props) {
+      const ref = useR(null)
+      const titleId = useId('tg-modal')
+      useDialogFocus(ref, props.onClose)
       return h(
         'div',
         {
@@ -831,13 +900,21 @@
             role: 'dialog',
             'aria-modal': 'true',
             'aria-label': props.title,
+            'aria-labelledby': titleId,
             ref,
             tabIndex: -1,
           },
           h(
             'div',
             { className: 'tg-modal-head' },
-            h('h3', { className: 'tg-modal-title' }, props.title),
+            h(
+              'h3',
+              {
+                className: 'tg-modal-title',
+                id: titleId,
+              },
+              props.title,
+            ),
             h(
               'button',
               {
@@ -924,21 +1001,8 @@
     }
     function Drawer(props) {
       const ref = useR(null)
-      useE(() => {
-        const previous = typeof document !== 'undefined' ? document.activeElement : null
-        ref.current?.focus()
-        const onKey = (ev) => {
-          if (ev.key === 'Escape') {
-            ev.preventDefault()
-            props.onClose()
-          }
-        }
-        document.addEventListener('keydown', onKey)
-        return () => {
-          document.removeEventListener('keydown', onKey)
-          if (previous && typeof previous.focus === 'function') previous.focus()
-        }
-      }, [])
+      const titleId = useId('tg-drawer')
+      useDialogFocus(ref, props.onClose)
       return h(
         'div',
         {
@@ -954,13 +1018,21 @@
             role: 'dialog',
             'aria-modal': 'true',
             'aria-label': props.title,
+            'aria-labelledby': titleId,
             ref,
             tabIndex: -1,
           },
           h(
             'div',
             { className: 'tg-drawer-head' },
-            h('h3', { className: 'tg-drawer-title' }, props.title),
+            h(
+              'h3',
+              {
+                className: 'tg-drawer-title',
+                id: titleId,
+              },
+              props.title,
+            ),
             h(
               'button',
               {
@@ -985,7 +1057,9 @@
 .tg-subtitle { color: var(--dsw-text-3, #6e7781); font-size: 12px; margin-right: 8px; }
 .tg-spacer { flex: 1 1 auto; }
 .tg-select, .tg-input, .tg-textarea { background: var(--dsw-surface-1, #fff); color: var(--dsw-text-1, #1f2328); border: 1px solid var(--dsw-border-1, #d0d7de); border-radius: var(--dsw-radius-m, 8px); padding: 4px 8px; font: inherit; }
-.tg-input:focus-visible, .tg-select:focus-visible, .tg-btn:focus-visible, .tg-tab:focus-visible, .tg-iconbtn:focus-visible, .tg-row:focus-visible, .tg-group:focus-visible { outline: 2px solid var(--dsw-color-accent, #0969da); outline-offset: 1px; }
+.tg-input:focus-visible, .tg-select:focus-visible, .tg-btn:focus-visible, .tg-tab:focus-visible, .tg-iconbtn:focus-visible, .tg-row:focus-visible, .tg-group:focus-visible, .tg-ws-pill:focus-visible, .tg-seg-btn:focus-visible, .tg-scope summary:focus-visible { outline: 2px solid var(--dsw-color-accent, #0969da); outline-offset: 1px; }
+.tg-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.tg-inline-note { font-size: 12px; color: var(--dsw-text-3, #6e7781); margin: 4px 0 0; }
 .tg-card { background: var(--dsw-surface-1, #fff); color: var(--dsw-text-1, #1f2328); border: 1px solid var(--dsw-border-1, #d0d7de); border-radius: var(--dsw-radius-m, 8px); padding: 12px 16px; margin-bottom: 12px; }
 .tg-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .tg-card-title { font-size: 16px; font-weight: 600; margin: 0; }
@@ -1074,7 +1148,20 @@
 .tg-diff-add { color: var(--dsw-color-success, #1a7f37); }
 .tg-diff-del { color: var(--dsw-color-danger, #cf222e); }
 @media (prefers-reduced-motion: reduce) { .tg-progress-fill, .tg-skeleton { transition: none; animation: none; } }
-@media (max-width: 720px) { .tg-root { padding: 12px 12px 96px; } .tg-vrow-tags { display: none; } }
+@media (max-width: 720px) {
+  .tg-root { padding: 12px 12px 96px; }
+  .tg-vrow-tags { display: none; }
+  .tg-form-grid { grid-template-columns: 1fr; }
+  .tg-card { padding: 10px 12px; }
+  .tg-title { font-size: 18px; }
+  .tg-savebar { padding: 8px; }
+}
+@media (max-width: 480px) {
+  .tg-header { gap: 6px; }
+  .tg-session-select, .tg-select { max-width: 100%; }
+  .tg-toast-host { left: 8px; right: 8px; bottom: 8px; }
+  .tg-toast { max-width: none; }
+}
 `
     /** 注入面板样式（幂等）；返回清理函数（宿主卸载时移除）。 */
     function ensureStyles() {
@@ -1173,6 +1260,7 @@
         return () => clearInterval(timer)
       }, [status.gateway.degradedRetryInMs, status.gateway.degraded])
       const gw = status.gateway
+      const effectiveMode = gw.effectiveMode ?? gw.mode
       const pool = status.pool
       const ws = gw.workspaces
       const session = status.session
@@ -1253,9 +1341,15 @@
                 Badge,
                 {
                   key: 'mode',
-                  kind: gw.mode === 'scope-restrict' ? 'info' : 'warning',
+                  kind: effectiveMode === 'scope-restrict' ? 'info' : 'warning',
+                  title:
+                    effectiveMode !== gw.mode
+                      ? t('gateway.mode.fallback', { mode: t(`gateway.mode.${effectiveMode}`) })
+                      : void 0,
                 },
-                t(`gateway.mode.${gw.mode}`),
+                effectiveMode !== gw.mode
+                  ? `${t(`gateway.mode.${gw.mode}`)} → ${t(`gateway.mode.${effectiveMode}`)}`
+                  : t(`gateway.mode.${gw.mode}`),
               ),
               h(
                 Badge,
@@ -1312,7 +1406,17 @@
               'div',
               { className: 'tg-kv' },
               h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.overflow')),
-              h('span', { className: 'tg-kv-v' }, String(pool.overflow)),
+              h(
+                'span',
+                {
+                  className: 'tg-kv-v',
+                  title:
+                    pool.overflowNames && pool.overflowNames.length > 0
+                      ? pool.overflowNames.join(', ')
+                      : void 0,
+                },
+                String(pool.overflow),
+              ),
             ),
             h(
               'div',
@@ -1747,7 +1851,7 @@
     // src/client/pages/Workspaces.ts
     /**
      * 工作空间页（v1.3/v1.4）：选择器、继承/自定义、按插件分组三态矩阵（虚拟滚动 + 全键盘）、
-     * scope 折叠区、自动拉取建议、本地同构预览、粘性保存栏、409/611 处理、草稿期间暂停轮询。
+     * scope 折叠区、自动拉取建议、本地同构预览（v1.9：150ms 去抖服务端预览 + 本地回退）、粘性保存栏、409/611 处理、草稿期间暂停轮询。
      */
     var DEFAULT_LIMITS = {
       maxPinned: 32,
@@ -1821,6 +1925,15 @@
         allowPlugins: uniq(s.allowPlugins),
         allowTools: uniq(s.allowTools),
         allowTags: uniq(s.allowTags),
+      }
+    }
+    function patchFromDraft(d) {
+      return {
+        mode: d.mode,
+        scope: normalizeScope(d.scope),
+        pinned: d.pinned.filter((n) => !d.denied.includes(n)),
+        denied: d.denied.filter((n) => !d.pinned.includes(n)),
+        autoPull: { mode: d.autoPullMode },
       }
     }
     function inDraftScope(tool, scope) {
@@ -1980,6 +2093,7 @@
       const [confirmDelete, setConfirmDelete] = useS(false)
       const [focusIdx, setFocusIdx] = useS(0)
       const [scrollTop, setScrollTop] = useS(0)
+      const [serverPreview, setServerPreview] = useS(null)
       const listRef = useR(null)
       const loadedRef = useR(false)
       const dirty = useM(
@@ -2106,13 +2220,7 @@
         if (!validateDraft(draft)) return
         setSaving(true)
         const idx = detail.index
-        const body = {
-          mode: draft.mode,
-          scope: normalizeScope(draft.scope),
-          pinned: draft.pinned.filter((n) => !draft.denied.includes(n)),
-          denied: draft.denied.filter((n) => !draft.pinned.includes(n)),
-          autoPull: { mode: draft.autoPullMode },
-        }
+        const body = patchFromDraft(draft)
         apiWrite('PUT', workspacePath(idx), body, { ifMatch: baselineRev })
           .then((d) => {
             if (selectedRef.current === idx) applyDetail(d)
@@ -2352,11 +2460,43 @@
         }
         return out
       }, [grouped])
-      const preview = useM(() => {
+      const previewKey = useM(
+        () => (detail && draft && dirty ? JSON.stringify(patchFromDraft(draft)) : ''),
+        [detail, draft, dirty],
+      )
+      const detailIndex = detail?.index ?? ''
+      useE(() => {
+        if (detailIndex === '' || previewKey === '' || !draft) return
+        let cancelled = false
+        const ctrl = new AbortController()
+        const timer = setTimeout(() => {
+          apiPreviewWorkspace(detailIndex, patchFromDraft(draft), { signal: ctrl.signal })
+            .then((data) => {
+              if (!cancelled)
+                setServerPreview({
+                  key: previewKey,
+                  data,
+                })
+            })
+            .catch((err) => {
+              if (!cancelled && !isAborted(err)) setServerPreview(null)
+            })
+        }, 150)
+        return () => {
+          cancelled = true
+          clearTimeout(timer)
+          ctrl.abort()
+        }
+      }, [previewKey, detailIndex])
+      const localPreview = useM(() => {
         if (!detail) return null
-        if (!draft) return detail.preview
+        if (!draft || !dirty) return detail.preview
         return computePreview(detail, draft, limits)
-      }, [detail, draft, limits])
+      }, [detail, draft, limits, dirty])
+      const preview =
+        serverPreview !== null && serverPreview.key === previewKey
+          ? serverPreview.data
+          : localPreview
       const visibleCount = Math.ceil(VIEWPORT_H / ROW_H) + 10
       const baseStart = Math.max(0, Math.floor(scrollTop / ROW_H) - 5)
       const start = Math.max(
@@ -4193,6 +4333,7 @@
       const [conflict, setConflict] = useS(false)
       const [saving, setSaving] = useS(false)
       const [localKey, setLocalKey] = useS(0)
+      const [remoteRevision, setRemoteRevision] = useS(null)
       const [pool, setPool] = useS([])
       const [baseQuery, setBaseQuery] = useS('')
       const dirty = useM(
@@ -4200,18 +4341,38 @@
           env !== null && draft !== null && JSON.stringify(env.config) !== JSON.stringify(draft),
         [env, draft],
       )
-      const dirtyRef = { current: dirty }
+      const envRef = useR(null)
+      envRef.current = env
+      const dirtyRef = useR(false)
+      dirtyRef.current = dirty
+      const savingRef = useR(false)
+      savingRef.current = saving
+      const conflictRef = useR(false)
+      conflictRef.current = conflict
+      const overwriteRef = useR(false)
+      const forceNextRef = useR(false)
       useE(() => {
         const ctrl = new AbortController()
+        const overwrite = overwriteRef.current
+        const force = forceNextRef.current
+        overwriteRef.current = false
+        forceNextRef.current = false
         apiGet(API.config, {
           signal: ctrl.signal,
-          force: conflict,
+          force,
         })
           .then((res) => {
-            setEnv(res)
-            setDraft(JSON.parse(JSON.stringify(res.config)))
+            const prev = envRef.current
+            if (overwrite || !dirtyRef.current || prev === null) {
+              setEnv(res)
+              setDraft(JSON.parse(JSON.stringify(res.config)))
+              setError(null)
+              setConflict(false)
+              setRemoteRevision(null)
+              return
+            }
             setError(null)
-            if (conflict) setConflict(false)
+            setRemoteRevision((cur) => (prev.revision !== res.revision ? res.revision : cur))
           })
           .catch((err) => {
             if (!isAborted(err)) setError(errorText(err).code)
@@ -4226,13 +4387,10 @@
         return () => ctrl.abort()
       }, [])
       const reload = () => {
-        setConflict(true)
+        overwriteRef.current = true
+        forceNextRef.current = true
         setLocalKey((k) => k + 1)
       }
-      useE(() => {
-        if (env === null || dirtyRef.current) return
-        setDraft(JSON.parse(JSON.stringify(env.config)))
-      }, [env])
       const update = (path, value) => {
         setDraft((prev) => (prev === null ? prev : setPath(prev, path, value)))
       }
@@ -4248,7 +4406,15 @@
             setEnv(nextEnv)
             setDraft(JSON.parse(JSON.stringify(res.config)))
             setConflict(false)
+            setRemoteRevision(null)
             props.notify('success', t('gateway.config.saved', { revision: res.revision }))
+            for (const w of res.warnings ?? [])
+              props.notify(
+                'info',
+                w === 'WORKSPACE_STORE_DIR_RESTART_REQUIRED'
+                  ? t('gateway.config.warning.restartRequired')
+                  : w,
+              )
           })
           .catch((err) => {
             const { code, errors } = errorText(err)
@@ -4260,17 +4426,18 @@
           })
           .finally(() => setSaving(false))
       }
-      const dirtyGuardRef = { current: dirty }
+      const saveRef = useR(() => void 0)
+      saveRef.current = save
       useE(() => {
         const onKey = (ev) => {
           if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') {
             ev.preventDefault()
-            if (dirtyGuardRef.current && !saving && !conflict) save()
+            if (dirtyRef.current && !savingRef.current && !conflictRef.current) saveRef.current()
           }
         }
         window.addEventListener('keydown', onKey)
         return () => window.removeEventListener('keydown', onKey)
-      }, [draft, env, saving, conflict])
+      }, [])
       if (error && !env)
         return h(ErrorBox, {
           code: error,
@@ -4402,7 +4569,25 @@
                 t('gateway.config.reload'),
               ),
             )
-          : null,
+          : remoteRevision !== null
+            ? h(
+                'div',
+                {
+                  className: 'tg-banner tg-banner--info',
+                  role: 'status',
+                },
+                h('span', null, t('gateway.config.remoteChanged', { revision: remoteRevision })),
+                h(
+                  Button,
+                  {
+                    key: 'reload',
+                    variant: 'default',
+                    onClick: reload,
+                  },
+                  t('gateway.config.reload'),
+                ),
+              )
+            : null,
         h(
           Card,
           {
@@ -4421,6 +4606,13 @@
               { title: t('gateway.config.group.basic') },
               boolField('enabled', 'enabled'),
               selectField('mode', 'mode', ['scope-restrict', 'dispatch-proxy', 'observe-only']),
+              getPath(draft, 'mode') === 'dispatch-proxy'
+                ? h(
+                    'p',
+                    { className: 'tg-inline-note' },
+                    t('gateway.config.mode.dispatchProxyNote'),
+                  )
+                : null,
               selectField('failMode', 'failMode', ['open', 'closed']),
               selectField('unmanagedPolicy', 'unmanagedPolicy', ['pass-through', 'deny']),
               numField('maxPoolTools', 'maxPoolTools', L.maxPoolTools.min, L.maxPoolTools.max),
@@ -4645,7 +4837,7 @@
                 L.workspace.autoPull.maxPerWeek.max,
               ),
               numField(
-                'workspace.autoPull.idleDemoteDays（预留）',
+                'workspace.autoPull.idleDemoteDays',
                 'workspace.autoPull.idleDemoteDays',
                 L.workspace.autoPull.idleDemoteDays.min,
                 L.workspace.autoPull.idleDemoteDays.max,
@@ -4819,6 +5011,29 @@
       }
       const gw = status?.gateway
       const lost = failCount >= 3
+      const effectiveMode = gw?.effectiveMode ?? gw?.mode
+      const liveRef = useR({
+        sig: '',
+        text: '',
+      })
+      if (gw) {
+        const liveSig = `${gw.version}|${gw.enabled}|${gw.mode}|${effectiveMode ?? ''}|${gw.degraded}|${gw.degradedReason ?? ''}|${lost}|${status?.sessions.length ?? 0}|${status?.session?.activeSet?.length ?? 0}|${error ?? ''}`
+        if (liveSig !== liveRef.current.sig) {
+          liveRef.current.sig = liveSig
+          let text
+          if (lost) text = t('gateway.conn.lost')
+          else if (gw.degraded)
+            text = t('gateway.degraded.title', { reason: gw.degradedReason ?? 'UNKNOWN' })
+          else if (error) text = t('gateway.error.code', { code: error })
+          else
+            text = t('gateway.a11y.status', {
+              version: gw.version,
+              sessions: status?.sessions.length ?? 0,
+              active: status?.session?.activeSet?.length ?? 0,
+            })
+          liveRef.current.text = text
+        }
+      }
       let content
       if (!status)
         content = error
@@ -4869,8 +5084,16 @@
           gw
             ? h(
                 Badge,
-                { kind: gw.mode === 'scope-restrict' ? 'info' : 'warning' },
-                t(`gateway.mode.${gw.mode}`),
+                {
+                  kind: effectiveMode === 'scope-restrict' ? 'info' : 'warning',
+                  title:
+                    effectiveMode && effectiveMode !== gw.mode
+                      ? t('gateway.mode.fallback', { mode: t(`gateway.mode.${effectiveMode}`) })
+                      : void 0,
+                },
+                effectiveMode && effectiveMode !== gw.mode
+                  ? `${t(`gateway.mode.${gw.mode}`)} → ${t(`gateway.mode.${effectiveMode}`)}`
+                  : t(`gateway.mode.${gw.mode}`),
               )
             : null,
           h('span', { className: 'tg-spacer' }),
@@ -4991,6 +5214,16 @@
             tabIndex: 0,
           },
           content,
+        ),
+        h(
+          'div',
+          {
+            className: 'tg-sr-only',
+            role: 'status',
+            'aria-live': 'polite',
+            'aria-atomic': 'true',
+          },
+          liveRef.current.text,
         ),
         h(ToastHost, {
           toast,

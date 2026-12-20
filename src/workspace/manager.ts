@@ -91,9 +91,20 @@ export class WorkspaceManager {
   private observed = new Map<string, ObservedEntry>()
   readonly usage: WorkspaceUsageTracker
   private initPromise: Promise<void> | null = null
+  /** v1.9：串行化所有写事务（PUT/DELETE/建议处理/自动拉取），避免并发 If-Match 双通过导致丢失更新。 */
+  private mutationChain: Promise<unknown> = Promise.resolve()
 
   constructor(private readonly opts: WorkspaceManagerOptions) {
     this.usage = new WorkspaceUsageTracker(() => this.dataDir())
+  }
+
+  private runExclusive<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.mutationChain.then(task, task)
+    this.mutationChain = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    return run
   }
 
   dataDir(): string {
@@ -136,6 +147,7 @@ export class WorkspaceManager {
     degraded: WorkspaceStoreState['degraded'] = 'none',
   ): void {
     this.initPromise = Promise.resolve()
+    this.mutationChain = Promise.resolve()
     this.observed.clear()
     this.store = { revision: 1, profiles, index: new Map(), degraded }
     this.rebuildIndex()
@@ -282,10 +294,18 @@ export class WorkspaceManager {
   }
 
   observe(keyObj: WorkspaceKey, sessionId?: string): void {
-    const obs = this.observed.get(keyObj.key) ?? { keyObj, sessions: new Set<string>() }
-    if (sessionId) obs.sessions.add(sessionId)
-    this.observed.set(keyObj.key, obs)
-    this.rebuildIndex()
+    const existing = this.observed.get(keyObj.key)
+    if (existing) {
+      // v1.9：已观察到的目录仅更新会话集合，不重建索引（每步 O(N) 降为 O(1)）
+      if (sessionId) existing.sessions.add(sessionId)
+      return
+    }
+    this.observed.set(keyObj.key, {
+      keyObj,
+      sessions: new Set<string>(sessionId ? [sessionId] : []),
+    })
+    // 已配置的 profile 早已在索引中（sessionCount 动态读取），无需重建
+    if (this.profileByKey(keyObj.key) === null) this.rebuildIndex()
   }
 
   releaseSession(sessionId: string): string[] {
@@ -389,13 +409,15 @@ export class WorkspaceManager {
   ): Promise<{ ok: true } | { ok: false; code: string }> {
     const res = await persistWorkspaceStore(this.dataDir(), nextProfiles, now)
     if (!res.ok) {
+      const limitReason = res.reason === 'store-too-large' || res.reason === 'too-many-profiles'
+      const code = limitReason ? 'GW-E-309' : 'GW-E-611'
       this.opts.audit({
         kind: 'workspace_store_error',
         actor: 'system',
-        reasonCode: 'GW-E-611',
+        reasonCode: code,
         detail: { reason: res.reason },
       })
-      return { ok: false, code: 'GW-E-611' }
+      return { ok: false, code }
     }
     const wasDegraded = this.store.degraded !== 'none'
     this.store = {
@@ -419,81 +441,85 @@ export class WorkspaceManager {
     patchInput: unknown,
     opts: { ifMatch: number },
   ): Promise<WorkspaceResult> {
-    await this.init()
-    const cfg = this.opts.getConfig()
-    const now = this.opts.now()
-    const validation = validatePatch(patchInput, cfg)
-    if (!validation.ok || !validation.patch) return { ok: false, code: 'GW-E-610' }
-    const entry = this.entryByIndex(index)
-    if (!entry) return { ok: false, code: 'GW-E-612' }
-    const prof = this.profileByKey(entry.key)
-    if (prof) {
-      if (opts.ifMatch !== prof.revision)
-        return { ok: false, code: 'GW-E-609', currentRevision: prof.revision }
-    } else {
-      if (opts.ifMatch !== 0) return { ok: false, code: 'GW-E-609', currentRevision: 0 }
-      if (this.store.profiles.length >= cfg.workspace.maxWorkspaces)
-        return { ok: false, code: 'GW-E-309' }
-    }
-    const next = applyWorkspacePatch(prof, validation.patch, {
-      key: entry.key,
-      roots: [...entry.roots],
-      now,
-      defaultAutoPullMode: cfg.workspace.autoPull.mode,
+    return this.runExclusive(async () => {
+      await this.init()
+      const cfg = this.opts.getConfig()
+      const now = this.opts.now()
+      const validation = validatePatch(patchInput, cfg)
+      if (!validation.ok || !validation.patch) return { ok: false, code: 'GW-E-610' }
+      const entry = this.entryByIndex(index)
+      if (!entry) return { ok: false, code: 'GW-E-612' }
+      const prof = this.profileByKey(entry.key)
+      if (prof) {
+        if (opts.ifMatch !== prof.revision)
+          return { ok: false, code: 'GW-E-609', currentRevision: prof.revision }
+      } else {
+        if (opts.ifMatch !== 0) return { ok: false, code: 'GW-E-609', currentRevision: 0 }
+        if (this.store.profiles.length >= cfg.workspace.maxWorkspaces)
+          return { ok: false, code: 'GW-E-309' }
+      }
+      const next = applyWorkspacePatch(prof, validation.patch, {
+        key: entry.key,
+        roots: [...entry.roots],
+        now,
+        defaultAutoPullMode: cfg.workspace.autoPull.mode,
+      })
+      if (isProfileTooLarge(next)) return { ok: false, code: 'GW-E-610' }
+      const nextProfiles = prof
+        ? this.store.profiles.map((p) => (p.key === entry.key ? next : p))
+        : [...this.store.profiles, next]
+      const saved = await this.commitProfiles(nextProfiles, now)
+      if (!saved.ok) return { ok: false, code: saved.code }
+      const tighten = isTightening(prof, next)
+      this.opts.audit({
+        kind: 'workspace_profile_changed',
+        actor: 'user',
+        workspace: index,
+        detail: { revision: next.revision, mode: next.mode, tighten },
+      })
+      const newEntry = this.entryByKey(entry.key)
+      this.opts.onCommitted?.({
+        key: entry.key,
+        index: newEntry?.index ?? null,
+        profile: next,
+        prev: prof,
+        tighten,
+      })
+      const detail = newEntry ? this.getWorkspace(newEntry.index) : null
+      return { ok: true, ...(detail ? { detail } : {}) }
     })
-    if (isProfileTooLarge(next)) return { ok: false, code: 'GW-E-610' }
-    const nextProfiles = prof
-      ? this.store.profiles.map((p) => (p.key === entry.key ? next : p))
-      : [...this.store.profiles, next]
-    const saved = await this.commitProfiles(nextProfiles, now)
-    if (!saved.ok) return { ok: false, code: saved.code }
-    const tighten = isTightening(prof, next)
-    this.opts.audit({
-      kind: 'workspace_profile_changed',
-      actor: 'user',
-      workspace: index,
-      detail: { revision: next.revision, mode: next.mode, tighten },
-    })
-    const newEntry = this.entryByKey(entry.key)
-    this.opts.onCommitted?.({
-      key: entry.key,
-      index: newEntry?.index ?? null,
-      profile: next,
-      prev: prof,
-      tighten,
-    })
-    const detail = newEntry ? this.getWorkspace(newEntry.index) : null
-    return { ok: true, ...(detail ? { detail } : {}) }
   }
 
   async deleteWorkspace(index: string, opts: { ifMatch: number }): Promise<WorkspaceResult> {
-    await this.init()
-    const now = this.opts.now()
-    const entry = this.entryByIndex(index)
-    if (!entry) return { ok: false, code: 'GW-E-612' }
-    const prof = this.profileByKey(entry.key)
-    if (!prof) return { ok: false, code: 'GW-E-612' }
-    if (opts.ifMatch !== prof.revision)
-      return { ok: false, code: 'GW-E-609', currentRevision: prof.revision }
-    const nextProfiles = this.store.profiles.filter((p) => p.key !== entry.key)
-    const saved = await this.commitProfiles(nextProfiles, now)
-    if (!saved.ok) return { ok: false, code: saved.code }
-    this.opts.audit({
-      kind: 'workspace_profile_changed',
-      actor: 'user',
-      workspace: index,
-      detail: { revision: 0, deleted: true },
+    return this.runExclusive(async () => {
+      await this.init()
+      const now = this.opts.now()
+      const entry = this.entryByIndex(index)
+      if (!entry) return { ok: false, code: 'GW-E-612' }
+      const prof = this.profileByKey(entry.key)
+      if (!prof) return { ok: false, code: 'GW-E-612' }
+      if (opts.ifMatch !== prof.revision)
+        return { ok: false, code: 'GW-E-609', currentRevision: prof.revision }
+      const nextProfiles = this.store.profiles.filter((p) => p.key !== entry.key)
+      const saved = await this.commitProfiles(nextProfiles, now)
+      if (!saved.ok) return { ok: false, code: saved.code }
+      this.opts.audit({
+        kind: 'workspace_profile_changed',
+        actor: 'user',
+        workspace: index,
+        detail: { revision: 0, deleted: true },
+      })
+      const newEntry = this.entryByKey(entry.key)
+      this.opts.onCommitted?.({
+        key: entry.key,
+        index: newEntry?.index ?? null,
+        profile: null,
+        prev: prof,
+        tighten: true,
+      })
+      const detail = newEntry ? this.getWorkspace(newEntry.index) : null
+      return { ok: true, ...(detail ? { detail } : {}) }
     })
-    const newEntry = this.entryByKey(entry.key)
-    this.opts.onCommitted?.({
-      key: entry.key,
-      index: newEntry?.index ?? null,
-      profile: null,
-      prev: prof,
-      tighten: true,
-    })
-    const detail = newEntry ? this.getWorkspace(newEntry.index) : null
-    return { ok: true, ...(detail ? { detail } : {}) }
   }
 
   async actWorkspaceSuggestion(
@@ -502,138 +528,177 @@ export class WorkspaceManager {
     action: 'accept' | 'dismiss',
     opts: { ifMatch: number },
   ): Promise<WorkspaceResult> {
-    await this.init()
-    if (action !== 'accept' && action !== 'dismiss') return { ok: false, code: 'GW-E-610' }
-    if (typeof toolName !== 'string' || !/^[a-z][a-z0-9_.-]{0,63}$/.test(toolName))
-      return { ok: false, code: 'GW-E-610' }
-    const cfg = this.opts.getConfig()
-    const now = this.opts.now()
-    const entry = this.entryByIndex(index)
-    if (!entry) return { ok: false, code: 'GW-E-612' }
-    const prof = this.profileByKey(entry.key)
-    if (!prof) return { ok: false, code: 'GW-E-612' }
-    if (opts.ifMatch !== prof.revision)
-      return { ok: false, code: 'GW-E-609', currentRevision: prof.revision }
-    if (!prof.suggestions.some((s) => s.tool === toolName)) return { ok: false, code: 'GW-E-610' }
-    if (
-      action === 'accept' &&
-      prof.pinned.length >= cfg.workspace.maxPinnedTools &&
-      !prof.pinned.some((p) => p.tool === toolName)
-    ) {
-      return { ok: false, code: 'GW-E-309' }
-    }
-    const next =
-      action === 'accept'
-        ? (() => {
-            const t = WorkspaceUsageTracker.withAcceptedSuggestion(prof, toolName, now)
-            return {
-              ...t,
-              suppressed: t.suppressed.filter((s) => s.tool !== toolName),
-              updatedAt: now,
-            }
-          })()
-        : WorkspaceUsageTracker.withDismissSuggestion(
-            prof,
-            toolName,
-            now,
-            cfg.workspace.autoPull.cooldownDays,
-          )
-    const nextProfiles = this.store.profiles.map((p) => (p.key === entry.key ? next : p))
-    const saved = await this.commitProfiles(nextProfiles, now)
-    if (!saved.ok) return { ok: false, code: saved.code }
-    this.opts.audit({
-      kind: action === 'accept' ? 'auto_pull_suggestion_adopted' : 'auto_pull_suggestion_dismissed',
-      actor: 'user',
-      tool: toolName,
-      workspace: index,
-      detail: { revision: next.revision },
+    return this.runExclusive(async () => {
+      await this.init()
+      if (action !== 'accept' && action !== 'dismiss') return { ok: false, code: 'GW-E-610' }
+      if (typeof toolName !== 'string' || !/^[a-z][a-z0-9_.-]{0,63}$/.test(toolName))
+        return { ok: false, code: 'GW-E-610' }
+      const cfg = this.opts.getConfig()
+      const now = this.opts.now()
+      const entry = this.entryByIndex(index)
+      if (!entry) return { ok: false, code: 'GW-E-612' }
+      const prof = this.profileByKey(entry.key)
+      if (!prof) return { ok: false, code: 'GW-E-612' }
+      if (opts.ifMatch !== prof.revision)
+        return { ok: false, code: 'GW-E-609', currentRevision: prof.revision }
+      if (!prof.suggestions.some((s) => s.tool === toolName)) return { ok: false, code: 'GW-E-610' }
+      if (
+        action === 'accept' &&
+        prof.pinned.length >= cfg.workspace.maxPinnedTools &&
+        !prof.pinned.some((p) => p.tool === toolName)
+      ) {
+        return { ok: false, code: 'GW-E-309' }
+      }
+      const next =
+        action === 'accept'
+          ? (() => {
+              const t = WorkspaceUsageTracker.withAcceptedSuggestion(prof, toolName, now)
+              return {
+                ...t,
+                suppressed: t.suppressed.filter((s) => s.tool !== toolName),
+                updatedAt: now,
+              }
+            })()
+          : WorkspaceUsageTracker.withDismissSuggestion(
+              prof,
+              toolName,
+              now,
+              cfg.workspace.autoPull.cooldownDays,
+            )
+      const nextProfiles = this.store.profiles.map((p) => (p.key === entry.key ? next : p))
+      const saved = await this.commitProfiles(nextProfiles, now)
+      if (!saved.ok) return { ok: false, code: saved.code }
+      this.opts.audit({
+        kind:
+          action === 'accept' ? 'auto_pull_suggestion_adopted' : 'auto_pull_suggestion_dismissed',
+        actor: 'user',
+        tool: toolName,
+        workspace: index,
+        detail: { revision: next.revision },
+      })
+      this.opts.onCommitted?.({
+        key: entry.key,
+        index: entry.index,
+        profile: next,
+        prev: prof,
+        tighten: false,
+      })
+      const detail = this.getWorkspace(this.entryByKey(entry.key)?.index ?? index)
+      return { ok: true, ...(detail ? { detail } : {}) }
     })
-    this.opts.onCommitted?.({
-      key: entry.key,
-      index: entry.index,
-      profile: next,
-      prev: prof,
-      tighten: false,
-    })
-    const detail = this.getWorkspace(this.entryByKey(entry.key)?.index ?? index)
-    return { ok: true, ...(detail ? { detail } : {}) }
   }
 
-  /** 会话结束后的自动拉取评估（A15）：建议写 profile.suggestions；auto 模式提升一个。 */
+  /**
+   * 会话结束后的自动拉取评估（A15）：v1.9 先执行闲置自动常驻降级（idleDemoteDays，仅 source='auto'），
+   * 再按模式写入 suggestions 或 auto 提升一个（受 maxPerWeek 与 maxPinnedTools 限制）。
+   */
   async evaluateAutoPull(
     keyString: string,
     _sessionId?: string,
-  ): Promise<{ suggestions: number; promoted: string | null }> {
-    const prof = this.profileByKey(keyString)
-    const entry = this.entryByKey(keyString)
-    if (!prof || !entry) return { suggestions: 0, promoted: null }
-    const cfg = this.opts.getConfig()
-    const pool = this.opts.getPool()
-    const now = this.opts.now()
-    const view = this.viewFor(entry, prof)
-    const outcome = this.usage.evaluate(view, prof, pool, cfg, now)
-    let current = prof
-    if (outcome.suggestions.length > 0) {
-      for (const s of outcome.suggestions) {
-        current = WorkspaceUsageTracker.withSuggestion(current, s.tool, s.calls, s.sessions, now)
-      }
-      const saved = await this.commitProfiles(
-        this.store.profiles.map((p) => (p.key === keyString ? current : p)),
-        now,
-      )
-      if (saved.ok) {
-        for (const s of outcome.suggestions) {
-          this.opts.audit({
-            kind: 'auto_pull_suggested',
-            actor: 'policy',
-            tool: s.tool,
-            workspace: entry.index,
-            detail: { calls: s.calls, sessions: s.sessions },
-          })
+  ): Promise<{ suggestions: number; promoted: string | null; demoted: string[] }> {
+    return this.runExclusive(async () => {
+      await this.init()
+      let prof = this.profileByKey(keyString)
+      let entry = this.entryByKey(keyString)
+      if (!prof || !entry) return { suggestions: 0, promoted: null, demoted: [] }
+      const cfg = this.opts.getConfig()
+      const pool = this.opts.getPool()
+      const now = this.opts.now()
+      let current = prof
+      let demoted: string[] = []
+      // 闲置降级：仅自动晋升的常驻项；用户手动/采纳项永不自动移除
+      const idle = this.usage.idleAutoDemote(prof, cfg, now)
+      if (idle.length > 0) {
+        const nextDemoted = WorkspaceUsageTracker.withIdleDemoted(prof, idle, now)
+        if (nextDemoted !== prof) {
+          const saved = await this.commitProfiles(
+            this.store.profiles.map((p) => (p.key === keyString ? nextDemoted : p)),
+            now,
+          )
+          if (saved.ok) {
+            current = nextDemoted
+            demoted = idle
+            entry = this.entryByKey(keyString) ?? entry
+            this.opts.audit({
+              kind: 'auto_pull_demoted',
+              actor: 'policy',
+              workspace: entry.index,
+              detail: { count: idle.length, tools: idle.join(',').slice(0, 60) },
+            })
+            this.opts.onCommitted?.({
+              key: keyString,
+              index: entry.index,
+              profile: nextDemoted,
+              prev: prof,
+              tighten: false,
+            })
+          }
         }
       }
-    }
-    if (outcome.promote) {
-      const tool = outcome.promote
-      if (
-        current.pinned.length < cfg.workspace.maxPinnedTools &&
-        !current.pinned.some((p) => p.tool === tool)
-      ) {
-        const next: WorkspaceProfile = {
-          ...current,
-          pinned: [...current.pinned, { tool, source: 'auto', since: now }],
-          suggestions: current.suggestions.filter((s) => s.tool !== tool),
-          revision: current.revision + 1,
-          updatedAt: now,
+      const view = this.viewFor(entry, current)
+      const outcome = this.usage.evaluate(view, current, pool, cfg, now)
+      if (outcome.suggestions.length > 0) {
+        for (const s of outcome.suggestions) {
+          current = WorkspaceUsageTracker.withSuggestion(current, s.tool, s.calls, s.sessions, now)
         }
         const saved = await this.commitProfiles(
-          this.store.profiles.map((p) => (p.key === keyString ? next : p)),
+          this.store.profiles.map((p) => (p.key === keyString ? current : p)),
           now,
         )
         if (saved.ok) {
-          this.usage.recordPromotion(next, tool, now)
-          this.opts.audit({
-            kind: 'auto_pull_promoted',
-            actor: 'policy',
-            tool,
-            workspace: entry.index,
-            detail: { revision: next.revision },
-          })
-          this.opts.onCommitted?.({
-            key: keyString,
-            index: entry.index,
-            profile: next,
-            prev: current,
-            tighten: false,
-          })
-          const retention = cfg.workspace.autoPull.windowDays + 2
-          await this.usage.flush(now, retention)
-          return { suggestions: outcome.suggestions.length, promoted: tool }
+          for (const s of outcome.suggestions) {
+            this.opts.audit({
+              kind: 'auto_pull_suggested',
+              actor: 'policy',
+              tool: s.tool,
+              workspace: entry.index,
+              detail: { calls: s.calls, sessions: s.sessions },
+            })
+          }
         }
       }
-    }
-    await this.usage.flush(now, cfg.workspace.autoPull.windowDays + 2)
-    return { suggestions: outcome.suggestions.length, promoted: null }
+      if (outcome.promote) {
+        const tool = outcome.promote
+        if (
+          current.pinned.length < cfg.workspace.maxPinnedTools &&
+          !current.pinned.some((p) => p.tool === tool)
+        ) {
+          const next: WorkspaceProfile = {
+            ...current,
+            pinned: [...current.pinned, { tool, source: 'auto', since: now }],
+            suggestions: current.suggestions.filter((s) => s.tool !== tool),
+            revision: current.revision + 1,
+            updatedAt: now,
+          }
+          const saved = await this.commitProfiles(
+            this.store.profiles.map((p) => (p.key === keyString ? next : p)),
+            now,
+          )
+          if (saved.ok) {
+            this.usage.recordPromotion(next, tool, now)
+            this.opts.audit({
+              kind: 'auto_pull_promoted',
+              actor: 'policy',
+              tool,
+              workspace: entry.index,
+              detail: { revision: next.revision },
+            })
+            this.opts.onCommitted?.({
+              key: keyString,
+              index: entry.index,
+              profile: next,
+              prev: current,
+              tighten: false,
+            })
+            const retention = cfg.workspace.autoPull.windowDays + 2
+            await this.usage.flush(now, retention)
+            return { suggestions: outcome.suggestions.length, promoted: tool, demoted }
+          }
+        }
+      }
+      await this.usage.flush(now, cfg.workspace.autoPull.windowDays + 2)
+      return { suggestions: outcome.suggestions.length, promoted: null, demoted }
+    })
   }
 
   /** 当前状态下某工具的自动拉取资格（面板/explain 用）。 */

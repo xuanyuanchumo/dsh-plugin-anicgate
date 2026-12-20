@@ -3,12 +3,22 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import type { WorkspaceProfile } from '../contracts.js'
 import { sha256Hex } from '../cache/sha256.js'
+import { PROFILE_MAX_DENIED, PROFILE_MAX_PINNED } from '../shared/limits.js'
 import { canonicalize } from '../util/canonical.js'
 
 export const STORE_FILE = 'workspaces.json'
 export const BACKUP_FILE = 'workspaces.json.bak'
 export const LOCK_FILE = 'workspaces.lock'
 export const USAGE_FILE = 'workspace-usage.json'
+/** v1.9：存储文件硬上限（04 §4.1 / 15 TH-19），超限加载回退、写入拒绝。 */
+export const MAX_STORE_BYTES = 1024 * 1024
+/** 工作空间档案硬上限（与 config.workspace.maxWorkspaces 最大 128 对齐）。 */
+export const MAX_PROFILES = 128
+const MAX_SUPPRESSED = 128
+const MAX_SUGGESTIONS = 32
+const TOOL_NAME_RE = /^[a-z][a-z0-9_.-]{0,63}$/
+const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/
+const TAG_RE = /^[a-z][a-z0-9-]{0,31}$/
 const LOCK_STALE_MS = 30_000
 const LOCK_WAIT_MS = 1500
 
@@ -29,13 +39,24 @@ function isStringArray(v: unknown): v is string[] {
   return Array.isArray(v) && v.every((x) => typeof x === 'string')
 }
 
-/** 粗校验持久化 profile（损坏回退用；严格校验在 PUT 时完成）。 */
+/** 粗校验 + 安全边界校验持久化 profile（损坏/超限/非法名称回退；严格 patch 校验在 PUT 时完成）。 */
 export function isValidProfile(v: unknown): v is WorkspaceProfile {
   if (!isRecord(v)) return false
   if (v.schemaVersion !== 1) return false
   if (typeof v.key !== 'string' || !(v.key.startsWith('L:') || v.key.startsWith('H:'))) return false
-  if (!isStringArray(v.roots)) return false
+  if (v.key.length > 4096) return false
+  if (!isStringArray(v.roots) || v.roots.length === 0 || v.roots.length > 16) return false
+  if (v.roots.some((r) => r.length === 0 || r.length > 4096)) return false
   if (v.mode !== 'inherit' && v.mode !== 'custom') return false
+  if (v.displayName !== undefined) {
+    if (
+      typeof v.displayName !== 'string' ||
+      v.displayName.length > 128 ||
+      // eslint-disable-next-line no-control-regex
+      /[\u0000-\u001f\u007f]/.test(v.displayName)
+    )
+      return false
+  }
   if (!isRecord(v.scope) || typeof v.scope.restrict !== 'boolean') return false
   if (
     !isStringArray(v.scope.allowPlugins) ||
@@ -44,22 +65,77 @@ export function isValidProfile(v: unknown): v is WorkspaceProfile {
   )
     return false
   if (
-    !Array.isArray(v.pinned) ||
-    !v.pinned.every((p) => isRecord(p) && typeof p.tool === 'string' && typeof p.since === 'number')
+    v.scope.allowPlugins.length > 64 ||
+    v.scope.allowTools.length > 128 ||
+    v.scope.allowTags.length > 64
   )
     return false
-  if (!Array.isArray(v.denied) || !v.denied.every((p) => isRecord(p) && typeof p.tool === 'string'))
-    return false
   if (
-    !Array.isArray(v.suppressed) ||
-    !v.suppressed.every(
-      (p) => isRecord(p) && typeof p.tool === 'string' && typeof p.until === 'number',
+    !v.scope.allowPlugins.every((p) => PLUGIN_ID_RE.test(p)) ||
+    !v.scope.allowTools.every((t) => TOOL_NAME_RE.test(t)) ||
+    !v.scope.allowTags.every((t) => TAG_RE.test(t))
+  )
+    return false
+  if (v.scope.restrict) {
+    if (v.scope.allowPlugins.length + v.scope.allowTools.length + v.scope.allowTags.length === 0)
+      return false
+  }
+  if (!Array.isArray(v.pinned) || v.pinned.length > PROFILE_MAX_PINNED) return false
+  if (
+    !v.pinned.every(
+      (p) =>
+        isRecord(p) &&
+        typeof p.tool === 'string' &&
+        TOOL_NAME_RE.test(p.tool) &&
+        typeof p.since === 'number' &&
+        Number.isFinite(p.since) &&
+        (p.source === undefined ||
+          p.source === 'manual' ||
+          p.source === 'auto' ||
+          p.source === 'adopted'),
     )
   )
     return false
+  if (!Array.isArray(v.denied) || v.denied.length > PROFILE_MAX_DENIED) return false
   if (
-    !Array.isArray(v.suggestions) ||
-    !v.suggestions.every((p) => isRecord(p) && typeof p.tool === 'string')
+    !v.denied.every(
+      (p) =>
+        isRecord(p) &&
+        typeof p.tool === 'string' &&
+        TOOL_NAME_RE.test(p.tool) &&
+        (p.source === undefined || typeof p.source === 'string') &&
+        (p.since === undefined || typeof p.since === 'number'),
+    )
+  )
+    return false
+  if (!Array.isArray(v.suppressed) || v.suppressed.length > MAX_SUPPRESSED) return false
+  if (
+    !v.suppressed.every(
+      (p) =>
+        isRecord(p) &&
+        typeof p.tool === 'string' &&
+        TOOL_NAME_RE.test(p.tool) &&
+        typeof p.until === 'number' &&
+        Number.isFinite(p.until) &&
+        (p.strikes === undefined ||
+          (typeof p.strikes === 'number' &&
+            Number.isInteger(p.strikes) &&
+            p.strikes >= 0 &&
+            p.strikes <= 8)),
+    )
+  )
+    return false
+  if (!Array.isArray(v.suggestions) || v.suggestions.length > MAX_SUGGESTIONS) return false
+  if (
+    !v.suggestions.every(
+      (p) =>
+        isRecord(p) &&
+        typeof p.tool === 'string' &&
+        TOOL_NAME_RE.test(p.tool) &&
+        (p.calls === undefined || typeof p.calls === 'number') &&
+        (p.sessions === undefined || typeof p.sessions === 'number') &&
+        (p.at === undefined || typeof p.at === 'number'),
+    )
   )
     return false
   if (
@@ -69,7 +145,7 @@ export function isValidProfile(v: unknown): v is WorkspaceProfile {
     return false
   if (typeof v.revision !== 'number' || !Number.isInteger(v.revision) || v.revision < 1)
     return false
-  if (typeof v.updatedAt !== 'number') return false
+  if (typeof v.updatedAt !== 'number' || !Number.isFinite(v.updatedAt)) return false
   return true
 }
 
@@ -102,6 +178,7 @@ function parseStoreFile(text: string): ParsedFile {
   if (!isRecord(raw)) return { ok: false }
   if (raw.schemaVersion !== 1) return { ok: false }
   if (typeof raw.updatedAt !== 'number' || !Array.isArray(raw.profiles)) return { ok: false }
+  if (raw.profiles.length > MAX_PROFILES) return { ok: false }
   if (typeof raw.checksum !== 'string') return { ok: false }
   if (!raw.profiles.every(isValidProfile)) return { ok: false }
   const expected = profileChecksum({
@@ -129,29 +206,26 @@ export function resolveStoreDir(configured: string, env: NodeJS.ProcessEnv = pro
   return resolve(dshHome, trimmed)
 }
 
-async function readText(path: string): Promise<string | null> {
+async function readCandidate(path: string): Promise<{ text: string | null; bad: boolean }> {
   try {
-    return await fs.readFile(path, 'utf8')
+    const st = await fs.stat(path)
+    if (!st.isFile() || st.size > MAX_STORE_BYTES) return { text: null, bad: true }
+    return { text: await fs.readFile(path, 'utf8'), bad: false }
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code
-    if (code === 'ENOENT') return null
-    throw err
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { text: null, bad: false }
+    return { text: null, bad: true }
   }
 }
 
-/** 加载工作空间存储：主文件 → .bak → 空（degraded 标记）。 */
+/** 加载工作空间存储：主文件 → .bak → 空（degraded 标记）；超 1 MiB / 非普通文件视为损坏候选。 */
 export async function loadWorkspaceStore(dir: string): Promise<LoadResult> {
   const mainPath = join(dir, STORE_FILE)
   const bakPath = join(dir, BACKUP_FILE)
-  let mainText: string | null = null
-  let bakText: string | null = null
-  try {
-    mainText = await readText(mainPath)
-    bakText = await readText(bakPath)
-  } catch {
-    return { profiles: [], degraded: 'reset', existed: true }
-  }
-  const existed = mainText !== null || bakText !== null
+  const mainRes = await readCandidate(mainPath)
+  const bakRes = await readCandidate(bakPath)
+  const mainText = mainRes.text
+  const bakText = bakRes.text
+  const existed = mainText !== null || bakText !== null || mainRes.bad || bakRes.bad
   if (mainText !== null) {
     const parsed = parseStoreFile(mainText)
     if (parsed.ok && parsed.profiles)
@@ -185,7 +259,7 @@ async function acquireLock(lockPath: string): Promise<boolean> {
   const deadline = Date.now() + LOCK_WAIT_MS
   for (;;) {
     try {
-      const fh = await fs.open(lockPath, 'wx')
+      const fh = await fs.open(lockPath, 'wx', 0o600)
       await fh.writeFile(JSON.stringify({ pid: process.pid, ts: Date.now() }))
       await fh.close()
       return true
@@ -227,9 +301,8 @@ export function persistWorkspaceStore(
     )
     let locked = false
     try {
-      await fs.mkdir(dirname(mainPath), { recursive: true })
-      locked = await acquireLock(lockPath)
-      if (!locked) return { ok: false, reason: 'lock-timeout' }
+      // v1.9：先检查总大小上限（1 MiB），超限不落盘（由上层映射 GW-E-309 并审计）
+      if (profiles.length > MAX_PROFILES) return { ok: false, reason: 'too-many-profiles' }
       const payload = {
         schemaVersion: 1 as const,
         updatedAt,
@@ -237,7 +310,14 @@ export function persistWorkspaceStore(
         checksum: profileChecksum({ schemaVersion: 1, updatedAt, profiles }),
       }
       const text = JSON.stringify(payload, null, 2)
-      const fh = await fs.open(tmpPath, 'w')
+      if (Buffer.byteLength(text, 'utf8') > MAX_STORE_BYTES)
+        return { ok: false, reason: 'store-too-large' }
+      await fs.mkdir(dirname(mainPath), { recursive: true, mode: 0o700 })
+      // POSIX 权限收紧（Windows 忽略 mode；失败不阻断）
+      await fs.chmod(dirname(mainPath), 0o700).catch(() => {})
+      locked = await acquireLock(lockPath)
+      if (!locked) return { ok: false, reason: 'lock-timeout' }
+      const fh = await fs.open(tmpPath, 'w', 0o600)
       try {
         await fh.writeFile(text, 'utf8')
         await fh.sync()
@@ -247,14 +327,15 @@ export function persistWorkspaceStore(
       // 备份当前主文件（若主文件有效）；主文件损坏时保留已有 .bak，避免把最后可用备份覆盖为坏文件
       let mainValid = false
       try {
-        const current = await readText(mainPath)
-        mainValid = current !== null && parseStoreFile(current).ok
+        const current = await readCandidate(mainPath)
+        mainValid = current.text !== null && parseStoreFile(current.text).ok
       } catch {
         mainValid = false
       }
       if (mainValid) {
         try {
           await fs.copyFile(mainPath, bakPath)
+          await fs.chmod(bakPath, 0o600).catch(() => {})
         } catch (err) {
           if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
             // 备份失败仍可继续：主文件替换后由校验保证有效性
@@ -262,6 +343,7 @@ export function persistWorkspaceStore(
         }
       }
       await fs.rename(tmpPath, mainPath)
+      await fs.chmod(mainPath, 0o600).catch(() => {})
       return { ok: true }
     } catch (err) {
       await fs.rm(tmpPath, { force: true }).catch(() => {})

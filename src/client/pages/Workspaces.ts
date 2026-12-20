@@ -1,11 +1,19 @@
 /**
  * 工作空间页（v1.3/v1.4）：选择器、继承/自定义、按插件分组三态矩阵（虚拟滚动 + 全键盘）、
- * scope 折叠区、自动拉取建议、本地同构预览、粘性保存栏、409/611 处理、草稿期间暂停轮询。
+ * scope 折叠区、自动拉取建议、本地同构预览（v1.9：150ms 去抖服务端预览 + 本地回退）、粘性保存栏、409/611 处理、草稿期间暂停轮询。
  */
 import { h, useE, useM, useR, useS, type ReactElement } from '../react.js'
 import { t } from '../i18n/dict.js'
 import { reasonLabel } from '../i18n/reasons.js'
-import { API, apiGet, apiWrite, errorText, isAborted, workspacePath } from '../api.js'
+import {
+  API,
+  apiGet,
+  apiPreviewWorkspace,
+  apiWrite,
+  errorText,
+  isAborted,
+  workspacePath,
+} from '../api.js'
 import {
   Badge,
   Button,
@@ -117,6 +125,22 @@ function normalizeScope(s: WorkspaceScope): WorkspaceScope {
     allowPlugins: uniq(s.allowPlugins),
     allowTools: uniq(s.allowTools),
     allowTags: uniq(s.allowTags),
+  }
+}
+
+function patchFromDraft(d: Draft): {
+  mode: WorkspaceMode
+  scope: WorkspaceScope
+  pinned: string[]
+  denied: string[]
+  autoPull: { mode: AutoPullMode }
+} {
+  return {
+    mode: d.mode,
+    scope: normalizeScope(d.scope),
+    pinned: d.pinned.filter((n) => !d.denied.includes(n)),
+    denied: d.denied.filter((n) => !d.pinned.includes(n)),
+    autoPull: { mode: d.autoPullMode },
   }
 }
 
@@ -278,6 +302,9 @@ export function WorkspacesPage(props: {
   const [confirmDelete, setConfirmDelete] = useS(false)
   const [focusIdx, setFocusIdx] = useS(0)
   const [scrollTop, setScrollTop] = useS(0)
+  const [serverPreview, setServerPreview] = useS<{ key: string; data: WorkspacePreview } | null>(
+    null,
+  )
   const listRef = useR<HTMLDivElement | null>(null)
   const loadedRef = useR(false)
 
@@ -419,13 +446,7 @@ export function WorkspacesPage(props: {
     if (!validateDraft(draft)) return
     setSaving(true)
     const idx = detail.index
-    const body = {
-      mode: draft.mode,
-      scope: normalizeScope(draft.scope),
-      pinned: draft.pinned.filter((n) => !draft.denied.includes(n)),
-      denied: draft.denied.filter((n) => !draft.pinned.includes(n)),
-      autoPull: { mode: draft.autoPullMode },
-    }
+    const body = patchFromDraft(draft)
     apiWrite<WorkspaceDetail>('PUT', workspacePath(idx), body, { ifMatch: baselineRev })
       .then((d) => {
         if (selectedRef.current === idx) applyDetail(d)
@@ -646,11 +667,41 @@ export function WorkspacesPage(props: {
     return out
   }, [grouped])
 
-  const preview = useM<WorkspacePreview | null>(() => {
+  const previewKey = useM(
+    () => (detail && draft && dirty ? JSON.stringify(patchFromDraft(draft)) : ''),
+    [detail, draft, dirty],
+  )
+  const detailIndex = detail?.index ?? ''
+  // v1.9：草稿变化后 150ms 去抖调用服务端 preview（与网关 projectPreview 同源），失败/加载期间回退本地计算
+  useE(() => {
+    if (detailIndex === '' || previewKey === '' || !draft) return
+    let cancelled = false
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => {
+      apiPreviewWorkspace<WorkspacePreview>(detailIndex, patchFromDraft(draft), {
+        signal: ctrl.signal,
+      })
+        .then((data) => {
+          if (!cancelled) setServerPreview({ key: previewKey, data })
+        })
+        .catch((err) => {
+          if (!cancelled && !isAborted(err)) setServerPreview(null)
+        })
+    }, 150)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+      ctrl.abort()
+    }
+  }, [previewKey, detailIndex])
+
+  const localPreview = useM<WorkspacePreview | null>(() => {
     if (!detail) return null
-    if (!draft) return detail.preview
+    if (!draft || !dirty) return detail.preview
     return computePreview(detail, draft, limits)
-  }, [detail, draft, limits])
+  }, [detail, draft, limits, dirty])
+  const preview =
+    serverPreview !== null && serverPreview.key === previewKey ? serverPreview.data : localPreview
 
   // 虚拟窗口（focusIdx 始终包含在渲染窗口内）
   const visibleCount = Math.ceil(VIEWPORT_H / ROW_H) + 10

@@ -36,7 +36,7 @@ import { WorkspaceManager, type ResolvedWorkspace } from '../workspace/manager.j
 import { hashKey, sessionHash } from '../workspace/usage.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.8.0'
+const VERSION = '1.9.0'
 const HINT_CAP = 16
 const PROBE_BASE_MS = 60_000
 const PROBE_MAX_MS = 600_000
@@ -183,6 +183,7 @@ export class GatewayCore implements ToolGatewayService {
   private usageCounter = 0
   private inited: Promise<void> | null = null
   private cfgApplyHook?: (next: Config) => void
+  private readonly configUpdatedHooks: Array<(next: Config, prev: Config) => void> = []
   private adapterDegraded = false
   private degradedReason: string | undefined
   private nextProbeAt = 0
@@ -251,15 +252,31 @@ export class GatewayCore implements ToolGatewayService {
   /** 启动/热更新配置（内部：已校验）。 */
   applyNormalizedConfig(next: Config, revision: number): void {
     const workspaceChanged = JSON.stringify(this.cfg.workspace) !== JSON.stringify(next.workspace)
-    const modeChanged = this.cfg.mode !== next.mode
+    const modeChanged = this.effectiveModeOf(this.cfg) !== this.effectiveModeOf(next)
     this.cfg = next
     this.configRevision = revision
     this.pool.setConfig(next)
     this.onConfigApplied(workspaceChanged, modeChanged)
   }
 
+  /** v1.9：dispatch-proxy 尚未实现（v2.0 路线），执行层明确回退为 scope-restrict，避免状态与实际不一致。 */
+  private effectiveModeOf(cfg: Config): 'scope-restrict' | 'observe-only' {
+    return cfg.mode === 'observe-only' ? 'observe-only' : 'scope-restrict'
+  }
+
+  effectiveMode(): 'scope-restrict' | 'observe-only' {
+    return this.effectiveModeOf(this.cfg)
+  }
+
   /** 面板 PUT /config：合并→校验→应用；返回错误路径列表（失败不改动）。 */
-  patchConfig(patch: unknown): { ok: boolean; errors: string[]; config?: Config } {
+  patchConfig(patch: unknown): {
+    ok: boolean
+    errors: string[]
+    config?: Config
+    warnings?: string[]
+  } {
+    const prevStoreDir = this.cfg.workspace.storeDir
+    const prevConfig = this.cfg
     const res = normalizeConfig(patch, this.cfg)
     if (!res.ok) return { ok: false, errors: res.errors }
     this.configRevision += 1
@@ -269,12 +286,43 @@ export class GatewayCore implements ToolGatewayService {
       actor: 'user',
       detail: { revision: this.configRevision },
     })
+    const warnings: string[] = []
+    if (prevStoreDir !== res.config.workspace.storeDir) {
+      warnings.push('WORKSPACE_STORE_DIR_RESTART_REQUIRED')
+      this.auditLog.push({
+        kind: 'config_restart_required',
+        actor: 'system',
+        detail: { field: 'workspace.storeDir' },
+      })
+    }
     try {
       this.cfgApplyHook?.(res.config)
     } catch {
       this.metrics.inc('config_apply_hook_failed_total')
     }
-    return { ok: true, errors: [], config: res.config }
+    const hooks = this.configUpdatedHooks.slice()
+    for (const hook of hooks) {
+      try {
+        hook(res.config, prevConfig)
+      } catch {
+        this.metrics.inc('config_apply_hook_failed_total')
+      }
+    }
+    return {
+      ok: true,
+      errors: [],
+      config: res.config,
+      ...(warnings.length > 0 ? { warnings } : {}),
+    }
+  }
+
+  /** v1.9：订阅热更新后的配置（用于 statusToolEnabled 等需要动态注册/注销宿主能力的字段）。 */
+  onConfigUpdated(fn: (next: Config, prev: Config) => void): () => void {
+    this.configUpdatedHooks.push(fn)
+    return () => {
+      const i = this.configUpdatedHooks.indexOf(fn)
+      if (i >= 0) this.configUpdatedHooks.splice(i, 1)
+    }
   }
 
   // —— 插件可见：声明与可用性 ——
@@ -379,8 +427,9 @@ export class GatewayCore implements ToolGatewayService {
     this.views.set(key, ws.view)
 
     // 半开探测：降级后仅在退避到期时重试 restrict；成功恢复 scope-restrict 并审计 adapter_restored
-    if (this.adapterDegraded && this.cfg.enabled && this.cfg.mode !== 'observe-only') {
-      if (this.now() >= this.nextProbeAt) this.tryProbeDegraded(agent, entry, ws.view)
+    let probed = false
+    if (this.adapterDegraded && this.cfg.enabled && this.effectiveMode() !== 'observe-only') {
+      if (this.now() >= this.nextProbeAt) probed = this.tryProbeDegraded(agent, entry, ws.view)
     }
 
     // —— workspaceStep（12 A14）：首步/切换冻结快照；收紧由 decideStep [3] 对账 ——
@@ -451,21 +500,24 @@ export class GatewayCore implements ToolGatewayService {
     this.lastDecisions.set(key, decision)
 
     // —— 适配层：可见集变化时重施 restrict；降级中仅由半开探测恢复 ——
-    let applied = false
-    if (
+    // v1.9：半开探测成功即视为已应用当前状态（修复恢复后 appliedFingerprint 永久滞留旧值）
+    const needsApply =
       !this.adapterDegraded &&
       (decision.changed ||
         firstStep ||
         switched ||
         !rt.restrictionActive ||
-        rt.adapterMode !== this.cfg.mode)
-    ) {
-      applied = this.applyVisibility(entry, agent, ws.view)
-    }
-    // 失败/降级不提交 applied*（12 A6）：保持旧指纹，下一步继续重试
-    if (!applied && (this.adapterDegraded || this.cfg.mode !== 'observe-only')) {
+        rt.adapterMode !== this.effectiveMode())
+    let applied = probed
+    if (needsApply) applied = this.applyVisibility(entry, agent, ws.view)
+    // 失败/降级不提交 applied* / 指纹统计（12 A6）：仅在真正需要应用却失败、或降级中探测未恢复时回滚，
+    // 避免正常缓存命中步被误回滚，也避免降级多步期间每步重复判定指纹变化
+    const applyFailed = (needsApply && !applied) || (this.adapterDegraded && !probed)
+    if (applyFailed && this.effectiveMode() !== 'observe-only') {
       merged.appliedFingerprint = state.appliedFingerprint
       merged.appliedNames = state.appliedNames ? [...state.appliedNames] : null
+      merged.fingerprintChanges = state.fingerprintChanges
+      merged.cacheHitStreak = state.cacheHitStreak
     }
     rt.snapshotFrozen = true
     rt.pendingReconcile = false
@@ -534,7 +586,9 @@ export class GatewayCore implements ToolGatewayService {
     if (boundKey) {
       this.workspace.releaseSession(entry.index)
       try {
-        await this.workspace.evaluateAutoPull(boundKey, entry.index)
+        const outcome = await this.workspace.evaluateAutoPull(boundKey, entry.index)
+        if (outcome.demoted.length > 0)
+          this.metrics.inc('auto_pull_demoted_total', undefined, outcome.demoted.length)
       } catch {
         this.metrics.inc('auto_pull_failed_total')
       }
@@ -547,7 +601,7 @@ export class GatewayCore implements ToolGatewayService {
    */
   onConfigApplied(workspaceChanged = false, modeChanged = false): void {
     this.views.clear()
-    const observeOnly = !this.cfg.enabled || this.cfg.mode === 'observe-only'
+    const observeOnly = !this.cfg.enabled || this.effectiveMode() === 'observe-only'
     if (observeOnly) {
       this.adapterDegraded = false
       this.degradedReason = undefined
@@ -681,7 +735,7 @@ export class GatewayCore implements ToolGatewayService {
 
     // 放行：活跃；未纳管 pass-through；observe-only
     if (state.activeSet.has(name)) return { allow: true }
-    if (this.cfg.mode === 'observe-only') return { allow: true }
+    if (this.effectiveMode() === 'observe-only') return { allow: true }
     if (this.cfg.unmanagedPolicy === 'pass-through' && (!rec || rec.manifestStatus !== 'managed')) {
       if (custom && view && (view.denied.has(name) || !view.allowed.has(name))) {
         // 工作空间禁止/范围外对未纳管工具同样生效
@@ -691,15 +745,15 @@ export class GatewayCore implements ToolGatewayService {
     }
 
     let code: BlockCode
-    // 原因优先级严格遵循 03 §3.1：NOT_REGISTERED → UNAVAILABLE → USER_DENIED → WORKSPACE_DENIED → SCOPE → SUSPENDED → MANUAL_ONLY
+    // 原因优先级严格遵循 03 §3.1：NOT_REGISTERED → UNAVAILABLE → USER_DENIED → WORKSPACE_DENIED → SCOPE → SUSPENDED → UNMANAGED → MANUAL_ONLY
     if (!rec || !rec.registered) code = 'NOT_REGISTERED'
     else if (rec.availability !== null && !rec.availability.available) code = 'UNAVAILABLE'
     else if (state.denied.has(name)) code = 'USER_DENIED'
     else if (custom && view && view.denied.has(name)) code = 'WORKSPACE_DENIED'
     else if (custom && view && !view.allowed.has(name)) code = 'WORKSPACE_SCOPE_BLOCKED'
+    else if (state.suspended.has(name)) code = 'SUSPENDED'
     else if (this.cfg.unmanagedPolicy === 'deny' && rec.manifestStatus !== 'managed')
       code = 'UNMANAGED'
-    else if (state.suspended.has(name)) code = 'SUSPENDED'
     else if (rec.manifest?.hints?.unlockPolicy === 'manual') code = 'MANUAL_ONLY'
     else code = 'NOT_REGISTERED'
     // 反馈队列只收「纳管、可用、非 manual、非用户/工作空间禁止、非范围外」的候选（12 表 feedbackQueue；防队列污染）
@@ -827,7 +881,7 @@ export class GatewayCore implements ToolGatewayService {
     if (
       this.adapterDegraded ||
       rt.adapterMode !== 'scope-restrict' ||
-      this.cfg.mode === 'observe-only'
+      this.effectiveMode() === 'observe-only'
     )
       return
     const hostNames = this.readHostVisibleNames(agent)
@@ -878,17 +932,17 @@ export class GatewayCore implements ToolGatewayService {
     agent: AgentLike,
     entry: SessionEntry,
     view: WorkspaceView | null,
-  ): void {
+  ): boolean {
     if (!this.capabilities.restrict) {
       this.degradeProbeFailed(entry)
-      return
+      return false
     }
     const rt = entry.runtime
     const { visible, allNames } = this.computeVisible(entry, view)
     const res = this.adapter.applyRestriction(agent.ctx?.tools, visible, allNames)
     if (!res.ok) {
       this.degradeProbeFailed(entry)
-      return
+      return false
     }
     const attempts = this.probeAttempt + 1
     this.disposeAdapter(rt)
@@ -916,6 +970,7 @@ export class GatewayCore implements ToolGatewayService {
       other.runtime.restrictionActive = false
       other.runtime.verifyPending = null
     }
+    return true
   }
 
   private applyVisibility(
@@ -924,7 +979,7 @@ export class GatewayCore implements ToolGatewayService {
     view: WorkspaceView | null,
   ): boolean {
     const rt = entry.runtime
-    if (this.cfg.mode === 'observe-only') {
+    if (this.effectiveMode() === 'observe-only') {
       this.disposeAdapter(rt)
       rt.adapterMode = 'observe-only'
       entry.state.adapterMode = 'observe-only'
@@ -1281,7 +1336,7 @@ export class GatewayCore implements ToolGatewayService {
     const sessionEntry = agentId ? this.sessions.get(agentId) : undefined
     const sessionView = agentId ? this.views.get(agentId) : undefined
     const adapterDegradedActive =
-      this.adapterDegraded && this.cfg.enabled && this.cfg.mode !== 'observe-only'
+      this.adapterDegraded && this.cfg.enabled && this.effectiveMode() !== 'observe-only'
     const wsDegraded = wsState.degraded !== 'none'
     const degradedReason = adapterDegradedActive
       ? (this.degradedReason ?? 'RESTRICT_FAILED')
@@ -1294,6 +1349,7 @@ export class GatewayCore implements ToolGatewayService {
         apiVersion: this.apiVersion,
         enabled: this.cfg.enabled,
         mode: this.cfg.mode,
+        effectiveMode: this.effectiveMode(),
         degraded: adapterDegradedActive || wsDegraded,
         ...(degradedReason ? { degradedReason } : {}),
         ...(adapterDegradedActive
@@ -1314,6 +1370,7 @@ export class GatewayCore implements ToolGatewayService {
         unmanaged: pool.unmanagedCount,
         pending: pool.pendingCount,
         overflow: pool.overflow,
+        overflowNames: [...pool.overflowNames],
         tokenEstimateTotal: pool.totalTokens,
       },
       sessions: entries.map((e) => {
@@ -1457,6 +1514,7 @@ export class GatewayCore implements ToolGatewayService {
     errors?: string[]
     revision?: number
     config?: Record<string, unknown>
+    warnings?: string[]
   } {
     if (!Number.isInteger(opts.ifMatch) || opts.ifMatch !== this.configRevision) {
       return { ok: false, code: 'GW-E-605', revision: this.configRevision }
@@ -1467,6 +1525,7 @@ export class GatewayCore implements ToolGatewayService {
       ok: true,
       revision: this.configRevision,
       config: cloneJson(this.cfg as unknown as Record<string, unknown>),
+      ...(res.warnings ? { warnings: res.warnings } : {}),
     }
   }
 
