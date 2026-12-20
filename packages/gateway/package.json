@@ -1,0 +1,47 @@
+{
+  "name": "dsh-tool-gateway",
+  "version": "1.4.0",
+  "description": "DSH tool gateway: workspace-scoped minimal tool sets, progressive disclosure, dynamic filtering and cache-first visibility control.",
+  "license": "MIT",
+  "author": "xuanyuanchumo",
+  "files": [
+    "lib",
+    "dsh-plugin.json",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./contracts": {
+      "types": "./lib/contracts.d.ts",
+      "default": "./lib/contracts.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "vp pack && tsc -p tsconfig.build.json",
+    "check": "vp check && tsc -p tsconfig.json --noEmit",
+    "test": "vp test run"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.0",
+    "@deepseek-ai/dsh-tools": ">=0.2.3-alpha.2",
+    "@deepseek-ai/schemastery": "^3.18.5"
+  },
+  "engines": {
+    "dsh": ">=0.2.3-alpha.2",
+    "node": ">=24.11.0"
+  },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

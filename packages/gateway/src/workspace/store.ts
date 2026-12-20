@@ -1,0 +1,264 @@
+import { promises as fs } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
+import type { WorkspaceProfile } from '../contracts.js'
+import { sha256Hex } from '../cache/sha256.js'
+import { canonicalize } from '../util/canonical.js'
+
+export const STORE_FILE = 'workspaces.json'
+export const BACKUP_FILE = 'workspaces.json.bak'
+export const LOCK_FILE = 'workspaces.lock'
+export const USAGE_FILE = 'workspace-usage.json'
+const LOCK_STALE_MS = 30_000
+const LOCK_WAIT_MS = 1500
+
+export type DegradedState = 'none' | 'backup' | 'reset'
+
+export interface LoadResult {
+  profiles: WorkspaceProfile[]
+  degraded: DegradedState
+  /** 存储目录或主文件存在（用于区分全新安装与存储丢失）。 */
+  existed: boolean
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v)
+}
+
+function isStringArray(v: unknown): v is string[] {
+  return Array.isArray(v) && v.every((x) => typeof x === 'string')
+}
+
+/** 粗校验持久化 profile（损坏回退用；严格校验在 PUT 时完成）。 */
+export function isValidProfile(v: unknown): v is WorkspaceProfile {
+  if (!isRecord(v)) return false
+  if (v.schemaVersion !== 1) return false
+  if (typeof v.key !== 'string' || !(v.key.startsWith('L:') || v.key.startsWith('H:'))) return false
+  if (!isStringArray(v.roots)) return false
+  if (v.mode !== 'inherit' && v.mode !== 'custom') return false
+  if (!isRecord(v.scope) || typeof v.scope.restrict !== 'boolean') return false
+  if (
+    !isStringArray(v.scope.allowPlugins) ||
+    !isStringArray(v.scope.allowTools) ||
+    !isStringArray(v.scope.allowTags)
+  )
+    return false
+  if (
+    !Array.isArray(v.pinned) ||
+    !v.pinned.every((p) => isRecord(p) && typeof p.tool === 'string' && typeof p.since === 'number')
+  )
+    return false
+  if (!Array.isArray(v.denied) || !v.denied.every((p) => isRecord(p) && typeof p.tool === 'string'))
+    return false
+  if (
+    !Array.isArray(v.suppressed) ||
+    !v.suppressed.every(
+      (p) => isRecord(p) && typeof p.tool === 'string' && typeof p.until === 'number',
+    )
+  )
+    return false
+  if (
+    !Array.isArray(v.suggestions) ||
+    !v.suggestions.every((p) => isRecord(p) && typeof p.tool === 'string')
+  )
+    return false
+  if (
+    !isRecord(v.autoPull) ||
+    (v.autoPull.mode !== 'off' && v.autoPull.mode !== 'suggest' && v.autoPull.mode !== 'auto')
+  )
+    return false
+  if (typeof v.revision !== 'number' || !Number.isInteger(v.revision) || v.revision < 1)
+    return false
+  if (typeof v.updatedAt !== 'number') return false
+  return true
+}
+
+export function profileChecksum(payload: {
+  schemaVersion: 1
+  updatedAt: number
+  profiles: readonly WorkspaceProfile[]
+}): string {
+  return sha256Hex(
+    canonicalize({
+      schemaVersion: payload.schemaVersion,
+      updatedAt: payload.updatedAt,
+      profiles: payload.profiles,
+    }),
+  )
+}
+
+interface ParsedFile {
+  ok: boolean
+  profiles?: WorkspaceProfile[]
+}
+
+function parseStoreFile(text: string): ParsedFile {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    return { ok: false }
+  }
+  if (!isRecord(raw)) return { ok: false }
+  if (raw.schemaVersion !== 1) return { ok: false }
+  if (typeof raw.updatedAt !== 'number' || !Array.isArray(raw.profiles)) return { ok: false }
+  if (typeof raw.checksum !== 'string') return { ok: false }
+  if (!raw.profiles.every(isValidProfile)) return { ok: false }
+  const expected = profileChecksum({
+    schemaVersion: 1,
+    updatedAt: raw.updatedAt,
+    profiles: raw.profiles as WorkspaceProfile[],
+  })
+  if (expected !== raw.checksum) return { ok: false }
+  return { ok: true, profiles: raw.profiles as WorkspaceProfile[] }
+}
+
+export function defaultBaseDir(env: NodeJS.ProcessEnv = process.env): string {
+  const dshHome =
+    env.DSH_HOME && env.DSH_HOME.trim() ? env.DSH_HOME.trim() : join(homedir(), '.dsh')
+  return join(dshHome, 'tool-gateway')
+}
+
+/** storeDir 解析：配置目录（相对路径视为相对 ~/.dsh）或 `<DSH_HOME>/tool-gateway`。 */
+export function resolveStoreDir(configured: string, env: NodeJS.ProcessEnv = process.env): string {
+  if (!configured || !configured.trim()) return defaultBaseDir(env)
+  const trimmed = configured.trim()
+  if (isAbsolute(trimmed)) return trimmed
+  const dshHome =
+    env.DSH_HOME && env.DSH_HOME.trim() ? env.DSH_HOME.trim() : join(homedir(), '.dsh')
+  return resolve(dshHome, trimmed)
+}
+
+async function readText(path: string): Promise<string | null> {
+  try {
+    return await fs.readFile(path, 'utf8')
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code
+    if (code === 'ENOENT') return null
+    throw err
+  }
+}
+
+/** 加载工作空间存储：主文件 → .bak → 空（degraded 标记）。 */
+export async function loadWorkspaceStore(dir: string): Promise<LoadResult> {
+  const mainPath = join(dir, STORE_FILE)
+  const bakPath = join(dir, BACKUP_FILE)
+  let mainText: string | null = null
+  let bakText: string | null = null
+  try {
+    mainText = await readText(mainPath)
+    bakText = await readText(bakPath)
+  } catch {
+    return { profiles: [], degraded: 'reset', existed: true }
+  }
+  const existed = mainText !== null || bakText !== null
+  if (mainText !== null) {
+    const parsed = parseStoreFile(mainText)
+    if (parsed.ok && parsed.profiles)
+      return { profiles: parsed.profiles, degraded: 'none', existed: true }
+  }
+  if (bakText !== null) {
+    const parsed = parseStoreFile(bakText)
+    if (parsed.ok && parsed.profiles)
+      return { profiles: parsed.profiles, degraded: 'backup', existed: true }
+  }
+  if (!existed) return { profiles: [], degraded: 'none', existed: false }
+  return { profiles: [], degraded: 'reset', existed: true }
+}
+
+// —— 进程内写队列（跨调用串行；多进程由 .lock 协调） ——
+let writeChain: Promise<unknown> = Promise.resolve()
+function enqueue<T>(task: () => Promise<T>): Promise<T> {
+  const run = writeChain.then(task, task)
+  writeChain = run.then(
+    () => undefined,
+    () => undefined,
+  )
+  return run
+}
+
+async function sleep(ms: number): Promise<void> {
+  await new Promise((r) => setTimeout(r, ms))
+}
+
+async function acquireLock(lockPath: string): Promise<boolean> {
+  const deadline = Date.now() + LOCK_WAIT_MS
+  for (;;) {
+    try {
+      const fh = await fs.open(lockPath, 'wx')
+      await fh.writeFile(JSON.stringify({ pid: process.pid, ts: Date.now() }))
+      await fh.close()
+      return true
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') return false
+      try {
+        const st = await fs.stat(lockPath)
+        if (Date.now() - st.mtimeMs > LOCK_STALE_MS) {
+          await fs.rm(lockPath, { force: true })
+          continue
+        }
+      } catch {
+        continue // 锁刚被释放
+      }
+      if (Date.now() >= deadline) return false
+      await sleep(25)
+    }
+  }
+}
+
+export type PersistResult = { ok: true } | { ok: false; reason: string }
+
+/**
+ * 原子写：tmp 写入 + fsync + 现主文件备份为 .bak + rename。
+ * 失败不改动现有主文件；返回错误供上层映射 GW-E-611（不提交内存）。
+ */
+export function persistWorkspaceStore(
+  dir: string,
+  profiles: readonly WorkspaceProfile[],
+  updatedAt: number,
+): Promise<PersistResult> {
+  return enqueue(async () => {
+    const mainPath = join(dir, STORE_FILE)
+    const bakPath = join(dir, BACKUP_FILE)
+    const lockPath = join(dir, LOCK_FILE)
+    const tmpPath = join(
+      dir,
+      `.workspaces.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`,
+    )
+    let locked = false
+    try {
+      await fs.mkdir(dirname(mainPath), { recursive: true })
+      locked = await acquireLock(lockPath)
+      if (!locked) return { ok: false, reason: 'lock-timeout' }
+      const payload = {
+        schemaVersion: 1 as const,
+        updatedAt,
+        profiles: profiles as WorkspaceProfile[],
+        checksum: profileChecksum({ schemaVersion: 1, updatedAt, profiles }),
+      }
+      const text = JSON.stringify(payload, null, 2)
+      const fh = await fs.open(tmpPath, 'w')
+      try {
+        await fh.writeFile(text, 'utf8')
+        await fh.sync()
+      } finally {
+        await fh.close()
+      }
+      // 备份当前主文件（若有）后再替换
+      try {
+        await fs.copyFile(mainPath, bakPath)
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+          // 备份失败仍可继续：主文件替换后由校验保证有效性
+        }
+      }
+      await fs.rename(tmpPath, mainPath)
+      return { ok: true }
+    } catch (err) {
+      await fs.rm(tmpPath, { force: true }).catch(() => {})
+      return { ok: false, reason: (err as NodeJS.ErrnoException).code ?? 'write-failed' }
+    } finally {
+      if (locked) await fs.rm(lockPath, { force: true }).catch(() => {})
+    }
+  })
+}

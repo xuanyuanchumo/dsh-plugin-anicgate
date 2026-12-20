@@ -1,0 +1,329 @@
+import type { Blocked, Reason } from '../contracts.js'
+import type { Config } from '../config.js'
+import { fingerprint as computeFingerprint } from '../cache/fingerprint.js'
+import type {
+  BlockCode,
+  Candidate,
+  Decision,
+  PoolSnapshot,
+  SessionState,
+  SessionStatePatch,
+  StepContext,
+} from '../model/types.js'
+import type { WorkspaceView } from '../workspace/types.js'
+import { cmpStr, dedupe, diffSet, sameStringSet } from '../util/text.js'
+import { resolveBase } from './base.js'
+import { scoreCandidates } from './keywords.js'
+
+export interface DecideInput {
+  state: SessionState
+  pool: PoolSnapshot
+  texts: readonly string[]
+  cfg: Config
+  ctx: StepContext
+}
+
+function tokensOf(pool: PoolSnapshot, active: ReadonlySet<string>): number {
+  let sum = 0
+  for (const n of active) sum += pool.byName.get(n)?.tokens ?? 0
+  return sum
+}
+
+/**
+ * 纯函数步进决策（12 A5，v1.3 工作空间感知）：
+ * 入 = (state, pool, texts, cfg, ctx{stepKey, now, ptc, workspaceView})；出 = Decision（无 IO、无宿主调用）。
+ * 优先级：denied > scope(w) > pinned(w) > base > 解锁；收紧即时对账、放宽仅新会话由 workspaceStep 负责。
+ */
+export function decideStep(input: DecideInput): Decision {
+  const { state, pool, cfg, ctx } = input
+  const view: WorkspaceView | null = ctx.workspaceView ?? null
+  const custom = view !== null && view.mode === 'custom'
+  const allowed: ReadonlySet<string> | null = custom ? view!.allowed : null
+  const reasons: Reason[] = []
+  const blocked: Blocked[] = []
+  const warnings: string[] = []
+
+  const active = new Set(state.activeSet)
+  const suspended = new Set(state.suspended)
+  const denied = new Set(state.denied)
+  if (view) for (const d of view.denied) denied.add(d)
+  const pinned = dedupe(state.pinnedSnapshot)
+
+  const relax = ctx.ptc && cfg.ptcPolicy === 'relax'
+  const activeBudget = relax ? Math.min(200, cfg.maxActiveTools * 2) : cfg.maxActiveTools
+  const tokenBudget = relax
+    ? Math.min(100000, Math.round(cfg.maxActiveTokens * 1.5))
+    : cfg.maxActiveTokens
+
+  // [1] base resolve (session_init / needBaseResolve / pool.version 变化)
+  let baseSet = state.baseSet
+  let structuralChanged = false
+  const needResolve =
+    state.steps === 0 || state.needBaseResolve || state.basePoolVersion !== pool.version
+  if (needResolve) {
+    const r = resolveBase(pool, cfg)
+    const changedBase = !sameStringSet(new Set(state.baseSet), new Set(r.baseSet))
+    baseSet = r.baseSet
+    if (state.steps === 0) reasons.push({ type: 'session_init' })
+    else if (changedBase) reasons.push({ type: 'base_union' })
+    if (changedBase) structuralChanged = true
+    for (const n of r.suspended) {
+      if (!pinned.includes(n)) {
+        suspended.add(n)
+        blocked.push({ name: n, code: 'SUSPENDED' })
+      }
+    }
+    for (const n of suspended) {
+      const rec = pool.byName.get(n)
+      if (!rec || !rec.registered || rec.availability === null || rec.availability.available) {
+        suspended.delete(n)
+        if (
+          rec?.registered &&
+          (rec.availability === null || rec.availability.available) &&
+          state.steps > 0
+        ) {
+          reasons.push({ type: 'base_restore', tool: n })
+        }
+      }
+    }
+  }
+
+  // [2] seed union: pinned(w) ∪ base，受 denied/scope/可用性约束
+  for (const n of dedupe([...pinned, ...baseSet])) {
+    if (denied.has(n)) continue
+    const rec = pool.byName.get(n)
+    if (!rec || !rec.registered) continue
+    if (rec.availability !== null && !rec.availability.available) {
+      if (!pinned.includes(n)) suspended.add(n)
+      continue
+    }
+    if (allowed !== null && !allowed.has(n)) continue
+    if (!active.has(n)) {
+      active.add(n)
+      structuralChanged = true
+    }
+  }
+
+  // [2.5] 工作空间 pinned 冲突进入 blocked（便于 explain / status 解释；不改变 seed 结果）
+  if (custom && view) {
+    for (const c of view.conflicts) {
+      if (
+        (c.code === 'WORKSPACE_PINNED_DENIED' || c.code === 'WORKSPACE_PINNED_OUT_OF_SCOPE') &&
+        !blocked.some((b) => b.name === c.tool && b.code === c.code)
+      ) {
+        blocked.push({ name: c.tool, code: c.code })
+      }
+    }
+  }
+
+  // [3] 对账：denied / 注销 / 不可用 / scope 外 → 移除
+  for (const n of active) {
+    if (denied.has(n)) {
+      active.delete(n)
+      structuralChanged = true
+      reasons.push({ type: 'manual_deny', tool: n })
+      continue
+    }
+    const rec = pool.byName.get(n)
+    if (!rec || !rec.registered) {
+      active.delete(n)
+      structuralChanged = true
+      reasons.push({ type: 'tool_unregistered', tool: n })
+      continue
+    }
+    if (rec.availability !== null && !rec.availability.available) {
+      active.delete(n)
+      suspended.add(n)
+      structuralChanged = true
+      reasons.push({ type: 'suspended_unavailable', tool: n })
+      continue
+    }
+    if (allowed !== null && !allowed.has(n)) {
+      active.delete(n)
+      structuralChanged = true
+      reasons.push({ type: 'workspace_reconcile', tool: n })
+    }
+  }
+
+  // [3.5] feedbackQueue → 解锁尝试：只接受已纳管且非 manual/denied；与自动解锁共享单步额度与预算；不受冷却
+  let unlockedCount = 0
+  let tokensNow = tokensOf(pool, active)
+  const manualOnly: string[] = []
+  const blockManual = (name: string): void => {
+    if (!manualOnly.includes(name)) manualOnly.push(name)
+    if (!blocked.some((b) => b.name === name && b.code === 'MANUAL_ONLY'))
+      blocked.push({ name, code: 'MANUAL_ONLY' })
+  }
+  let consumed = 0
+  for (const n of state.feedbackQueue) {
+    consumed += 1
+    const rec = pool.byName.get(n)
+    if (!rec || !rec.registered) {
+      blocked.push({ name: n, code: 'NOT_REGISTERED' })
+      continue
+    }
+    if (denied.has(n)) {
+      blocked.push({
+        name: n,
+        code: state.denied.has(n)
+          ? 'USER_DENIED'
+          : view?.denied.has(n)
+            ? 'WORKSPACE_DENIED'
+            : 'USER_DENIED',
+      })
+      continue
+    }
+    if (rec.availability !== null && !rec.availability.available) {
+      blocked.push({ name: n, code: 'UNAVAILABLE' })
+      continue
+    }
+    if (allowed !== null && !allowed.has(n)) {
+      blocked.push({ name: n, code: 'WORKSPACE_SCOPE_BLOCKED' })
+      continue
+    }
+    if (rec.manifestStatus !== 'managed') {
+      blocked.push({ name: n, code: 'UNMANAGED' })
+      continue
+    }
+    if (
+      rec.manifest?.hints?.unlockPolicy === 'manual' ||
+      rec.manifest?.hints?.autoUnlock === false ||
+      !cfg.autoUnlock
+    ) {
+      blockManual(n)
+      continue
+    }
+    if (active.has(n)) continue
+    if (unlockedCount >= cfg.maxUnlockPerStep) {
+      blocked.push({ name: n, code: 'STEP_CAP' })
+      continue
+    }
+    if (active.size >= activeBudget) {
+      blocked.push({ name: n, code: 'BLOCKED_BY_MAX_ACTIVE' })
+      continue
+    }
+    if (tokensNow + (rec.tokens ?? 0) > tokenBudget) {
+      blocked.push({ name: n, code: 'BLOCKED_BY_TOKEN_BUDGET' })
+      continue
+    }
+    active.add(n)
+    tokensNow += rec.tokens ?? 0
+    unlockedCount += 1
+    structuralChanged = true
+    reasons.push({ type: 'feedback_unlock', tool: n })
+  }
+
+  // [4] 候选打分
+  let candidates: Candidate[] = []
+  if (cfg.filterEnabled) {
+    const scored = scoreCandidates(pool, cfg, input.texts, {
+      allowed,
+      denied: state.denied,
+      workspaceDenied: view ? view.denied : new Set(),
+      active,
+      suspended,
+      workspaceCustom: custom,
+    })
+    candidates = scored.candidates
+    for (const m of scored.manualOnly) blockManual(m)
+    for (const b of scored.blocked) blocked.push(b)
+  } else {
+    warnings.push('FILTER_DISABLED')
+    blocked.push({ name: '*', code: 'FILTER_DISABLED' })
+  }
+
+  // [5] 冷却与自动解锁：[4] 候选始终评估（缓存优先只约束“不调用宿主”，不跳过解锁判定）；
+  // 指纹是否变化由 [7] 的 fpAfter 与 appliedFingerprint 对比决定。
+  const cd = state.cooldownRemaining
+  let cooldownNext = Math.max(0, cd - 1)
+  for (const c of candidates) {
+    if (!c.eligible) continue
+    if (c.score < cfg.autoUnlockThreshold) continue
+    if (!cfg.autoUnlock) break
+    let code: BlockCode | null = null
+    if (cd > 0) code = 'COOLDOWN'
+    else if (unlockedCount >= cfg.maxUnlockPerStep) code = 'STEP_CAP'
+    else if (active.size >= activeBudget) code = 'BLOCKED_BY_MAX_ACTIVE'
+    else if (tokensNow + (pool.byName.get(c.name)?.tokens ?? 0) > tokenBudget)
+      code = 'BLOCKED_BY_TOKEN_BUDGET'
+    if (code) {
+      blocked.push({ name: c.name, code })
+      continue
+    }
+    active.add(c.name)
+    tokensNow += pool.byName.get(c.name)?.tokens ?? 0
+    unlockedCount += 1
+    structuralChanged = true
+    reasons.push({ type: 'auto_unlock', tool: c.name, score: c.score })
+  }
+  if (unlockedCount > 0) cooldownNext = cfg.unlockCooldownSteps
+
+  // [7] 归一化输出
+  const finalNames = pool.names.filter((n) => active.has(n))
+  const finalSet = new Set(finalNames)
+  const fpAfter = computeFingerprint(pool, [...finalNames].sort(cmpStr))
+  const prevVisible = state.appliedNames ?? pool.names.filter((n) => state.activeSet.has(n))
+  const diff = diffSet(prevVisible, finalNames)
+  const changed = structuralChanged || diff.added.length > 0 || diff.removed.length > 0
+  const finalTokens = tokensOf(pool, finalSet)
+  const overBudget =
+    finalSet.size > cfg.maxActiveTools ||
+    finalTokens > cfg.maxActiveTokens ||
+    state.workspaceOverBudget
+  if (finalTokens > tokenBudget * cfg.tokenWarnRatio) warnings.push('TOKEN_WARN')
+
+  const fpChanged = state.appliedFingerprint !== null && state.appliedFingerprint !== fpAfter
+  const fingerprintChanges = state.fingerprintChanges + (fpChanged ? 1 : 0)
+  const cacheHitStreak =
+    state.appliedFingerprint !== null && state.appliedFingerprint === fpAfter
+      ? state.cacheHitStreak + 1
+      : 0
+
+  const patch: SessionStatePatch = {
+    baseSet,
+    activeSet: finalSet,
+    suspended,
+    denied,
+    cooldownRemaining: cooldownNext,
+    cacheHitStreak,
+    fingerprintChanges,
+    steps: state.steps + 1,
+    lastStepKey: ctx.stepKey,
+    needBaseResolve: false,
+    basePoolVersion: pool.version,
+    overBudget,
+    appliedNames: finalNames,
+    appliedFingerprint: fpAfter,
+  }
+  if (consumed > 0) patch.feedbackQueue = []
+  const blockedCapped = blocked.slice(0, 20)
+  if (changed || reasons.length > 0 || blockedCapped.length > 0) {
+    patch.lastChange = {
+      step: state.steps + 1,
+      reasons: [...reasons],
+      blocked: blockedCapped,
+      at: ctx.now,
+    }
+  }
+
+  return {
+    nextState: patch,
+    changed,
+    nextFingerprint: fpAfter,
+    diff,
+    reasons,
+    blocked: blockedCapped,
+    candidateCount: candidates.length,
+    candidates,
+    tokenEstimate: finalTokens,
+    manualOnly,
+    warnings,
+  }
+}
+
+/** 将 Decision.nextState 合并到新状态对象（不修改入参）。 */
+export function applyDecision(state: SessionState, decision: Decision): SessionState {
+  return { ...state, ...decision.nextState }
+}
+
+export type { WorkspaceView }

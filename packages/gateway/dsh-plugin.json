@@ -1,0 +1,65 @@
+{
+  "manifestVersion": "0.15",
+  "id": "dsh-tool-gateway",
+  "name": "DSH Tool Gateway",
+  "version": "1.4.0",
+  "license": "MIT",
+  "description": "Workspace-scoped minimal tool sets with progressive disclosure, dynamic filtering and cache-first visibility control.",
+  "facets": {
+    "host": {
+      "entry": "lib/index.js",
+      "apiVersion": "v1alpha1"
+    }
+  },
+  "requires": {
+    "contracts": [
+      {
+        "apiVersion": "tools.dsh/v1alpha1",
+        "kind": "Tool"
+      }
+    ]
+  },
+  "permissions": [
+    {
+      "name": "tool-gateway.tools.read",
+      "scope": "tools-read",
+      "reason": "Read installed tool definitions and per-agent visibility (ctx.tools.getAll / tools/change) to build and refresh the gateway tool pool; never calls tools."
+    },
+    {
+      "name": "tool-gateway.tools.restrict",
+      "scope": "tools-restrict",
+      "reason": "Apply per-agent visibility constraints to ctx.tools (restrict / guard / tools/pre-execute) so hidden tools stay unreachable on demand."
+    },
+    {
+      "name": "tool-gateway.data.workspaces",
+      "scope": "plugin-data-write",
+      "reason": "Persist workspace tool policies and usage counters under <DSH_HOME>/tool-gateway (workspaces.json + .bak + workspace-usage.json) with atomic writes; nothing else is written."
+    }
+  ],
+  "contributes": {
+    "x-display": [
+      {
+        "title": "DSH Tool Gateway",
+        "description": "工作空间最小工具集 + 渐进披露 + 动态筛选 + 缓存优先的工具可见性网关；按需注册 gateway_status 诊断工具。"
+      }
+    ],
+    "x-tool-namespaces": [
+      {
+        "serverName": "dsh-tool-gateway",
+        "transport": "in-process",
+        "source": "host ctx.tools.register via @deepseek-ai/dsh-tools defineTool (gateway_status, config.statusToolEnabled)",
+        "tools": ["gateway_status"]
+      }
+    ]
+  },
+  "compat": {
+    "hosts": [">=0.2.3-alpha.2"]
+  },
+  "x-host-compat": {
+    "policy": "open-ended",
+    "floor": "0.2.3-alpha.2",
+    "verified": ["0.2.3-alpha.4", "0.3.0-rc.1", "0.3.0-rc.2", "0.3.0-rc.4"],
+    "gate": "package.json engines.dsh is the install gate and has no upper bound. compat.hosts is informational for community tooling; every entry is a lower bound, never an allowlist snapshot.",
+    "runtime": "Unknown future hosts are assumed installable; optional host services (webServer / workingDirectory / roots) degrade fail-soft at runtime instead of blocking the install."
+  }
+}

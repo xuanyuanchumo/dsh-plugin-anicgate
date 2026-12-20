@@ -1,0 +1,145 @@
+import type { SessionState } from '../model/types.js'
+
+export const UNINIT_KEY = '\u0000uninit'
+
+export function createSessionState(agentId: string, now: number): SessionState {
+  return {
+    agentId,
+    startedAt: now,
+    baseSet: [],
+    activeSet: new Set<string>(),
+    suspended: new Set<string>(),
+    denied: new Set<string>(),
+    feedbackQueue: [],
+    appliedNames: null,
+    appliedFingerprint: null,
+    cooldownRemaining: 0,
+    cacheHitStreak: 0,
+    fingerprintChanges: 0,
+    steps: 0,
+    lastStepKey: null,
+    needBaseResolve: true,
+    basePoolVersion: -1,
+    overBudget: false,
+    adapterMode: null,
+    lastChange: null,
+    workspaceKey: null,
+    workspaceRevision: 0,
+    pinnedSnapshot: [],
+    workspaceOverBudget: false,
+  }
+}
+
+export interface SessionRuntime {
+  adapterDisposer: (() => void) | null
+  adapterMode: string | null
+  hookDisposers: Array<() => void>
+  /** 最近一次解析到的规范键（会话绑定）。 */
+  boundKey: string | null
+  boundIndex: string | null
+  boundSource: 'workingDirectory' | 'sessionHeader' | 'none'
+  /** 已冻结快照对应的 workspace revision（new-session 语义下的“当前有效版本”）。 */
+  snapshotWorkspaceRevision: number
+  snapshotFrozen: boolean
+  pendingReconcile: boolean
+  lastObservedCanonical: string | null
+}
+
+export interface SessionEntry {
+  agentId: string
+  index: string
+  state: SessionState
+  runtime: SessionRuntime
+  startedAt: number
+  lastActivityAt: number
+}
+
+export function createRuntime(): SessionRuntime {
+  return {
+    adapterDisposer: null,
+    adapterMode: null,
+    hookDisposers: [],
+    boundKey: null,
+    boundIndex: null,
+    boundSource: 'none',
+    snapshotWorkspaceRevision: 0,
+    snapshotFrozen: false,
+    pendingReconcile: false,
+    lastObservedCanonical: null,
+  }
+}
+
+/** 会话运行时存储：O(1) 查找、短索引（s1..sN）、容量上限 + LRU 淘汰。 */
+export class SessionStore {
+  private byAgent = new Map<string, SessionEntry>()
+  private byIndexMap = new Map<string, SessionEntry>()
+  private seq = 0
+
+  constructor(
+    private readonly opts: {
+      maxSessions: () => number
+      now: () => number
+      onEvict?: (entry: SessionEntry) => void
+    },
+  ) {}
+
+  ensure(agentId: string): SessionEntry {
+    const existing = this.byAgent.get(agentId)
+    if (existing) return existing
+    while (this.byAgent.size >= this.opts.maxSessions()) {
+      let oldest: SessionEntry | null = null
+      for (const e of this.byAgent.values()) {
+        if (!oldest || e.lastActivityAt < oldest.lastActivityAt) oldest = e
+      }
+      if (!oldest) break
+      this.remove(oldest.agentId)
+      this.opts.onEvict?.(oldest)
+    }
+    this.seq += 1
+    const now = this.opts.now()
+    const entry: SessionEntry = {
+      agentId,
+      index: `s${this.seq}`,
+      state: createSessionState(agentId, now),
+      runtime: createRuntime(),
+      startedAt: now,
+      lastActivityAt: now,
+    }
+    this.byAgent.set(agentId, entry)
+    this.byIndexMap.set(entry.index, entry)
+    return entry
+  }
+
+  get(agentId: string): SessionEntry | undefined {
+    return this.byAgent.get(agentId)
+  }
+
+  byIndex(index: string): SessionEntry | undefined {
+    return this.byIndexMap.get(index)
+  }
+
+  remove(agentId: string): SessionEntry | undefined {
+    const entry = this.byAgent.get(agentId)
+    if (!entry) return undefined
+    this.byAgent.delete(agentId)
+    this.byIndexMap.delete(entry.index)
+    return entry
+  }
+
+  list(): SessionEntry[] {
+    return [...this.byAgent.values()]
+  }
+
+  size(): number {
+    return this.byAgent.size
+  }
+
+  touch(entry: SessionEntry): void {
+    entry.lastActivityAt = this.opts.now()
+  }
+
+  /** 按规范键查找会话（工作空间策略收紧时对账用）。 */
+  findByWorkspaceKey(key: string): SessionEntry[] {
+    return this.list().filter((e) => e.state.workspaceKey === key || e.runtime.boundKey === key)
+  }
+}
