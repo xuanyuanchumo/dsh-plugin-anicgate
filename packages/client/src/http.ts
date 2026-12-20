@@ -365,5 +365,10 @@ export function readJsonBody(
     })
     req.on('error', () => finish({ ok: false, code: 'GW-E-601' }))
     req.on('aborted', () => finish({ ok: false, code: 'GW-E-601' }))
+    req.on('close', () => {
+      // 客户端未完成请求即断开（未触发 end）：避免超时前悬挂占用处理槽
+      if (!done && (req as { complete?: boolean }).complete !== true)
+        finish({ ok: false, code: 'GW-E-601' })
+    })
   })
 }

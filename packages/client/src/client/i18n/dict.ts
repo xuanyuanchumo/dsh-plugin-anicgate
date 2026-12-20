@@ -72,6 +72,9 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'gateway.ws.empty': '该工作空间继承默认工具集，尚未配置最小工具集。',
     'gateway.ws.inherit': '继承默认',
     'gateway.ws.custom': '自定义',
+    'gateway.ws.modeLabel': '工作空间模式',
+    'gateway.ws.modeInheritNote':
+      '继承默认：全部可用工具可见，不应用常驻 / 禁止 / 范围 / 自动拉取配置',
     'gateway.ws.configured': '已配置',
     'gateway.ws.unconfigured': '继承默认',
     'gateway.ws.current': '当前会话',
@@ -290,6 +293,9 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
       'This workspace inherits the default tool set; no minimal tool set configured yet.',
     'gateway.ws.inherit': 'Inherit default',
     'gateway.ws.custom': 'Custom',
+    'gateway.ws.modeLabel': 'Workspace mode',
+    'gateway.ws.modeInheritNote':
+      'Inherit default: all available tools stay visible; pinned / denied / scope / auto-pull settings are ignored',
     'gateway.ws.configured': 'Configured',
     'gateway.ws.unconfigured': 'Inherit default',
     'gateway.ws.current': 'Current session',

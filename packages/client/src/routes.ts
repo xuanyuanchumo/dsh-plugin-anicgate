@@ -38,6 +38,8 @@ export interface BridgeConfig {
   timeoutMs: number
   writeRatePerSec: number
   writeRateBurst: number
+  readRatePerSec: number
+  readRateBurst: number
 }
 
 export const DEFAULT_BRIDGE_CONFIG: BridgeConfig = {
@@ -46,6 +48,8 @@ export const DEFAULT_BRIDGE_CONFIG: BridgeConfig = {
   timeoutMs: 60000,
   writeRatePerSec: 10,
   writeRateBurst: 20,
+  readRatePerSec: 50,
+  readRateBurst: 100,
 }
 
 function clampInt(value: unknown, fallback: number, min: number, max: number): number {
@@ -76,6 +80,8 @@ export function normalizeBridgeConfig(raw: unknown): BridgeConfig {
     timeoutMs: clampInt(rec.timeoutMs, DEFAULT_BRIDGE_CONFIG.timeoutMs, 100, 120000),
     writeRatePerSec: clampInt(rec.writeRatePerSec, DEFAULT_BRIDGE_CONFIG.writeRatePerSec, 1, 1000),
     writeRateBurst: clampInt(rec.writeRateBurst, DEFAULT_BRIDGE_CONFIG.writeRateBurst, 1, 2000),
+    readRatePerSec: clampInt(rec.readRatePerSec, DEFAULT_BRIDGE_CONFIG.readRatePerSec, 1, 1000),
+    readRateBurst: clampInt(rec.readRateBurst, DEFAULT_BRIDGE_CONFIG.readRateBurst, 1, 2000),
   }
 }
 
@@ -438,6 +444,7 @@ async function withTimeout<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
 export interface Bridge {
   config: BridgeConfig
   limiter: TokenBucket
+  readLimiter: TokenBucket
   handle: (req: IncomingMessage, res: ServerResponse) => Promise<void>
   routes: WebRoute[]
 }
@@ -446,6 +453,7 @@ export interface Bridge {
 export function createBridge(deps: BridgeDeps): Bridge {
   const cfg = deps.config
   const limiter = new TokenBucket(cfg.writeRatePerSec, cfg.writeRateBurst, deps.now)
+  const readLimiter = new TokenBucket(cfg.readRatePerSec, cfg.readRateBurst, deps.now)
 
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     let url: URL
@@ -494,19 +502,18 @@ export function createBridge(deps: BridgeDeps): Bridge {
       sendError(res, 'GW-E-606', 403)
       return
     }
-    if (write) {
-      if (methodRaw === 'POST' || methodRaw === 'PUT') {
-        const contentType = (headerOf(req, 'content-type') ?? '').toLowerCase()
-        if (!contentType.startsWith('application/json')) {
-          sendError(res, 'GW-E-608', 415)
-          return
-        }
-      }
-      const bucket = limiter.take()
-      if (!bucket.ok) {
-        sendError(res, 'GW-E-607', 429, { 'retry-after': String(bucket.retryAfterSec) })
+    if (write && (methodRaw === 'POST' || methodRaw === 'PUT')) {
+      const contentType = (headerOf(req, 'content-type') ?? '').toLowerCase()
+      if (!contentType.startsWith('application/json')) {
+        sendError(res, 'GW-E-608', 415)
         return
       }
+    }
+    // 写路由用 write limiter，读路由用 read limiter（独立令牌桶；429 均返回 GW-E-607 + Retry-After）
+    const bucket = (write ? limiter : readLimiter).take()
+    if (!bucket.ok) {
+      sendError(res, 'GW-E-607', 429, { 'retry-after': String(bucket.retryAfterSec) })
+      return
     }
 
     let service: GatewayServiceFace | null | undefined
@@ -577,7 +584,7 @@ export function createBridge(deps: BridgeDeps): Bridge {
     }
   }
 
-  return { config: cfg, limiter, handle, routes: bridgeRoutes(handle) }
+  return { config: cfg, limiter, readLimiter, handle, routes: bridgeRoutes(handle) }
 }
 
 function securityLoopback(req: IncomingMessage, res: ServerResponse): boolean {

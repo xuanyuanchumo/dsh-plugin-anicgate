@@ -99,6 +99,9 @@
         'gateway.ws.empty': '该工作空间继承默认工具集，尚未配置最小工具集。',
         'gateway.ws.inherit': '继承默认',
         'gateway.ws.custom': '自定义',
+        'gateway.ws.modeLabel': '工作空间模式',
+        'gateway.ws.modeInheritNote':
+          '继承默认：全部可用工具可见，不应用常驻 / 禁止 / 范围 / 自动拉取配置',
         'gateway.ws.configured': '已配置',
         'gateway.ws.unconfigured': '继承默认',
         'gateway.ws.current': '当前会话',
@@ -318,6 +321,9 @@
           'This workspace inherits the default tool set; no minimal tool set configured yet.',
         'gateway.ws.inherit': 'Inherit default',
         'gateway.ws.custom': 'Custom',
+        'gateway.ws.modeLabel': 'Workspace mode',
+        'gateway.ws.modeInheritNote':
+          'Inherit default: all available tools stay visible; pinned / denied / scope / auto-pull settings are ignored',
         'gateway.ws.configured': 'Configured',
         'gateway.ws.unconfigured': 'Inherit default',
         'gateway.ws.current': 'Current session',
@@ -1814,47 +1820,50 @@
     function computePreview(detail, draft, limits) {
       const tools = detail.tools
       const byName = new Map(tools.map((x) => [x.name, x]))
-      const denied = new Set(draft.denied)
+      const inherit = draft.mode !== 'custom'
+      const effScope = inherit ? emptyScope() : draft.scope
+      const denied = new Set(inherit ? [] : draft.denied)
       const conflicts = []
       const pinnedEff = []
-      for (const name of draft.pinned) {
-        const tool = byName.get(name)
-        if (!tool) {
-          conflicts.push({
-            tool: name,
-            code: 'TOOL_NOT_IN_POOL',
-          })
-          continue
+      if (!inherit)
+        for (const name of draft.pinned) {
+          const tool = byName.get(name)
+          if (!tool) {
+            conflicts.push({
+              tool: name,
+              code: 'TOOL_NOT_IN_POOL',
+            })
+            continue
+          }
+          if (denied.has(name)) {
+            conflicts.push({
+              tool: name,
+              code: 'WORKSPACE_PINNED_DENIED',
+            })
+            continue
+          }
+          if (!inDraftScope(tool, effScope)) {
+            conflicts.push({
+              tool: name,
+              code: 'WORKSPACE_PINNED_OUT_OF_SCOPE',
+            })
+            continue
+          }
+          if (!tool.available) {
+            conflicts.push({
+              tool: name,
+              code: 'WORKSPACE_PINNED_UNAVAILABLE',
+            })
+            continue
+          }
+          if (!pinnedEff.includes(name)) pinnedEff.push(name)
         }
-        if (denied.has(name)) {
-          conflicts.push({
-            tool: name,
-            code: 'WORKSPACE_PINNED_DENIED',
-          })
-          continue
-        }
-        if (!inDraftScope(tool, draft.scope)) {
-          conflicts.push({
-            tool: name,
-            code: 'WORKSPACE_PINNED_OUT_OF_SCOPE',
-          })
-          continue
-        }
-        if (!tool.available) {
-          conflicts.push({
-            tool: name,
-            code: 'WORKSPACE_PINNED_UNAVAILABLE',
-          })
-          continue
-        }
-        if (!pinnedEff.includes(name)) pinnedEff.push(name)
-      }
       const seen = new Set(pinnedEff)
       const seed = [...pinnedEff]
       let baseCount = 0
       for (const tool of tools) {
         if (tool.baseCandidate !== true || !tool.available) continue
-        if (!inDraftScope(tool, draft.scope)) continue
+        if (!inDraftScope(tool, effScope)) continue
         if (seen.has(tool.name)) continue
         seed.push(tool.name)
         seen.add(tool.name)
@@ -1867,14 +1876,16 @@
           tool: '*',
           code: 'WORKSPACE_PINNED_OVER_BUDGET',
         })
-      const allowedCount = tools.filter((tool) => inDraftScope(tool, draft.scope)).length
+      const allowedCount = tools.filter(
+        (tool) => tool.available && inDraftScope(tool, effScope),
+      ).length
       const eligibleCount = Math.max(0, allowedCount - pinnedEff.length - baseCount)
       let unmatched = {
         plugins: [],
         tools: [],
         tags: [],
       }
-      if (draft.scope.restrict) {
+      if (!inherit && draft.scope.restrict) {
         const pluginIds = /* @__PURE__ */ new Set()
         const tags = /* @__PURE__ */ new Set()
         for (const tool of tools) {
@@ -1889,7 +1900,9 @@
       }
       return {
         pinnedCount: pinnedEff.length,
-        deniedCount: draft.denied.length,
+        deniedCount: inherit
+          ? 0
+          : tools.filter((tool) => denied.has(tool.name) && tool.available).length,
         eligibleCount,
         seedCount: seed.length,
         seedTokens,
@@ -1961,7 +1974,10 @@
           draft !== null && baseline !== null && JSON.stringify(draft) !== JSON.stringify(baseline),
         [draft, baseline],
       )
-      const dirtyRef = { current: dirty }
+      const dirtyRef = useR(dirty)
+      dirtyRef.current = dirty
+      const selectedRef = useR(selected)
+      selectedRef.current = selected
       const changes = useM(() => countChanges(baseline, draft), [baseline, draft])
       useE(() => {
         const ctrl = new AbortController()
@@ -2046,6 +2062,7 @@
         setFocusIdx(0)
       }
       const validateDraft = (d) => {
+        if (d.mode !== 'custom') return true
         const s = d.scope
         if (s.restrict && s.allowPlugins.length + s.allowTools.length + s.allowTags.length === 0) {
           props.notify('error', t('gateway.ws.scope.invalid'))
@@ -2079,7 +2096,7 @@
         }
         apiWrite('PUT', workspacePath(idx), body, { ifMatch: baselineRev })
           .then((d) => {
-            applyDetail(d)
+            if (selectedRef.current === idx) applyDetail(d)
             props.notify('success', t('gateway.ws.save.done'))
             setLocalKey((k) => k + 1)
           })
@@ -2105,7 +2122,8 @@
           })
           .finally(() => setSaving(false))
       }
-      const saveRef = { current: save }
+      const saveRef = useR(save)
+      saveRef.current = save
       useE(() => {
         const onKey = (ev) => {
           if (
@@ -2130,7 +2148,7 @@
         setSelected(idx)
       }
       const requestSwitch = (idx) => {
-        if (idx === selected) return
+        if (saving || idx === selected) return
         if (dirty) setPendingSwitch(idx)
         else switchTo(idx)
       }
@@ -2145,7 +2163,7 @@
         })
       }
       const deleteWorkspace = () => {
-        if (!detail) return
+        if (!detail || saving) return
         setConfirmDelete(false)
         const idx = detail.index
         apiWrite('DELETE', workspacePath(idx), void 0, { ifMatch: baselineRev })
@@ -2344,10 +2362,9 @@
           const row = rows[focusIdx]
           if (!row) return
           ev.preventDefault()
-          if (row.kind === 'group') {
-            if (ev.key === 'Enter' || ev.shiftKey) cycleGroup(row.plugin)
-            else cycleGroup(row.plugin)
-          } else if (row.tool) cycleTool(row.tool.name, ev.shiftKey ? -1 : 1)
+          if (draft.mode !== 'custom') return
+          if (row.kind === 'group') cycleGroup(row.plugin)
+          else if (row.tool) cycleTool(row.tool.name, ev.shiftKey ? -1 : 1)
         }
       }
       const degraded = props.status.gateway.workspaces?.degraded ?? null
@@ -2634,9 +2651,10 @@
                   'aria-checked': checked,
                   'aria-label': `${label} · ${gs === 'mixed' ? t('gateway.ws.state.mixed') : t(`gateway.ws.state.${gs}`)}`,
                   className: 'tg-seg-btn',
+                  disabled: d.mode !== 'custom',
                   onClick: (ev) => {
                     ev.stopPropagation()
-                    cycleGroup(row.plugin)
+                    if (d.mode === 'custom') cycleGroup(row.plugin)
                   },
                 },
                 gs === 'mixed' ? '◐' : gs === 'eligible' ? '☐' : gs === 'pinned' ? '▣' : '⊘',
@@ -2669,8 +2687,10 @@
                 'data-state': target,
                 tabIndex: -1,
                 className: 'tg-seg-btn',
+                disabled: d.mode !== 'custom',
                 onClick: (ev) => {
                   ev.stopPropagation()
+                  if (d.mode !== 'custom') return
                   setFocusIdx(i)
                   setToolState(tool.name, target)
                 },
@@ -2879,39 +2899,89 @@
             },
             h(
               'div',
-              { className: 'tg-ws-toolbar' },
-              h('span', { className: 'tg-muted' }, t('gateway.ws.autoPull.label')),
+              {
+                className: 'tg-ws-toolbar',
+                role: 'group',
+                'aria-label': t('gateway.ws.modeLabel'),
+              },
+              h('span', { className: 'tg-muted' }, t('gateway.ws.modeLabel')),
               h(
-                'select',
+                'button',
                 {
-                  className: 'tg-select',
-                  'aria-label': t('gateway.ws.autoPull.label'),
-                  value: d.autoPullMode,
-                  onChange: (ev) =>
+                  type: 'button',
+                  className: 'tg-ws-pill',
+                  'aria-pressed': d.mode === 'custom',
+                  onClick: () =>
                     setDraft((prev) =>
-                      prev
+                      prev && prev.mode !== 'custom'
                         ? {
                             ...prev,
-                            autoPullMode: ev.target.value,
+                            mode: 'custom',
                           }
                         : prev,
                     ),
                 },
-                h('option', { value: 'off' }, t('gateway.ws.autoPull.off')),
-                h('option', { value: 'suggest' }, t('gateway.ws.autoPull.suggest')),
-                h('option', { value: 'auto' }, t('gateway.ws.autoPull.auto')),
+                t('gateway.ws.custom'),
               ),
-              d.autoPullMode === 'auto'
-                ? h(
-                    'span',
-                    { className: 'tg-muted' },
-                    t('gateway.ws.autoPull.autoNote', {
-                      max: detail.autoPull.effective.maxPerWeek,
-                    }),
-                  )
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'tg-ws-pill',
+                  'aria-pressed': d.mode === 'inherit',
+                  onClick: () =>
+                    setDraft((prev) =>
+                      prev && prev.mode !== 'inherit'
+                        ? {
+                            ...prev,
+                            mode: 'inherit',
+                          }
+                        : prev,
+                    ),
+                },
+                t('gateway.ws.inherit'),
+              ),
+              d.mode === 'inherit'
+                ? h('span', { className: 'tg-muted' }, t('gateway.ws.modeInheritNote'))
                 : null,
             ),
-            scopeBlock,
+            d.mode === 'custom'
+              ? h(
+                  'div',
+                  { className: 'tg-ws-toolbar' },
+                  h('span', { className: 'tg-muted' }, t('gateway.ws.autoPull.label')),
+                  h(
+                    'select',
+                    {
+                      className: 'tg-select',
+                      'aria-label': t('gateway.ws.autoPull.label'),
+                      value: d.autoPullMode,
+                      onChange: (ev) =>
+                        setDraft((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                autoPullMode: ev.target.value,
+                              }
+                            : prev,
+                        ),
+                    },
+                    h('option', { value: 'off' }, t('gateway.ws.autoPull.off')),
+                    h('option', { value: 'suggest' }, t('gateway.ws.autoPull.suggest')),
+                    h('option', { value: 'auto' }, t('gateway.ws.autoPull.auto')),
+                  ),
+                  d.autoPullMode === 'auto'
+                    ? h(
+                        'span',
+                        { className: 'tg-muted' },
+                        t('gateway.ws.autoPull.autoNote', {
+                          max: detail.autoPull.effective.maxPerWeek,
+                        }),
+                      )
+                    : null,
+                )
+              : null,
+            d.mode === 'custom' ? scopeBlock : null,
             h(
               'div',
               {

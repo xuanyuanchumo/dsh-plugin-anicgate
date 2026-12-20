@@ -58,6 +58,8 @@ const BASE_CFG: BridgeConfig = {
   timeoutMs: 60000,
   writeRatePerSec: 100,
   writeRateBurst: 100,
+  readRatePerSec: 100,
+  readRateBurst: 100,
 }
 
 function summary(rev: number): WorkspaceSummary {
@@ -105,11 +107,11 @@ function makeService(overrides: Partial<GatewayServiceFace> & Record<string, unk
     deleted: false,
   }
   const svc: GatewayServiceFace & Record<string, unknown> = {
-    apiVersion: '1.4.0',
+    apiVersion: '1.5.0',
     status(agentId?: string) {
       calls.push(`status:${agentId ?? ''}`)
       return {
-        gateway: { version: '1.4.0', apiVersion: '1.4.0' },
+        gateway: { version: '1.5.0', apiVersion: '1.5.0' },
         pool: { total: 6 },
         sessions: [{ index: 's1', startedAt: 1, steps: 2, activeCount: 1 }],
         session: agentId === 'agent-1' ? { index: 's1', activeSet: ['c1'] } : null,
@@ -287,6 +289,8 @@ describe('bridge helpers & config', () => {
       timeoutMs: 60000,
       writeRatePerSec: 10,
       writeRateBurst: 20,
+      readRatePerSec: 50,
+      readRateBurst: 100,
     })
     const cfg = normalizeBridgeConfig({
       enabled: false,
@@ -294,12 +298,16 @@ describe('bridge helpers & config', () => {
       timeoutMs: 999999,
       writeRatePerSec: -5,
       writeRateBurst: '7',
+      readRatePerSec: 0,
+      readRateBurst: 9999,
     })
     expect(cfg.enabled).toBe(false)
     expect(cfg.maxBodyBytes).toBe(1024)
     expect(cfg.timeoutMs).toBe(120000)
     expect(cfg.writeRatePerSec).toBe(1)
     expect(cfg.writeRateBurst).toBe(7)
+    expect(cfg.readRatePerSec).toBe(1)
+    expect(cfg.readRateBurst).toBe(2000)
   })
 
   it('ETag / If-None-Match / If-Match helpers', () => {
@@ -363,7 +371,7 @@ describe('bridge read routes', () => {
     const res = await call(bridge, 'GET', `${API_BASE}/status`)
     expect(res.statusCode).toBe(200)
     expect(res.json().ok).toBe(true)
-    expect(res.json().data.gateway.version).toBe('1.4.0')
+    expect(res.json().data.gateway.version).toBe('1.5.0')
     expect(res.headers.etag).toBeTruthy()
     expect(res.headers['x-content-type-options']).toBe('nosniff')
     expect(res.headers['x-frame-options']).toBe('DENY')
@@ -543,6 +551,29 @@ describe('bridge security & write guards', () => {
     now += 1000
     const fourth = await call(bridge, 'POST', `${API_BASE}/unlock`, { body: { tool: 'a1' } })
     expect(fourth.statusCode).toBe(200)
+  })
+
+  it('rate limits reads with an independent token bucket + Retry-After', async () => {
+    let now = 1000
+    const bridge = bridgeFor(
+      makeService().svc,
+      { readRatePerSec: 1, readRateBurst: 2, writeRatePerSec: 1, writeRateBurst: 1 },
+      () => now,
+    )
+    const r1 = await call(bridge, 'GET', `${API_BASE}/status`)
+    const r2 = await call(bridge, 'GET', `${API_BASE}/status`)
+    const r3 = await call(bridge, 'GET', `${API_BASE}/status`)
+    expect(r1.statusCode).toBe(200)
+    expect(r2.statusCode).toBe(200)
+    expect(r3.statusCode).toBe(429)
+    expect(r3.json().code).toBe('GW-E-607')
+    expect(r3.headers['retry-after']).toBe('1')
+    // 读桶耗尽不影响写桶
+    const w1 = await call(bridge, 'POST', `${API_BASE}/unlock`, { body: { tool: 'a1' } })
+    expect(w1.statusCode).toBe(200)
+    now += 1000
+    const r4 = await call(bridge, 'GET', `${API_BASE}/status`)
+    expect(r4.statusCode).toBe(200)
   })
 })
 

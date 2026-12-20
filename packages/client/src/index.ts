@@ -49,6 +49,8 @@ export const Config: Schema<Record<string, unknown>> = Schema.object({
   timeoutMs: Schema.number().default(60000).description('单请求处理超时（100..120000ms）'),
   writeRatePerSec: Schema.number().default(10).description('写路由令牌桶速率（次/秒）'),
   writeRateBurst: Schema.number().default(20).description('写路由令牌桶突发容量'),
+  readRatePerSec: Schema.number().default(50).description('读路由令牌桶速率（次/秒）'),
+  readRateBurst: Schema.number().default(100).description('读路由令牌桶突发容量'),
 })
 
 interface HostContext {
