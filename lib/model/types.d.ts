@@ -1,0 +1,141 @@
+import type { AvailabilityReason, BlockCode, Blocked, Reason, ToolManifest } from '../contracts.js';
+import type { WorkspaceView } from '../workspace/types.js';
+export type ToolSource = 'tool' | 'mcp' | 'unknown';
+export type ManifestStatus = 'managed' | 'unmanaged' | 'pending' | 'invalid';
+export interface ToolRecord {
+    readonly name: string;
+    readonly source: ToolSource;
+    readonly description: string;
+    readonly parameters: unknown;
+    readonly pluginId: string | null;
+    registered: boolean;
+    manifest: Readonly<ToolManifest> | null;
+    manifestStatus: ManifestStatus;
+    availability: {
+        available: boolean;
+        reasonCode?: AvailabilityReason;
+        revision: number;
+    } | null;
+    readonly registrationOrder: number;
+    readonly keywords: readonly string[];
+    defDigest: string;
+    readonly tags: readonly string[];
+    tokens: number | null;
+    readonly firstSeenAt: number;
+    lastSeenAt: number;
+}
+export interface PoolSnapshot {
+    readonly version: number;
+    readonly builtAt: number;
+    readonly signature: string;
+    readonly byName: ReadonlyMap<string, ToolRecord>;
+    /** 稳定序：registrationOrder 升序，再按 name 字典序。 */
+    readonly names: readonly string[];
+    readonly baseOrder: readonly string[];
+    /** 池中全部工具（names 序）。 */
+    readonly all: readonly ToolRecord[];
+    readonly available: readonly ToolRecord[];
+    readonly availableNames: ReadonlySet<string>;
+    readonly totalTokens: number;
+    readonly managedCount: number;
+    readonly unmanagedCount: number;
+    readonly pendingCount: number;
+    readonly overflow: number;
+}
+export interface SessionState {
+    readonly agentId: string;
+    readonly startedAt: number;
+    baseSet: string[];
+    activeSet: Set<string>;
+    suspended: Set<string>;
+    denied: Set<string>;
+    feedbackQueue: string[];
+    appliedNames: string[] | null;
+    appliedFingerprint: string | null;
+    cooldownRemaining: number;
+    cacheHitStreak: number;
+    fingerprintChanges: number;
+    steps: number;
+    lastStepKey: string | null;
+    needBaseResolve: boolean;
+    basePoolVersion: number;
+    overBudget: boolean;
+    adapterMode: string | null;
+    lastChange: {
+        step: number;
+        reasons: Reason[];
+        blocked: Blocked[];
+        at: number;
+    } | null;
+    workspaceKey: string | null;
+    workspaceRevision: number;
+    pinnedSnapshot: string[];
+    workspaceOverBudget: boolean;
+}
+export interface SessionStatePatch {
+    baseSet?: string[];
+    activeSet?: Set<string>;
+    suspended?: Set<string>;
+    denied?: Set<string>;
+    feedbackQueue?: string[];
+    cooldownRemaining?: number;
+    cacheHitStreak?: number;
+    fingerprintChanges?: number;
+    steps?: number;
+    lastStepKey?: string | null;
+    needBaseResolve?: boolean;
+    basePoolVersion?: number;
+    overBudget?: boolean;
+    appliedNames?: string[];
+    appliedFingerprint?: string;
+    lastChange?: SessionState['lastChange'];
+    workspaceKey?: string | null;
+    workspaceRevision?: number;
+    pinnedSnapshot?: string[];
+    workspaceOverBudget?: boolean;
+}
+export interface SignalHit {
+    kind: 'feedback' | 'explicit' | 'userName' | 'tag' | 'keyword';
+    weight: number;
+    ref: string;
+}
+export interface Candidate {
+    name: string;
+    score: number;
+    triggerRank: number;
+    signals: SignalHit[];
+    eligible: boolean;
+    blockedReason?: BlockCode;
+}
+export interface StepContext {
+    stepKey: string | null;
+    /** 用户消息文本（已提取，不含参数值）。 */
+    messages: string[];
+    /** 工作区事实（cwd 路径段 / 文件名）——仅参与标签命中。 */
+    workspaceFacts: string[];
+    now: number;
+    ptc: boolean;
+    /** v1.3：当前会话绑定的工作空间视图（inherit 也可能是非 null 视图）。 */
+    workspaceView?: WorkspaceView | null;
+}
+export interface Decision {
+    nextState: SessionStatePatch;
+    changed: boolean;
+    nextFingerprint: string;
+    diff: {
+        added: string[];
+        removed: string[];
+    };
+    reasons: Reason[];
+    blocked: Blocked[];
+    candidateCount: number;
+    candidates: Candidate[];
+    tokenEstimate: number;
+    manualOnly: string[];
+    warnings: string[];
+}
+export interface HiddenCallInfo {
+    agentId?: string;
+    toolName: string;
+}
+export type { BlockCode };

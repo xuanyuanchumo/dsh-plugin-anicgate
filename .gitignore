@@ -1,6 +1,5 @@
-# dependencies / build outputs
+# dependencies / local build outputs
 node_modules/
-lib/
 dist/
 coverage/
 *.tsbuildinfo

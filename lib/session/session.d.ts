@@ -1,0 +1,55 @@
+import type { SessionState } from '../model/types.js';
+export declare const UNINIT_KEY = "\0uninit";
+export declare function createSessionState(agentId: string, now: number): SessionState;
+export interface SessionRuntime {
+    adapterDisposer: (() => void) | null;
+    adapterMode: string | null;
+    /** 当前是否已成功施加宿主级 restrict（即使 dispose 为 null 也表示无需 deny 全放行的“已施加”态）。 */
+    restrictionActive: boolean;
+    hookDisposers: Array<() => void>;
+    /** 最近一次 apply 的期望集合与待校验信息（下一步校验宿主可见集，E-03）。 */
+    verifyPending: {
+        expected: string[];
+        hidden: string[];
+    } | null;
+    mismatchRetries: number;
+    /** 最近一次解析到的规范键（会话绑定）。 */
+    boundKey: string | null;
+    boundIndex: string | null;
+    boundSource: 'workingDirectory' | 'sessionHeader' | 'none';
+    /** 已冻结快照对应的 workspace revision（new-session 语义下的“当前有效版本”）。 */
+    snapshotWorkspaceRevision: number;
+    snapshotFrozen: boolean;
+    pendingReconcile: boolean;
+    lastObservedCanonical: string | null;
+}
+export interface SessionEntry {
+    agentId: string;
+    index: string;
+    state: SessionState;
+    runtime: SessionRuntime;
+    startedAt: number;
+    lastActivityAt: number;
+}
+export declare function createRuntime(): SessionRuntime;
+/** 会话运行时存储：O(1) 查找、短索引（s1..sN）、容量上限 + LRU 淘汰。 */
+export declare class SessionStore {
+    private readonly opts;
+    private byAgent;
+    private byIndexMap;
+    private seq;
+    constructor(opts: {
+        maxSessions: () => number;
+        now: () => number;
+        onEvict?: (entry: SessionEntry) => void;
+    });
+    ensure(agentId: string): SessionEntry;
+    get(agentId: string): SessionEntry | undefined;
+    byIndex(index: string): SessionEntry | undefined;
+    remove(agentId: string): SessionEntry | undefined;
+    list(): SessionEntry[];
+    size(): number;
+    touch(entry: SessionEntry): void;
+    /** 按规范键查找会话（工作空间策略收紧时对账用）。 */
+    findByWorkspaceKey(key: string): SessionEntry[];
+}

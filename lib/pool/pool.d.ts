@@ -1,0 +1,73 @@
+import type { AuditEvent, ToolAvailability, ToolManifest } from '../contracts.js';
+import type { Config } from '../config.js';
+import type { PoolSnapshot } from '../model/types.js';
+export interface ManifestResult {
+    ok: boolean;
+    code?: 'GW-E-101' | 'GW-E-102' | 'GW-E-103';
+    reason?: string;
+    manifest?: ToolManifest;
+    /** 非阻断告警（如 B-04 冲突、非法 keyword 丢弃）。 */
+    warnings: string[];
+}
+export declare function normalizeKeyword(raw: string): string | null;
+/** 独立校验函数：白名单复制、4 KB 上限、keywords 规则（04 §2）。 */
+export declare function validateManifest(input: unknown): ManifestResult;
+export interface AvailabilityResult {
+    ok: boolean;
+    code?: 'GW-E-101';
+    report?: ToolAvailability;
+}
+export declare function validateAvailability(input: unknown): AvailabilityResult;
+export interface HostToolDef {
+    name: string;
+    description?: string;
+    parameters?: unknown;
+    tags?: string[];
+    pluginId?: string | null;
+}
+export interface PoolOptions {
+    now: () => number;
+    onAudit?: (event: Omit<AuditEvent, 'ts'>) => void;
+}
+/** 关键词并集：nameTokens → manifest.keywords → config.toolKeywords（上限 32）。 */
+export declare function buildKeywords(name: string, manifest: ToolManifest | null, cfg: Config): string[];
+/**
+ * 工具池：宿主定义 + 插件声明 + 可用性上报 → 不可变快照。
+ * 不调用任何宿主修改 API；重建失败保留旧快照（由调用方捕获）。
+ */
+export declare class PoolRegistry {
+    private readonly opts;
+    private cfg;
+    private records;
+    private pending;
+    private pendingAvailability;
+    private hostTags;
+    private pluginVersions;
+    private highWater;
+    private overflow;
+    private version;
+    private snapshot;
+    private lastDefs;
+    constructor(cfg: Config, opts: PoolOptions);
+    setConfig(cfg: Config): void;
+    current(): PoolSnapshot;
+    /** 由宿主工具定义重建池（同步、纯计算；异常由调用方兜底）。 */
+    rebuild(defs: readonly HostToolDef[]): PoolSnapshot;
+    /** 声明（可早于注册）；返回幂等撤销函数。 */
+    declare(manifestInput: unknown): () => void;
+    /** 某 plugin.id 已无任何声明时清理高水位/版本与未消费的挂起可用性（下次声明视为新一代）。 */
+    private clearPluginIfUnused;
+    /** 上报单工具可用性（按 plugin.id 维度高水位判定 revision）。 */
+    reportAvailability(input: unknown): () => void;
+    reportAvailabilityBatch(reports: unknown[]): () => void;
+    /** 清理超时挂起声明（A2：60 s TTL）。 */
+    sweepPending(): number;
+    private expirePending;
+    /** 测试/内部：当前是否有挂起声明。 */
+    pendingCount(): number;
+    private rebindKeywords;
+    private replaceRecord;
+    private refresh;
+    private buildSnapshot;
+}
+export type { PoolSnapshot };

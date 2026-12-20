@@ -1,0 +1,35 @@
+import type { WorkspaceProfile } from '../contracts.js';
+export declare const STORE_FILE = "workspaces.json";
+export declare const BACKUP_FILE = "workspaces.json.bak";
+export declare const LOCK_FILE = "workspaces.lock";
+export declare const USAGE_FILE = "workspace-usage.json";
+export type DegradedState = 'none' | 'backup' | 'reset';
+export interface LoadResult {
+    profiles: WorkspaceProfile[];
+    degraded: DegradedState;
+    /** 存储目录或主文件存在（用于区分全新安装与存储丢失）。 */
+    existed: boolean;
+}
+/** 粗校验持久化 profile（损坏回退用；严格校验在 PUT 时完成）。 */
+export declare function isValidProfile(v: unknown): v is WorkspaceProfile;
+export declare function profileChecksum(payload: {
+    schemaVersion: 1;
+    updatedAt: number;
+    profiles: readonly WorkspaceProfile[];
+}): string;
+export declare function defaultBaseDir(env?: NodeJS.ProcessEnv): string;
+/** storeDir 解析：配置目录（相对路径视为相对 ~/.dsh）或 `<DSH_HOME>/tool-gateway`。 */
+export declare function resolveStoreDir(configured: string, env?: NodeJS.ProcessEnv): string;
+/** 加载工作空间存储：主文件 → .bak → 空（degraded 标记）。 */
+export declare function loadWorkspaceStore(dir: string): Promise<LoadResult>;
+export type PersistResult = {
+    ok: true;
+} | {
+    ok: false;
+    reason: string;
+};
+/**
+ * 原子写：tmp 写入 + fsync + 现主文件备份为 .bak + rename。
+ * 失败不改动现有主文件；返回错误供上层映射 GW-E-611（不提交内存）。
+ */
+export declare function persistWorkspaceStore(dir: string, profiles: readonly WorkspaceProfile[], updatedAt: number): Promise<PersistResult>;

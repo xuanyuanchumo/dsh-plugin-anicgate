@@ -1,0 +1,196 @@
+import type { AuditEvent, GatewayStatus, ManualResult, PoolEntry, ToolExplain, ToolGatewayService, ToolManifest, WorkspaceDetail, WorkspacePatch, WorkspaceResolved, WorkspaceResult, WorkspaceSummary } from '../contracts.js';
+import { type Config } from '../config.js';
+import type { HostCapabilities, HostAdapter, ToolsScopeFace } from '../host/adapter.js';
+import type { EventSubscribe } from '../host/adapter.js';
+import { AuditLog } from '../metrics/audit.js';
+import { Metrics } from '../metrics/metrics.js';
+import type { Decision, PoolSnapshot, SessionState } from '../model/types.js';
+import { buildKeywords, PoolRegistry, type HostToolDef } from '../pool/pool.js';
+import { SessionStore } from '../session/session.js';
+import { sha256Hex } from '../cache/sha256.js';
+import { WorkspaceManager } from '../workspace/manager.js';
+import type { WorkspaceView } from '../workspace/types.js';
+export interface AgentLike {
+    id?: string;
+    sessionId?: string;
+    session?: {
+        id?: string;
+        header?: {
+            cwd?: string | null;
+        };
+    };
+    ctx?: {
+        tools?: ToolsScopeFace;
+        get?: (name: string, strict?: boolean) => unknown;
+    };
+    options?: Record<string, unknown>;
+    [key: string]: unknown;
+}
+export interface GatewayCoreOptions {
+    config?: unknown;
+    now?: () => number;
+    env?: NodeJS.ProcessEnv;
+    homeDir?: string;
+    adapter?: HostAdapter;
+    toolsSource?: () => HostToolDef[];
+    capabilities?: HostCapabilities;
+    onAudit?: (event: AuditEvent) => void;
+    hostVersion?: string;
+    /** 宿主事件订阅（Cordis ctx.on），用于挂载 `tools/pre-execute` 瀑布兜底。 */
+    hostOn?: EventSubscribe;
+    /** 配置热更新回调（面板 PUT /config 后由桥调用）。 */
+    applyConfig?: (next: Config) => void;
+}
+declare function agentKeyOf(agent: AgentLike | undefined): string;
+/** 从宿主 pre-step 载荷提取幂等键：优先 stepKey，其次真实宿主的 turn:step。 */
+export declare function deriveStepKey(payload?: Record<string, unknown>): string | null;
+/** 从 UserMessage 列表提取纯文本（只取文本块；忽略工具参数值）。 */
+export declare function extractMessageText(messages: unknown): {
+    texts: string[];
+    truncated: boolean;
+};
+/**
+ * 网关核心编排：事件驱动、策略纯函数、宿主适配、审计与指标、工作空间策略。
+ * 不依赖 Cordis 运行时（index.ts 负责事件接入），可脱离宿主在测试中驱动。
+ */
+export declare class GatewayCore implements ToolGatewayService {
+    readonly apiVersion = "1.7.0";
+    private cfg;
+    readonly auditLog: AuditLog;
+    readonly metrics: Metrics;
+    readonly pool: PoolRegistry;
+    readonly sessions: SessionStore;
+    readonly workspace: WorkspaceManager;
+    private readonly adapter;
+    private readonly now;
+    private readonly toolsSource?;
+    private readonly capabilities;
+    private readonly hostVersion;
+    private readonly hostOn?;
+    private readonly agentRefs;
+    private readonly lastDecisions;
+    private readonly views;
+    private configRevision;
+    private poolVersionChecked;
+    private usageCounter;
+    private inited;
+    private cfgApplyHook?;
+    private adapterDegraded;
+    private degradedReason;
+    private nextProbeAt;
+    private probeAttempt;
+    constructor(opts?: GatewayCoreOptions);
+    init(): Promise<void>;
+    config(): Config;
+    configRevisionNumber(): number;
+    /** 启动/热更新配置（内部：已校验）。 */
+    applyNormalizedConfig(next: Config, revision: number): void;
+    /** 面板 PUT /config：合并→校验→应用；返回错误路径列表（失败不改动）。 */
+    patchConfig(patch: unknown): {
+        ok: boolean;
+        errors: string[];
+        config?: Config;
+    };
+    declare(manifest: ToolManifest): () => void;
+    reportAvailability(report: Parameters<PoolRegistry['reportAvailability']>[0]): () => void;
+    reportAvailabilityBatch(reports: Parameters<PoolRegistry['reportAvailabilityBatch']>[0]): () => void;
+    /** 从宿主 tools.getAll() 拉取定义并重建池（异常保留旧快照）。 */
+    refreshPoolFromTools(): PoolSnapshot;
+    private sweepPending;
+    onPreStep(agent: AgentLike, payload?: Record<string, unknown>): Promise<void>;
+    /** 由 index.ts 在 agent/created 时调用（可选：提前挂 hook）。 */
+    onAgentCreated(agent: AgentLike): void;
+    onAgentDisposed(agent: AgentLike): Promise<void>;
+    /**
+     * 配置热更新：清空视图缓存、标记 base 重算、重挂 hook，并对 enabled=false / observe-only 立即恢复宿主约束。
+     * @param workspaceChanged 工作空间配置变化时解除快照冻结，下一步按新策略重算
+     */
+    onConfigApplied(workspaceChanged?: boolean, modeChanged?: boolean): void;
+    private disposeAdapter;
+    /** 降级/关闭/observe-only 时释放全部会话的宿主 restrict，避免残留约束。 */
+    private restoreAllRestrictions;
+    private scheduleDegradedProbe;
+    /** 进入适配降级：切换 observe-only、释放既有约束、安排半开探测（60 s 起，倍增至 10 min）。 */
+    private enterDegraded;
+    private cleanupEntry;
+    private attachAgent;
+    private hiddenCallVerdict;
+    private visibleCall;
+    private visibleSetOf;
+    private computeVisible;
+    private readHostVisibleNames;
+    /** E-03：校验上一步 restrict 效果；不匹配先重试一次，再次不匹配进入降级并等待半开探测。 */
+    private verifyAppliedSet;
+    private degradeProbeFailed;
+    /** 半开探测：退避到期后重试 restrict；成功恢复并让其他会话下一步重施约束。 */
+    private tryProbeDegraded;
+    private applyVisibility;
+    private readWorkspaceFact;
+    private onWorkspaceCommitted;
+    private entryOrError;
+    unlock(agentId: string | undefined, toolName: string): ManualResult;
+    deny(agentId: string | undefined, toolName: string): ManualResult;
+    undeny(agentId: string | undefined, toolName: string): ManualResult;
+    private reapplyAfterManual;
+    evaluate(agentId: string): ManualResult;
+    explain(agentId: string, toolName: string): ToolExplain | null;
+    resolveWorkspace(agentId: string): WorkspaceResolved | null;
+    listWorkspaces(): WorkspaceSummary[];
+    getWorkspace(index: string): WorkspaceDetail | null;
+    putWorkspace(index: string, patch: WorkspacePatch, opts: {
+        ifMatch: number;
+    }): Promise<WorkspaceResult>;
+    deleteWorkspace(index: string, opts: {
+        ifMatch: number;
+    }): Promise<WorkspaceResult>;
+    actWorkspaceSuggestion(index: string, toolName: string, action: 'accept' | 'dismiss', opts: {
+        ifMatch: number;
+    }): Promise<WorkspaceResult>;
+    /** 保存前预览（纯计算，不落盘）。 */
+    previewWorkspace(index: string, patch: unknown): {
+        ok: boolean;
+        message?: string;
+        preview?: import('../contracts.js').WorkspacePreview;
+    };
+    status(agentId?: string): GatewayStatus;
+    /** 面板工具池列表（pool + 会话状态视图）。 */
+    poolEntries(agentId?: string): PoolEntry[];
+    /** 会话短索引 → agentId（HTTP 桥内部用）。 */
+    agentIdOfSessionIndex(index: string): string | null;
+    /** 面板审计列表（最新在前；kind 前缀过滤）。 */
+    auditEvents(limit?: number, kind?: string): AuditEvent[];
+    /** 面板 GET /config：返回 revision 与生效配置的只读副本。 */
+    getConfig(): {
+        revision: number;
+        config: Record<string, unknown>;
+    };
+    /**
+     * 面板 PUT /config：If-Match 必须等于当前 revision（否则 GW-E-605）；
+     * Schema 校验失败保留旧值并返回 GW-E-601；成功时 revision 递增。
+     */
+    updateConfig(patch: unknown, opts: {
+        ifMatch: number;
+    }): {
+        ok: boolean;
+        code?: string;
+        errors?: string[];
+        revision?: number;
+        config?: Record<string, unknown>;
+    };
+    sessionIndexes(): string[];
+    /** 持久化使用统计（dispose 时）。 */
+    flushUsage(): Promise<void>;
+    dispose(): void;
+    /** 测试辅助：当前会话内部状态（只读）。 */
+    sessionState(agentId: string): SessionState | undefined;
+    /** 测试辅助：最近一次决策。 */
+    lastDecision(agentId: string): Decision | undefined;
+    /** 测试辅助：某会话视图。 */
+    sessionView(agentId: string): WorkspaceView | null;
+    /** 测试辅助：关键词估算文本长度（保留导出用途）。 */
+    estimateTokenText(text: string): number;
+}
+export { agentKeyOf, buildKeywords };
+export declare const __test: {
+    sha256Hex: typeof sha256Hex;
+};

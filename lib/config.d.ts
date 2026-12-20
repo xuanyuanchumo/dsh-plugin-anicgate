@@ -1,0 +1,74 @@
+import type { AdapterMode, AutoPullMode } from './contracts.js';
+import { type BridgeConfig } from './bridge/config.js';
+export interface WorkspaceConfig {
+    enabled: boolean;
+    matchMode: 'exact' | 'nearest-ancestor';
+    storeDir: string;
+    maxWorkspaces: number;
+    maxPinnedTools: number;
+    maxDeniedTools: number;
+    applyMode: 'next-session' | 'immediate';
+    autoPull: {
+        mode: AutoPullMode;
+        minCalls: number;
+        minSessions: number;
+        windowDays: number;
+        cooldownDays: number;
+        maxPerWeek: number;
+        idleDemoteDays: number;
+    };
+}
+export interface Config {
+    enabled: boolean;
+    mode: AdapterMode;
+    failMode: 'open' | 'closed';
+    unmanagedPolicy: 'pass-through' | 'deny';
+    maxPoolTools: number;
+    baseTools: string[];
+    maxBaseTools: number;
+    allowEmptyBase: boolean;
+    maxActiveTools: number;
+    maxActiveTokens: number;
+    maxUnlockPerStep: number;
+    tokenWarnRatio: number;
+    filterEnabled: boolean;
+    filterMode: 'rules' | 'rules+keywords';
+    autoUnlock: boolean;
+    autoUnlockThreshold: number;
+    unlockCooldownSteps: number;
+    synonyms: Record<string, string[]>;
+    toolKeywords: Record<string, string[]>;
+    guardEnabled: boolean;
+    fallbackGuard: 'pre-execute' | 'none';
+    ptcPolicy: 'relax' | 'ignore';
+    debounceMs: number;
+    maxSessions: number;
+    audit: {
+        retentionDays: number;
+        maxEntries: number;
+        logToHost: boolean;
+    };
+    metrics: {
+        stepBufferSize: number;
+        churnWarnPer20Steps: number;
+    };
+    statusToolEnabled: boolean;
+    workspace: WorkspaceConfig;
+    /** 单包内置面板桥配置（仅宿主提供 webServer 时生效）。 */
+    bridge: BridgeConfig;
+}
+/** 内置中英同义词表（标签 → 同义词）。 */
+export declare const DEFAULT_SYNONYMS: Readonly<Record<string, readonly string[]>>;
+export declare const DEFAULT_CONFIG: Config;
+export interface ConfigResult {
+    ok: boolean;
+    config: Config;
+    errors: string[];
+}
+/**
+ * 校验并合并配置（未知字段拒绝；非法值不进入结果）。
+ * `fallback` 用于热更新：`patch` 按嵌套对象浅合并到当前配置后统一校验。
+ */
+export declare function normalizeConfig(input: unknown, fallback?: Config): ConfigResult;
+/** 将配置输出为可序列化的普通对象（用于 GET /config）。 */
+export declare function exportConfig(config: Config): Record<string, unknown>;

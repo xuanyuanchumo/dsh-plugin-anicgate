@@ -1,0 +1,92 @@
+import type { AuditEvent, AutoPullMode, WorkspaceDetail, WorkspacePreview, WorkspaceProfile, WorkspaceResolved, WorkspaceResult, WorkspaceSource, WorkspaceSummary } from '../contracts.js';
+import type { Config } from '../config.js';
+import type { PoolSnapshot } from '../model/types.js';
+import { cmpStr } from '../util/text.js';
+import type { WorkspaceIndexEntry, WorkspaceKey, WorkspaceStoreState, WorkspaceView } from './types.js';
+import { WorkspaceUsageTracker } from './usage.js';
+export interface WorkspaceManagerOptions {
+    getConfig: () => Config;
+    getPool: () => PoolSnapshot;
+    now: () => number;
+    audit: (event: Omit<AuditEvent, 'ts'>) => void;
+    onCommitted?: (event: {
+        key: string;
+        index: string | null;
+        profile: WorkspaceProfile | null;
+        prev: WorkspaceProfile | null;
+        tighten: boolean;
+    }) => void;
+    env?: NodeJS.ProcessEnv;
+    homeDir?: string;
+}
+export interface ResolvedWorkspace {
+    key: WorkspaceKey | null;
+    keyString: string | null;
+    index: string | null;
+    entry: WorkspaceIndexEntry | null;
+    profile: WorkspaceProfile | null;
+    view: WorkspaceView;
+    resolved: WorkspaceResolved | null;
+    source: WorkspaceSource;
+    degraded: boolean;
+}
+export interface ResolveOptions {
+    hostId?: string;
+    sessionId?: string;
+    source?: Exclude<WorkspaceSource, 'none'>;
+}
+/**
+ * 工作空间策略管理器：解析/合成/索引/持久化/自动拉取 的统一入口（12 A11/A13/A15/A16/A17）。
+ * 纯计算部分在 path/view/usage；本类只做编排与先落盘后提交。
+ */
+export declare class WorkspaceManager {
+    private readonly opts;
+    private store;
+    private observed;
+    readonly usage: WorkspaceUsageTracker;
+    private initialized;
+    constructor(opts: WorkspaceManagerOptions);
+    dataDir(): string;
+    init(): Promise<void>;
+    /** 测试用：同步注入状态（跳过磁盘）。 */
+    resetForTest(profiles?: WorkspaceProfile[], degraded?: WorkspaceStoreState['degraded']): void;
+    storeState(): WorkspaceStoreState;
+    private profileByKey;
+    private rebuildIndex;
+    private tailOf;
+    /** 由宿主目录事实解析（12 A11 纯路径部分）；未启用或事实不可用 → inherit。 */
+    resolveFact(raw: string | null, source: WorkspaceSource, opts?: ResolveOptions): ResolvedWorkspace;
+    private inherit;
+    observe(keyObj: WorkspaceKey, sessionId?: string): void;
+    releaseSession(sessionId: string): string[];
+    private entryByKey;
+    private entryByIndex;
+    private sessionCountOf;
+    private viewFor;
+    listWorkspaces(): WorkspaceSummary[];
+    getWorkspace(index: string): WorkspaceDetail | null;
+    /** 保存前预览（12 A17，纯函数无 IO）。 */
+    previewWorkspace(index: string, patchInput: unknown): {
+        ok: boolean;
+        message?: string;
+        preview?: WorkspacePreview;
+    };
+    private commitProfiles;
+    putWorkspace(index: string, patchInput: unknown, opts: {
+        ifMatch: number;
+    }): Promise<WorkspaceResult>;
+    deleteWorkspace(index: string, opts: {
+        ifMatch: number;
+    }): Promise<WorkspaceResult>;
+    actWorkspaceSuggestion(index: string, toolName: string, action: 'accept' | 'dismiss', opts: {
+        ifMatch: number;
+    }): Promise<WorkspaceResult>;
+    /** 会话结束后的自动拉取评估（A15）：建议写 profile.suggestions；auto 模式提升一个。 */
+    evaluateAutoPull(keyString: string, _sessionId?: string): Promise<{
+        suggestions: number;
+        promoted: string | null;
+    }>;
+    /** 当前状态下某工具的自动拉取资格（面板/explain 用）。 */
+    autoPullModeOf(prof: WorkspaceProfile | null, cfg: Config): AutoPullMode;
+}
+export { cmpStr };

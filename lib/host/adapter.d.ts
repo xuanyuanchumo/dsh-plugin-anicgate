@@ -1,0 +1,75 @@
+import type { AdapterMode, BlockCode } from '../contracts.js';
+/** 宿主事件订阅面（Cordis `ctx.on` 或旧版 `tools.on` 的结构化最小类型）。 */
+export type EventSubscribe = (event: string, listener: (...args: never[]) => unknown) => (() => void) | void;
+/** 宿主 tools 服务的结构化最小面（按能力探测，不硬依赖具体版本类型）。 */
+export interface ToolsScopeFace {
+    restrict?: (filter: {
+        allow?: readonly string[];
+        deny?: readonly string[];
+    }) => () => void;
+    guard?: (guard: (execution: {
+        name?: string;
+        agent?: unknown;
+    }) => string | undefined) => () => void;
+    on?: EventSubscribe;
+    getAll?: (scope?: unknown) => readonly unknown[];
+    /** 0.2 宿主的旧可见性读取接口（0.3.0-rc.2 起移除，仅能力探测用）。 */
+    schemas?: (scope?: unknown) => readonly unknown[];
+    register?: (tool: unknown) => (() => void) | void;
+}
+export interface HostCapabilities {
+    restrict: boolean;
+    guard: boolean;
+    preExecute: boolean;
+    toolsChange: boolean;
+    preStep: boolean;
+    getAll: boolean;
+    schemas: boolean;
+    rootRead: boolean;
+    deferLoading: boolean;
+    tokenCounter: boolean;
+    webServer: boolean;
+    workingDirectory: boolean;
+}
+export interface PreToolVerdict {
+    allow: boolean;
+    reason?: string;
+    code?: BlockCode;
+}
+export interface HookHandlers {
+    /** 调用不可见工具（guard/pre-execute 兜底）→ 阻断并反馈；返回原因。 */
+    onHiddenCall: (name: string, agent?: unknown) => PreToolVerdict;
+    /** 放行分支：记录使用统计（仅 pre-execute）。 */
+    onVisibleCall: (name: string, agent?: unknown) => void;
+}
+export interface RestrictResult {
+    ok: boolean;
+    dispose: (() => void) | null;
+    mode: AdapterMode;
+    hiddenCount?: number;
+    reason?: string;
+}
+/**
+ * DSH 宿主适配层（能力探测 + 四层兜底）：
+ * L1 `restrict({deny})` 可见性裁剪（继承工具；deny 对未提供名安全、不会像 allow 那样抛错）
+ * L2 `guard` 单调拒绝（guard 不可绕过、无 allow 结果）
+ * L3 `tools/pre-execute` 兜底拦截 + 反馈
+ * L4 `observe-only` 仅计数
+ */
+export declare class HostAdapter {
+    applyRestriction(scopeTools: ToolsScopeFace | undefined, visible: ReadonlySet<string>, allNames: readonly string[]): RestrictResult;
+    /**
+     * 安装 guard + pre-execute 兜底；返回幂等清理函数。
+     * guard 仅做单调拒绝；pre-execute 负责放行计数与结构化拒绝（deny + info）。
+     */
+    installHooks(scopeTools: ToolsScopeFace | undefined, handlers: HookHandlers, opts: {
+        guardEnabled: boolean;
+        hostOn?: EventSubscribe;
+    }): Array<() => void>;
+}
+/** 宿主能力探测（非侵入；缺失的宿主服务一律降级为 false）。 */
+export declare function detectCapabilities(ctx: {
+    tools?: ToolsScopeFace;
+    on?: unknown;
+    get?: (name: string, strict?: boolean) => unknown;
+}): HostCapabilities;
