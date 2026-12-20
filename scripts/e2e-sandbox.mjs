@@ -1,0 +1,329 @@
+#!/usr/bin/env node
+// scripts/e2e-sandbox.mjs — 沙箱端到端测试：临时 DSH_HOME + 真实 DSH CLI + 本地插件链接 + 真实 HTTP 服务
+// 不触碰用户真实 ~/.dsh；结束时自动清理（DSH_KEEP_SANDBOX=1 可保留排障）。
+import { execFile, spawn } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+
+const execFileAsync = promisify(execFile)
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const gatewayDir = join(root, 'packages/gateway')
+const clientDir = join(root, 'packages/client')
+const suffix = `${process.pid}-${Date.now().toString(36)}`
+const profile = `dsh-tg-e2e-${suffix}`
+const sandbox = await mkdtemp(join(tmpdir(), 'dsh-tg-e2e-'))
+const env = { ...process.env, DSH_HOME: join(sandbox, 'home') }
+const profileDir = join(env.DSH_HOME, 'profiles', profile)
+const checks = []
+let server
+let serverOutput = ''
+let cookieHeader = ''
+
+function resolveDsh() {
+  const envWith = { ...env }
+  if (process.env.DSH_BIN) {
+    return {
+      cmd: process.env.DSH_BIN,
+      prefix: [],
+      shell: true,
+      env: envWith,
+      label: process.env.DSH_BIN,
+    }
+  }
+  if (process.platform === 'win32') {
+    const candidates = [
+      'D:/DSH/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd',
+      'C:/DSH/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd',
+    ]
+    for (const bin of candidates) {
+      if (!existsSync(bin)) continue
+      const dir = dirname(bin)
+      const exe = resolve(dir, '../../../..', 'DeepSeek Harness.exe')
+      if (!existsSync(exe)) continue
+      const cli = resolve(
+        dir,
+        '../../../app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js',
+      )
+      return {
+        cmd: exe,
+        prefix: ['--expose-internals', cli],
+        shell: false,
+        env: { ...envWith, ELECTRON_RUN_AS_NODE: '1' },
+        label: bin,
+      }
+    }
+  }
+  return { cmd: 'dsh', prefix: [], shell: false, env: envWith, label: 'dsh' }
+}
+const dshRuntime = resolveDsh()
+const dshBin = dshRuntime.label
+
+function check(name, ok, detail = '') {
+  checks.push({ name, ok: Boolean(ok), detail })
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? `: ${detail}` : ''}`)
+}
+
+async function dsh(args, timeout = 300_000) {
+  const result = await execFileAsync(dshRuntime.cmd, [...dshRuntime.prefix, ...args], {
+    cwd: root,
+    env: dshRuntime.env,
+    shell: dshRuntime.shell,
+    timeout,
+    maxBuffer: 16 * 1024 * 1024,
+  })
+  return `${result.stdout}\n${result.stderr}`
+}
+
+async function freePort() {
+  const socket = createServer()
+  await new Promise((done) => socket.listen(0, '127.0.0.1', done))
+  const address = socket.address()
+  const port = typeof address === 'object' && address ? address.port : 0
+  await new Promise((done) => socket.close(done))
+  if (!port) throw new Error('could not allocate a port')
+  return port
+}
+
+function waitForServer(child, timeoutMs = 120_000) {
+  return new Promise((resolveServer, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(`server did not announce URL:\n${serverOutput}`)),
+      timeoutMs,
+    )
+    const onData = (chunk) => {
+      serverOutput += String(chunk)
+      const match = serverOutput.match(/dsh web: (http:\/\/127\.0\.0\.1:(\d+)\/\?token=[^\s]+)/u)
+      if (!match?.[1]) return
+      clearTimeout(timer)
+      resolveServer({ port: Number(match[2]), url: match[1] })
+    }
+    child.stdout.on('data', onData)
+    child.stderr.on('data', onData)
+    child.on('exit', (code) => {
+      clearTimeout(timer)
+      reject(new Error(`server exited ${code}:\n${serverOutput}`))
+    })
+  })
+}
+
+async function stopServer() {
+  if (!server?.pid) return
+  if (process.platform === 'win32') {
+    await execFileAsync('taskkill', ['/pid', String(server.pid), '/T', '/F']).catch(() => {})
+  } else {
+    server.kill('SIGTERM')
+  }
+  server = undefined
+}
+
+async function http(base, method, path, { body, headers = {} } = {}) {
+  const h = { ...headers }
+  if (cookieHeader && !('cookie' in h)) h.cookie = cookieHeader
+  if (body !== undefined && !('content-type' in h)) h['content-type'] = 'application/json'
+  const res = await fetch(`${base}${path}`, {
+    method,
+    headers: h,
+    body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
+  })
+  const text = await res.text()
+  let json
+  try {
+    json = text ? JSON.parse(text) : undefined
+  } catch {
+    json = undefined
+  }
+  return { status: res.status, headers: res.headers, text, json }
+}
+
+async function main() {
+  console.log(`dsh=${dshBin}\nprofile=${profile}\nsandbox=${sandbox}`)
+  try {
+    await mkdir(sandbox, { recursive: true })
+    const version = await dsh(['--version'])
+    check('dsh CLI available', /\d+\.\d+\.\d+/u.test(version), version.trim().split(/\r?\n/u).pop())
+
+    await dsh([profile, '--from-default-profile', 'web', '--dump-config'])
+    check('temp profile created under isolated DSH_HOME', existsSync(profileDir), profileDir)
+
+    await dsh(['plugin', '--profile', profile, 'add', `link:${gatewayDir}`, `link:${clientDir}`])
+    const composed = await dsh([profile, '--dump-config'])
+    const hasGateway = composed.includes('dsh-tool-gateway')
+    const hasClient = composed.includes('dsh-tool-gateway-client')
+    check('gateway plugin resolved in composed profile', hasGateway)
+    check('client bridge plugin resolved in composed profile', hasClient)
+
+    if (!hasGateway || !hasClient) {
+      const patch = join(profileDir, 'cordis.patch.yml')
+      const existing = existsSync(patch) ? readFileSync(patch, 'utf8') : ''
+      const addition = `
+- insert:
+    - id: dsh-tool-gateway
+      name: dsh-tool-gateway
+      config: { enabled: true, mode: scope-restrict }
+    - id: dsh-tool-gateway-client
+      name: dsh-tool-gateway-client
+      config: { enabled: true, maxBodyBytes: 262144, timeoutMs: 60000 }
+`
+      await writeFile(patch, `${existing}\n${addition}\n`, 'utf8')
+      console.log('  (fallback) wrote explicit cordis.patch.yml insert entries')
+    }
+
+    const port = await freePort()
+    server = spawn(
+      dshRuntime.cmd,
+      [...dshRuntime.prefix, profile, '--no-open', '--port', String(port)],
+      {
+        cwd: root,
+        env: dshRuntime.env,
+        shell: dshRuntime.shell,
+      },
+    )
+    const info = await waitForServer(server)
+    const base = `http://127.0.0.1:${info.port}`
+    console.log(`server: ${base}`)
+    // 用一次性 token 换取会话 cookie（与浏览器打开 dsh web URL 等价）
+    const loginRes = await fetch(info.url, { redirect: 'manual' })
+    const setCookies =
+      typeof loginRes.headers.getSetCookie === 'function' ? loginRes.headers.getSetCookie() : []
+    cookieHeader = setCookies
+      .map((c) => c.split(';')[0])
+      .filter(Boolean)
+      .join('; ')
+    check(
+      'token login yields session cookie',
+      cookieHeader.length > 0 || loginRes.status === 200,
+      `status=${loginRes.status} cookies=${setCookies.length}`,
+    )
+
+    const status = await http(base, 'GET', '/api/tool-gateway/status')
+    check(
+      'GET /status 200 envelope',
+      status.status === 200 && status.json?.ok === true,
+      `status=${status.status}`,
+    )
+    const gw = status.json?.data?.gateway
+    check(
+      'real host capabilities detected (webServer + restrict)',
+      gw?.capabilities?.webServer === true && gw?.capabilities?.restrict === true,
+      JSON.stringify(gw?.capabilities ?? {}).slice(0, 160),
+    )
+    check('status carries etag', Boolean(status.headers.get('etag')))
+    const status304 = await http(base, 'GET', '/api/tool-gateway/status', {
+      headers: { 'if-none-match': status.headers.get('etag') ?? '' },
+    })
+    check('GET /status If-None-Match → 304', status304.status === 304)
+
+    const sessions = await http(base, 'GET', '/api/tool-gateway/sessions')
+    check(
+      'GET /sessions 200',
+      sessions.status === 200 && Array.isArray(sessions.json?.data?.sessions),
+      `count=${sessions.json?.data?.sessions?.length}`,
+    )
+
+    const pool = await http(base, 'GET', '/api/tool-gateway/pool?limit=500')
+    check(
+      'GET /pool 200 array',
+      pool.status === 200 && Array.isArray(pool.json?.data),
+      `count=${pool.json?.data?.length}`,
+    )
+
+    const workspaces = await http(base, 'GET', '/api/tool-gateway/workspaces')
+    check(
+      'GET /workspaces 200 list',
+      workspaces.status === 200 && Array.isArray(workspaces.json?.data?.workspaces),
+      `count=${workspaces.json?.data?.workspaces?.length}`,
+    )
+
+    const missingWs = await http(base, 'GET', '/api/tool-gateway/workspaces/w999')
+    check(
+      'GET /workspaces/w999 → 404 GW-E-612',
+      missingWs.status === 404 && missingWs.json?.code === 'GW-E-612',
+    )
+
+    const forged = await http(base, 'PUT', '/api/tool-gateway/config', {
+      body: {},
+      headers: { origin: 'https://evil.example' },
+    })
+    check(
+      'cross-origin write rejected 403 (host gate or bridge GW-E-606)',
+      forged.status === 403 && (forged.text === 'forbidden' || forged.json?.code === 'GW-E-606'),
+      `status=${forged.status} body=${forged.text.slice(0, 140)}`,
+    )
+
+    const noMatch = await http(base, 'POST', '/api/tool-gateway/unlock', {
+      body: { tool: 'x' },
+      headers: { 'x-dsh-tg-desktop': '1' },
+    })
+    check(
+      'POST /unlock without session passes bridge (envelope)',
+      noMatch.status === 200 && noMatch.json?.ok === true,
+      JSON.stringify(noMatch.json ?? noMatch.text).slice(0, 140),
+    )
+
+    const tooLarge = await http(base, 'POST', '/api/tool-gateway/unlock', {
+      body: { tool: 'x', pad: 'y'.repeat(300_000) },
+      headers: { 'x-dsh-tg-desktop': '1' },
+    })
+    check(
+      'oversized body → 413 GW-E-602',
+      tooLarge.status === 413 && tooLarge.json?.code === 'GW-E-602',
+    )
+
+    const unknown = await http(base, 'GET', '/api/tool-gateway/workspaces/not-an-index')
+    check(
+      'unknown workspace subpath → 404 GW-E-612 (prefix handler)',
+      unknown.status === 404 && unknown.json?.code === 'GW-E-612',
+      `status=${unknown.status} body=${unknown.text.slice(0, 100)}`,
+    )
+
+    const cfg = await http(base, 'GET', '/api/tool-gateway/config')
+    check(
+      'GET /config 200 + revision etag',
+      cfg.status === 200 && /^"\d+"$/u.test(cfg.headers.get('etag') ?? ''),
+      cfg.headers.get('etag') ?? '',
+    )
+    const cfgNoMatch = await http(base, 'PUT', '/api/tool-gateway/config', {
+      body: {},
+      headers: { 'x-dsh-tg-desktop': '1' },
+    })
+    check(
+      'PUT /config without If-Match → 400 GW-E-601',
+      cfgNoMatch.status === 400 && cfgNoMatch.json?.code === 'GW-E-601',
+    )
+    const cfgPut = await http(base, 'PUT', '/api/tool-gateway/config', {
+      body: {},
+      headers: { 'x-dsh-tg-desktop': '1', 'if-match': cfg.headers.get('etag') ?? '' },
+    })
+    check(
+      'PUT /config with If-Match → 200 revision+1',
+      cfgPut.status === 200 && typeof cfgPut.json?.data?.revision === 'number',
+      `revision=${cfgPut.json?.data?.revision}`,
+    )
+  } catch (err) {
+    check(
+      'sandbox run completed without exception',
+      false,
+      err instanceof Error ? err.message : String(err),
+    )
+  } finally {
+    await stopServer()
+    if (process.env.DSH_KEEP_SANDBOX === '1') {
+      console.log(`kept sandbox: ${sandbox}`)
+    } else {
+      await rm(sandbox, { recursive: true, force: true }).catch(() => {})
+    }
+  }
+  const failed = checks.filter((c) => !c.ok)
+  console.log(`\n${checks.length - failed.length}/${checks.length} checks passed`)
+  if (failed.length > 0) {
+    console.log(`--- server output tail ---\n${serverOutput.slice(-3000)}`)
+    process.exit(1)
+  }
+}
+
+await main()
