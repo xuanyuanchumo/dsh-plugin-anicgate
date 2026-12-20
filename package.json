@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-anicgate-workspace",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "description": "DSH tool gateway workspace: gateway host plugin (dsh-tool-gateway) and web panel bridge (dsh-tool-gateway-client).",
   "license": "MIT",

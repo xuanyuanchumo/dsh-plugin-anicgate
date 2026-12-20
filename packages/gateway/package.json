@@ -1,6 +1,6 @@
 {
   "name": "dsh-tool-gateway",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "DSH tool gateway: workspace-scoped minimal tool sets, progressive disclosure, dynamic filtering and cache-first visibility control.",
   "license": "MIT",
   "author": "xuanyuanchumo",

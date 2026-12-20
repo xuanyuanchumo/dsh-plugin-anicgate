@@ -2,6 +2,45 @@
 
 本文件记录 `dsh-tool-gateway` 与 `dsh-tool-gateway-client` 的发布变更。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.5.0] - 2026-12-20
+
+加固迭代版本（`feat/v1.5-hardening`）：全量审计 v1.4 实现与文档口径，修复策略/工作空间/宿主适配/桥接闭环缺口。
+
+### Added
+
+- **策略与步进幂等**：`deriveStepKey` 优先取 `payload.stepKey`，否则 `${turn}:${step}`（截断 64）；重复步直接返回空补丁并带 `DUPLICATE_STEP` 告警，计 `pre_step_duplicate_total`。
+- **适配器降级半开探测**：`adapter_degraded`（`GW-E-201`）/`adapter_restored` 审计、`adapter_degraded_total`、`adapter_restored_total`、`probe_total{result=ok|fail}`；退避 60s 起指数增长至 600s，到期后惰性重试 `restrict` 并恢复会话约束。
+- **E-03 回读校验**：`verifyAppliedSet` 在下一次 `pre-step` 基于 `tools.getAll()` 保守比对可见/隐藏集合，计 `apply_mismatch_total`/`apply_mismatch_retry_total`，审计 `apply_mismatch`（`GW-E-204`）；首次重试一次、再次失败进入降级。
+- **工作空间用量 v2**：`workspace-usage.json` schema 2 改为 `day → workspaceKeyHash → tool → {calls, sessions}`，按工作空间隔离统计与自动拉取评估；`sessionHash` 仅落 16 位不可逆摘要；`window()` 支持空间过滤；`flush` 默认 16 天留存。
+- **工具池可用性缓冲与校验**：`plugin.id`/`tags` 正则校验与净化（`TAGS_DROPPED` 告警、去重截 5）；可用性上报 500ms 待定队列绑定声明；声明新版本重置该插件高水位并清旧可用性；宿主标签与纳管工具标签分离保护；快照签名纳入标签。
+- **工作空间模式 UI**：面板新增「自定义 / 继承默认」切换与说明；inherit 下矩阵只读并隐藏范围/自动拉取控件，预览忽略 pinned/denied/scope 且按可用性过滤。
+- **桥接读写分离限流**：新增配置 `readRatePerSec`/`readRateBurst`（默认 50/100，钳制 1..1000 / 1..2000），读写各自独立令牌桶，统一 429 `GW-E-607` + `Retry-After`。
+
+### Changed
+
+- `ToolGatewayService.apiVersion` 升至 `1.5.0`；文档集、包与清单版本同步升至 1.5.0。
+- `onConfigApplied(workspaceChanged, modeChanged)`：配置应用后清视图缓存、置 `needBaseResolve`、重挂 hook；工作空间变化解冻快照；模式变化/关闭/observe-only 立即释放全部会话限制并将半开探测时间归零。
+- `status()` 汇总 `workspace.degraded` 与适配器降级（首部 `degraded`/`degradedReason`/`degradedRetryInMs`）。
+- 面板 `Workspaces.ts`：修复 `dirtyRef`/`saveRef` 闭包滞后（`useR` 同步）与保存中切换空间竞态（`selectedRef` + 保存互斥）；inherit 模式跳过 pinned/denied 上限校验。
+- PTC `relax` 文档对齐实现：放宽 `activeBudget = min(200, maxActiveTools×2)` 与 `tokenBudget = min(100000, maxActiveTokens×1.5)`，阈值与冷却不变。
+
+### Fixed
+
+- **`decideStep` 工作空间禁止回写 bug**：`patch.denied` 不再并入 `view.denied`，仅回写 `state.denied`；放宽/移除工作空间禁止后可正确恢复。
+- 工作空间禁止对账原因由 `manual_deny` 改为 `workspace_reconcile`；反馈队列按硬规则原因区分 `USER_DENIED`/`WORKSPACE_DENIED`，并仅对纳管/可用/非 manual/autoUnlock 开启/非 denied/范围外工具入队。
+- `applyVisibility` 返回成功标志，失败时回滚 `applied*`（不提交新指纹），`restrictionActive` 与 `verifyPending` 状态按结果维护。
+- `readHostVisibleNames` / `hiddenCallVerdict` 原因优先级对齐 03 §3.1：`NOT_REGISTERED→UNAVAILABLE→USER_DENIED→WORKSPACE_DENIED→SCOPE→SUSPENDED→MANUAL_ONLY`。
+- 工作空间存储：persist 备份前先校验主文件，主文件损坏时不再覆盖可用 `.bak`；`validatePatch` 拒绝显示名与列表项中的控制字符；移除 `pinned` 复制死代码。
+- 配置读取：`pickStringArray`/`pickKeywordMap` 任一校验失败回退 fallback 基线，避免构造期保留非法数组。
+- 请求体读取增加 `close` 事件兜底（未完成且未结束时返回 `GW-E-601`）；配置 hook 异常计 `config_apply_hook_failed_total`；`dispose` 以 `disposed` 清理会话避免误计淘汰。
+
+### Security
+
+- 读请求纳入令牌桶限流，防止读放大滥用；读写桶独立互不饿死。
+- 工作空间显示名/范围项拒绝控制字符，避免日志/终端注入与文件名异常。
+- 插件 id/版本/标签校验与宿主标签防污染，非法标签丢弃并告警。
+- 存储写入 fail-safe：损坏主文件不覆盖最后可用备份；用量与会话标识仅落不可逆哈希前缀。
+
 ## [1.4.0] - 2026-12-20
 
 首个按 v1.4 规范集落地的实现版本（`feat/v1.4-landing`）。

@@ -2,7 +2,7 @@
   "manifestVersion": "0.15",
   "id": "dsh-tool-gateway-client",
   "name": "DSH Tool Gateway Panel",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "license": "MIT",
   "description": "HTTP bridge and web panel for dsh-tool-gateway.",
   "facets": {

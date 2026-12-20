@@ -2,7 +2,7 @@
   "manifestVersion": "0.15",
   "id": "dsh-tool-gateway",
   "name": "DSH Tool Gateway",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "license": "MIT",
   "description": "Workspace-scoped minimal tool sets with progressive disclosure, dynamic filtering and cache-first visibility control.",
   "facets": {
