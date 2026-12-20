@@ -36,6 +36,22 @@ function tokensOf(pool: PoolSnapshot, active: ReadonlySet<string>): number {
  */
 export function decideStep(input: DecideInput): Decision {
   const { state, pool, cfg, ctx } = input
+  // [0] 幂等：同一 turn:step（stepKey）重复触发时返回无变更视图，不扣冷却、不递增 steps
+  if (ctx.stepKey && state.lastStepKey === ctx.stepKey) {
+    return {
+      nextState: {},
+      changed: false,
+      nextFingerprint: state.appliedFingerprint ?? '',
+      diff: { added: [], removed: [] },
+      reasons: [],
+      blocked: [],
+      candidateCount: 0,
+      candidates: [],
+      tokenEstimate: tokensOf(pool, state.activeSet),
+      manualOnly: [],
+      warnings: ['DUPLICATE_STEP'],
+    }
+  }
   const view: WorkspaceView | null = ctx.workspaceView ?? null
   const custom = view !== null && view.mode === 'custom'
   const allowed: ReadonlySet<string> | null = custom ? view!.allowed : null
@@ -118,10 +134,16 @@ export function decideStep(input: DecideInput): Decision {
 
   // [3] 对账：denied / 注销 / 不可用 / scope 外 → 移除
   for (const n of active) {
-    if (denied.has(n)) {
+    if (state.denied.has(n)) {
       active.delete(n)
       structuralChanged = true
       reasons.push({ type: 'manual_deny', tool: n })
+      continue
+    }
+    if (view?.denied.has(n)) {
+      active.delete(n)
+      structuralChanged = true
+      reasons.push({ type: 'workspace_reconcile', tool: n })
       continue
     }
     const rec = pool.byName.get(n)
@@ -162,15 +184,12 @@ export function decideStep(input: DecideInput): Decision {
       blocked.push({ name: n, code: 'NOT_REGISTERED' })
       continue
     }
-    if (denied.has(n)) {
-      blocked.push({
-        name: n,
-        code: state.denied.has(n)
-          ? 'USER_DENIED'
-          : view?.denied.has(n)
-            ? 'WORKSPACE_DENIED'
-            : 'USER_DENIED',
-      })
+    if (state.denied.has(n)) {
+      blocked.push({ name: n, code: 'USER_DENIED' })
+      continue
+    }
+    if (view?.denied.has(n)) {
+      blocked.push({ name: n, code: 'WORKSPACE_DENIED' })
       continue
     }
     if (rec.availability !== null && !rec.availability.available) {
@@ -283,7 +302,8 @@ export function decideStep(input: DecideInput): Decision {
     baseSet,
     activeSet: finalSet,
     suspended,
-    denied,
+    // 仅回写用户禁用集；工作空间硬禁止属于视图层，绝不沉淀进 state.denied（保持原因码与放宽语义独立）
+    denied: new Set(state.denied),
     cooldownRemaining: cooldownNext,
     cacheHitStreak,
     fingerprintChanges,

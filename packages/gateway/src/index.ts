@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export * from './contracts.js'
-export { GatewayCore, extractMessageText, agentKeyOf } from './gateway/core.js'
+export { GatewayCore, extractMessageText, agentKeyOf, deriveStepKey } from './gateway/core.js'
 export { normalizeConfig, DEFAULT_CONFIG, DEFAULT_SYNONYMS, exportConfig } from './config.js'
 export type { Config as GatewayConfig } from './config.js'
 export { PoolRegistry, validateManifest, validateAvailability, buildKeywords } from './pool/pool.js'
@@ -45,6 +45,7 @@ export {
   eligibilityForAutoPull,
   nextSuppress,
   hashKey,
+  sessionHash,
   dayKey,
 } from './workspace/usage.js'
 export {

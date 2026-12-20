@@ -77,6 +77,19 @@ describe('validateManifest', () => {
     expect(big.ok).toBe(true)
   })
 
+  it('strips invalid tags with TAGS_DROPPED and rejects bad plugin ids / versions', () => {
+    const r = validateManifest(
+      manifest('file_read', 'p1', { tags: ['read', 'Bad Tag', '-x', 'read', 'a_b'] }),
+    )
+    expect(r.ok).toBe(true)
+    expect(r.manifest?.tags).toEqual(['read'])
+    expect(r.warnings).toContain('TAGS_DROPPED')
+    expect(validateManifest(manifest('a1', 'Bad!')).ok).toBe(false)
+    expect(
+      validateManifest({ ...manifest('a1'), plugin: { id: 'p1', version: '1.0\u0000' } }).ok,
+    ).toBe(false)
+  })
+
   it('validates availability reports', () => {
     expect(validateAvailability(null).ok).toBe(false)
     expect(
@@ -251,6 +264,43 @@ describe('PoolRegistry', () => {
     expect(
       pool.reportAvailability({ toolName: 'shell', available: false, revision: 9, checkedAt: 't' }),
     ).toBeTypeOf('function')
+  })
+
+  it('buffers unattributed availability for 500ms and invalidates on plugin version change', () => {
+    const { pool, tick } = setup()
+    const ghostDef = { name: 'ghost', description: 'g', parameters: {} }
+    pool.rebuild(defs.slice(0, 2)) // ghost 未注册
+    pool.reportAvailability({
+      toolName: 'ghost',
+      available: false,
+      reasonCode: 'SERVICE_DOWN',
+      revision: 3,
+      checkedAt: 't',
+    })
+    expect(pool.current().byName.get('ghost')).toBeUndefined()
+    // 紧邻 declare + register：缓冲的可用性生效
+    pool.declare(manifest('ghost', 'p2'))
+    pool.rebuild([...defs.slice(0, 2), ghostDef])
+    expect(pool.current().byName.get('ghost')?.availability?.available).toBe(false)
+    // 同 plugin.id 新版本声明：重置高水位并作废旧可用性
+    pool.declare({ ...manifest('ghost', 'p2'), plugin: { id: 'p2', version: '2.0.0' } })
+    pool.rebuild([...defs.slice(0, 2), ghostDef])
+    expect(pool.current().byName.get('ghost')?.availability).toBeNull()
+    // 未归属上报超过 500ms 未等到 declare：rebuild 时丢弃，不污染新注册记录
+    pool.reportAvailability({
+      toolName: 'late',
+      available: false,
+      revision: 1,
+      checkedAt: 't',
+    })
+    tick(600)
+    pool.declare(manifest('late', 'p3'))
+    pool.rebuild([
+      ...defs.slice(0, 2),
+      ghostDef,
+      { name: 'late', description: 'l', parameters: {} },
+    ])
+    expect(pool.current().byName.get('late')?.availability).toBeNull()
   })
 
   it('updates keywords when config changes and survives definition digest change', () => {

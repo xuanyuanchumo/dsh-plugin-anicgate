@@ -25,7 +25,7 @@ import type {
   WorkspaceStoreState,
   WorkspaceView,
 } from './types.js'
-import { WorkspaceUsageTracker } from './usage.js'
+import { hashKey, WorkspaceUsageTracker } from './usage.js'
 import {
   applyWorkspacePatch,
   composeWorkspaceView,
@@ -329,7 +329,11 @@ export class WorkspaceManager {
     const prof = this.profileByKey(entry.key)
     const view = this.viewFor(entry, prof)
     const cfg = this.opts.getConfig()
-    const usage = this.usage.window(this.opts.now(), cfg.workspace.autoPull.windowDays)
+    const usage = this.usage.window(
+      this.opts.now(),
+      cfg.workspace.autoPull.windowDays,
+      hashKey(entry.key),
+    )
     return projectDetail(
       entry,
       prof,
@@ -613,12 +617,13 @@ export class WorkspaceManager {
             prev: current,
             tighten: false,
           })
-          await this.usage.flush(now)
+          const retention = cfg.workspace.autoPull.windowDays + 2
+          await this.usage.flush(now, retention)
           return { suggestions: outcome.suggestions.length, promoted: tool }
         }
       }
     }
-    await this.usage.flush(now)
+    await this.usage.flush(now, cfg.workspace.autoPull.windowDays + 2)
     return { suggestions: outcome.suggestions.length, promoted: null }
   }
 

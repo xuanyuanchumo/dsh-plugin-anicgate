@@ -695,13 +695,19 @@ describe('workspace usage / auto-pull', () => {
         },
       })
       const view = composeWorkspaceView('w1', prof, 1, pool.current(), cfg)
-      for (let i = 0; i < 3; i++) tracker.recordUsage('s:s1', 'c1', now)
-      tracker.recordUsage('s:s2', 'c1', now)
-      tracker.recordUsage('s:s3', 'c1', now)
-      const win = tracker.window(now, 14)
-      expect(win.get('c1')).toEqual({ calls: 5, sessions: 3 })
+      const wsHash = hashKey(prof.key)
+      const otherWsHash = hashKey('L:/other/workspace')
+      for (let i = 0; i < 3; i++) tracker.recordUsage(wsHash, 's1', 'c1', now)
+      tracker.recordUsage(wsHash, 's2', 'c1', now)
+      tracker.recordUsage(wsHash, 's1', 'c1', now)
+      // 其他工作空间的使用不得污染本空间窗口与自动拉取统计
+      for (let i = 0; i < 10; i++) tracker.recordUsage(otherWsHash, 'x1', 'c1', now)
+      const win = tracker.window(now, 14, wsHash)
+      expect(win.get('c1')).toEqual({ calls: 5, sessions: 2 })
+      expect(tracker.window(now, 14, otherWsHash).get('c1')).toEqual({ calls: 10, sessions: 1 })
+      expect(tracker.window(now, 14).get('c1')).toEqual({ calls: 15, sessions: 3 })
       const out = tracker.evaluate(view, prof, pool.current(), cfg, now)
-      expect(out.suggestions).toEqual([{ tool: 'c1', calls: 5, sessions: 3 }])
+      expect(out.suggestions).toEqual([{ tool: 'c1', calls: 5, sessions: 2 }])
       expect(out.promote).toBeNull()
       const withSugg = WorkspaceUsageTracker.withSuggestion(prof, 'c1', 5, 3, now)
       expect(withSugg.suggestions).toHaveLength(1)
@@ -738,8 +744,8 @@ describe('workspace usage / auto-pull', () => {
         ),
       ).toEqual({ suggestions: [], promote: null })
       // 未达阈值
-      tracker.recordUsage('s:s9', 'd1', now)
-      expect(tracker.window(now, 14).get('d1')).toEqual({ calls: 1, sessions: 1 })
+      tracker.recordUsage(wsHash, 's9', 'd1', now)
+      expect(tracker.window(now, 14, wsHash).get('d1')).toEqual({ calls: 1, sessions: 1 })
       // suggest 模式下已有建议不重复
       const existing = tracker.evaluate(view, withSugg, pool.current(), cfg, now)
       expect(existing.suggestions).toEqual([])
@@ -771,7 +777,8 @@ describe('workspace usage / auto-pull', () => {
       await tracker.flush(now)
       const tracker2 = new WorkspaceUsageTracker(() => dir)
       await tracker2.load()
-      expect(tracker2.window(now, 14).get('c1')).toEqual({ calls: 5, sessions: 3 })
+      expect(tracker2.window(now, 14, wsHash).get('c1')).toEqual({ calls: 5, sessions: 2 })
+      expect(tracker2.window(now, 14, otherWsHash).get('c1')).toEqual({ calls: 10, sessions: 1 })
       expect(tracker2.promotions7d(hashKey(autoProf.key), now)).toBe(1)
       expect(dayKey(now)).toBe('2026-12-20')
       // 损坏文件容错

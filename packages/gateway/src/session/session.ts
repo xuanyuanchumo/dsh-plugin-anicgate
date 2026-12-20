@@ -33,7 +33,12 @@ export function createSessionState(agentId: string, now: number): SessionState {
 export interface SessionRuntime {
   adapterDisposer: (() => void) | null
   adapterMode: string | null
+  /** 当前是否已成功施加宿主级 restrict（即使 dispose 为 null 也表示无需 deny 全放行的“已施加”态）。 */
+  restrictionActive: boolean
   hookDisposers: Array<() => void>
+  /** 最近一次 apply 的期望集合与待校验信息（下一步校验宿主可见集，E-03）。 */
+  verifyPending: { expected: string[]; hidden: string[] } | null
+  mismatchRetries: number
   /** 最近一次解析到的规范键（会话绑定）。 */
   boundKey: string | null
   boundIndex: string | null
@@ -58,7 +63,10 @@ export function createRuntime(): SessionRuntime {
   return {
     adapterDisposer: null,
     adapterMode: null,
+    restrictionActive: false,
     hookDisposers: [],
+    verifyPending: null,
+    mismatchRetries: 0,
     boundKey: null,
     boundIndex: null,
     boundSource: 'none',

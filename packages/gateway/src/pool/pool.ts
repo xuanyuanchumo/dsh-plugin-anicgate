@@ -12,7 +12,10 @@ import { canonicalize } from '../util/canonical.js'
 import { cmpStr, dedupe } from '../util/text.js'
 
 const TOOL_NAME_RE = /^[a-z][a-z0-9_.-]{0,63}$/
+const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/
+const TAG_RE = /^[a-z][a-z0-9-]{0,31}$/
 const KEYWORD_RE = /^[\p{L}\p{N}_-]+$/u
+const UNATTRIBUTED_AVAIL_TTL_MS = 500
 const REASON_CODES: readonly AvailabilityReason[] = [
   'PLUGIN_DISABLED',
   'SETUP_REQUIRED',
@@ -56,7 +59,13 @@ export function normalizeKeyword(raw: string): string | null {
 export function validateManifest(input: unknown): ManifestResult {
   const warnings: string[] = []
   if (!isRecord(input)) return { ok: false, code: 'GW-E-101', reason: 'not-object', warnings }
-  if (hasForbiddenKey(input) || canonicalize(input).length > 4096) {
+  let serializedLength = 0
+  try {
+    serializedLength = canonicalize(input).length
+  } catch {
+    return { ok: false, code: 'GW-E-102', reason: 'unserializable', warnings }
+  }
+  if (hasForbiddenKey(input) || serializedLength > 4096) {
     return { ok: false, code: 'GW-E-102', reason: 'too-large', warnings }
   }
   for (const key of Object.keys(input)) {
@@ -69,11 +78,12 @@ export function validateManifest(input: unknown): ManifestResult {
   if (
     !isRecord(plugin) ||
     typeof plugin.id !== 'string' ||
-    !plugin.id ||
-    plugin.id.length > 64 ||
+    !PLUGIN_ID_RE.test(plugin.id) ||
     typeof plugin.version !== 'string' ||
     !plugin.version ||
-    plugin.version.length > 32
+    plugin.version.length > 32 ||
+    // eslint-disable-next-line no-control-regex
+    /[\u0000-\u001f\u007f]/.test(plugin.version)
   ) {
     return { ok: false, code: 'GW-E-101', reason: 'plugin', warnings }
   }
@@ -90,11 +100,12 @@ export function validateManifest(input: unknown): ManifestResult {
     return { ok: false, code: 'GW-E-101', reason: 'tool.name', warnings }
   }
   if (!Array.isArray(input.tags)) return { ok: false, code: 'GW-E-101', reason: 'tags', warnings }
-  const tags = dedupe(
-    input.tags.filter((t): t is string => typeof t === 'string' && t.length > 0 && t.length <= 32),
-  ).slice(0, 5)
+  // 受控词表格式：^[a-z][a-z0-9-]{0,31}$；非法/超量标签丢弃并告警，全部非法才拒绝声明
+  const validTags = input.tags.filter((t): t is string => typeof t === 'string' && TAG_RE.test(t))
+  if (validTags.length < input.tags.length) warnings.push('TAGS_DROPPED')
+  const tags = dedupe(validTags).slice(0, 5)
   if (tags.length === 0) return { ok: false, code: 'GW-E-101', reason: 'tags.empty', warnings }
-  if (tags.length < input.tags.length) warnings.push('TAGS_TRUNCATED')
+  if (tags.length < validTags.length) warnings.push('TAGS_TRUNCATED')
 
   let keywords: string[] | undefined
   if (input.keywords !== undefined) {
@@ -211,7 +222,27 @@ interface PendingEntry {
   ts: number
 }
 
+interface PendingAvailability {
+  report: NonNullable<ToolRecord['availability']>
+  at: number
+  /** 是否已归属到已声明插件（未归属上报仅缓冲 500ms，等待紧邻的 declare） */
+  attributed: boolean
+  pluginId: string | null
+}
+
 const PENDING_TTL_MS = 60_000
+
+function sanitizeHostTags(tags: unknown): string[] {
+  if (!Array.isArray(tags)) return []
+  return dedupe(tags.filter((t): t is string => typeof t === 'string' && TAG_RE.test(t))).slice(
+    0,
+    8,
+  )
+}
+
+function sameStrings(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((x, i) => x === b[i])
+}
 
 /** 关键词并集：nameTokens → manifest.keywords → config.toolKeywords（上限 32）。 */
 export function buildKeywords(name: string, manifest: ToolManifest | null, cfg: Config): string[] {
@@ -233,6 +264,9 @@ export class PoolRegistry {
   private cfg: Config
   private records = new Map<string, ToolRecord>()
   private pending = new Map<string, PendingEntry>()
+  private pendingAvailability = new Map<string, PendingAvailability>()
+  private hostTags = new Map<string, string[]>()
+  private pluginVersions = new Map<string, string>()
   private highWater = new Map<string, number>()
   private overflow = 0
   private version = 0
@@ -258,7 +292,6 @@ export class PoolRegistry {
   /** 由宿主工具定义重建池（同步、纯计算；异常由调用方兜底）。 */
   rebuild(defs: readonly HostToolDef[]): PoolSnapshot {
     const now = this.opts.now()
-    this.lastDefs = defs.map((d) => ({ ...d }))
     const seen = new Set<string>()
     let order = 0
     let overflow = 0
@@ -271,14 +304,13 @@ export class PoolRegistry {
         overflow += 1
         continue
       }
+      const hostTags = sanitizeHostTags(def.tags)
+      this.hostTags.set(def.name, hostTags)
       if (existing) {
         existing.registered = true
         existing.lastSeenAt = now
         const desc = typeof def.description === 'string' ? def.description : ''
         const params = def.parameters ?? {}
-        const tags = Array.isArray(def.tags)
-          ? def.tags.filter((t): t is string => typeof t === 'string')
-          : []
         const digest = defDigest({
           name: def.name,
           description: desc,
@@ -289,7 +321,13 @@ export class PoolRegistry {
           existing.tokens = null
           this.replaceRecord(existing, { description: desc, parameters: params, defDigest: digest })
         }
-        if (tags.length > 0) this.replaceRecord(existing, { tags })
+        // 已纳管工具的标签以 manifest 为准（宿主标签不得覆盖声明标签）；未纳管才同步宿主标签
+        if (existing.manifestStatus === 'managed') {
+          if (existing.manifest && !sameStrings(existing.tags, existing.manifest.tags))
+            this.replaceRecord(existing, { tags: [...existing.manifest.tags] })
+        } else if (hostTags.length > 0 && !sameStrings(existing.tags, hostTags)) {
+          this.replaceRecord(existing, { tags: hostTags })
+        }
       } else {
         let manifest: ToolManifest | null = null
         let status: ManifestStatus = 'unmanaged'
@@ -300,6 +338,7 @@ export class PoolRegistry {
           this.pending.delete(def.name)
         } else if (pend) {
           this.expirePending(def.name)
+          this.pendingAvailability.delete(def.name)
         }
         const desc = typeof def.description === 'string' ? def.description : ''
         const params = def.parameters ?? {}
@@ -317,10 +356,23 @@ export class PoolRegistry {
           registrationOrder: order++,
           keywords,
           defDigest: defDigest({ name: def.name, description: desc, parameters: params, keywords }),
-          tags: manifest?.tags ?? [],
+          tags: manifest ? [...manifest.tags] : hostTags,
           tokens: null,
           firstSeenAt: now,
           lastSeenAt: now,
+        }
+        const buffered = this.pendingAvailability.get(def.name)
+        if (buffered) {
+          const expired =
+            !manifest || (!buffered.attributed && now - buffered.at > UNATTRIBUTED_AVAIL_TTL_MS)
+          this.pendingAvailability.delete(def.name)
+          if (!expired) {
+            rec.availability = {
+              available: buffered.report.available,
+              revision: buffered.report.revision,
+              ...(buffered.report.reasonCode ? { reasonCode: buffered.report.reasonCode } : {}),
+            }
+          }
         }
         this.records.set(def.name, rec)
       }
@@ -329,9 +381,19 @@ export class PoolRegistry {
       if (!seen.has(name)) {
         rec.registered = false
         this.records.delete(name)
+        this.hostTags.delete(name)
       }
     }
     this.overflow = overflow
+    const snapNow = this.opts.now()
+    for (const [name, pendingAvail] of this.pendingAvailability) {
+      if (
+        !pendingAvail.attributed &&
+        snapNow - pendingAvail.at > UNATTRIBUTED_AVAIL_TTL_MS &&
+        !seen.has(name)
+      )
+        this.pendingAvailability.delete(name)
+    }
     return this.refresh()
   }
 
@@ -349,15 +411,30 @@ export class PoolRegistry {
     }
     const manifest = res.manifest
     const name = manifest.tool.name
+    const pluginId = manifest.plugin.id
     const now = this.opts.now()
+    // 协议闭环（插件端 03 §2.3）：同一 plugin.id 声明新 plugin.version → 重置高水位并作废旧可用性
+    const prevVersion = this.pluginVersions.get(pluginId)
+    if (prevVersion !== undefined && prevVersion !== manifest.plugin.version) {
+      this.highWater.delete(pluginId)
+      for (const [key, pending] of this.pendingAvailability) {
+        if (pending.pluginId === pluginId) this.pendingAvailability.delete(key)
+      }
+      for (const r of this.records.values()) {
+        if (r.manifest?.plugin.id === pluginId && r.availability !== null)
+          this.replaceRecord(r, { availability: null })
+      }
+    }
+    this.pluginVersions.set(pluginId, manifest.plugin.version)
     const rec = this.records.get(name)
     let disposed = false
     if (rec && rec.registered) {
+      const oldPlugin = rec.manifest?.plugin.id
       this.replaceRecord(rec, {
         manifest,
         manifestStatus: 'managed',
-        pluginId: manifest.plugin.id,
-        tags: manifest.tags,
+        pluginId,
+        tags: [...manifest.tags],
         keywords: buildKeywords(name, manifest, this.cfg),
       })
       rec.defDigest = defDigest({
@@ -367,9 +444,11 @@ export class PoolRegistry {
         keywords: rec.keywords,
       })
       rec.tokens = null
+      if (oldPlugin && oldPlugin !== pluginId) this.clearPluginIfUnused(oldPlugin)
       this.refresh()
     } else {
       this.pending.set(name, { manifest, ts: now })
+      this.refresh()
     }
     // 统一幂等撤销：挂起中 → 删除挂起；已绑定（含挂起后注册绑定）→ 撤销回未纳管（同工具重新声明时旧 disposer 失效）
     return () => {
@@ -378,6 +457,8 @@ export class PoolRegistry {
       const pend = this.pending.get(name)
       if (pend && pend.manifest === manifest) {
         this.pending.delete(name)
+        this.clearPluginIfUnused(pluginId)
+        this.refresh()
         return
       }
       const cur = this.records.get(name)
@@ -386,7 +467,8 @@ export class PoolRegistry {
         manifest: null,
         manifestStatus: 'unmanaged',
         pluginId: null,
-        tags: [],
+        tags: [...(this.hostTags.get(name) ?? [])],
+        availability: null,
         keywords: buildKeywords(name, null, this.cfg),
       })
       cur.defDigest = defDigest({
@@ -396,7 +478,33 @@ export class PoolRegistry {
         keywords: cur.keywords,
       })
       cur.tokens = null
+      this.clearPluginIfUnused(pluginId)
       this.refresh()
+    }
+  }
+
+  /** 某 plugin.id 已无任何声明时清理高水位/版本与未消费的挂起可用性（下次声明视为新一代）。 */
+  private clearPluginIfUnused(pluginId: string): void {
+    let used = false
+    for (const r of this.records.values()) {
+      if (r.manifest?.plugin.id === pluginId) {
+        used = true
+        break
+      }
+    }
+    if (!used) {
+      for (const p of this.pending.values()) {
+        if (p.manifest.plugin.id === pluginId) {
+          used = true
+          break
+        }
+      }
+    }
+    if (used) return
+    this.highWater.delete(pluginId)
+    this.pluginVersions.delete(pluginId)
+    for (const [tool, pendingAvail] of this.pendingAvailability) {
+      if (pendingAvail.pluginId === pluginId) this.pendingAvailability.delete(tool)
     }
   }
 
@@ -413,14 +521,19 @@ export class PoolRegistry {
       return () => {}
     }
     const report = res.report
-    const rec = this.records.get(report.toolName)
-    const bucket = rec?.manifest?.plugin.id ?? `tool:${report.toolName}`
+    const name = report.toolName
+    const now = this.opts.now()
+    const rec = this.records.get(name)
+    const pend = this.pending.get(name)
+    // 归属解析（插件端 03 §2.1）：已绑定 manifest → plugin.id；挂起 manifest → plugin.id；否则 tool:name
+    const bucket = rec?.manifest?.plugin.id ?? pend?.manifest.plugin.id ?? `tool:${name}`
+    const ownerPlugin = rec?.manifest?.plugin.id ?? pend?.manifest.plugin.id ?? null
     const high = this.highWater.get(bucket) ?? 0
     if (report.revision <= high) {
       this.opts.onAudit?.({
         kind: 'availability_stale',
         actor: 'system',
-        tool: report.toolName,
+        tool: name,
         reasonCode: 'GW-E-105',
         detail: { revision: report.revision },
       })
@@ -429,21 +542,36 @@ export class PoolRegistry {
     this.highWater.set(bucket, report.revision)
     let disposed = false
     const prev = rec?.availability ?? null
+    const verified: NonNullable<ToolRecord['availability']> = {
+      available: report.available,
+      revision: report.revision,
+      ...(report.reasonCode ? { reasonCode: report.reasonCode } : {}),
+    }
     if (rec) {
-      rec.availability = {
-        available: report.available,
-        revision: report.revision,
-        ...(report.reasonCode ? { reasonCode: report.reasonCode } : {}),
-      }
+      rec.availability = verified
       this.refresh()
+    } else if (this.pendingAvailability.size < Math.max(16, this.cfg.maxPoolTools)) {
+      // 未归属上报缓冲 500ms 等待紧邻的 declare；已归属挂起声明则在注册时生效
+      this.pendingAvailability.set(name, {
+        report: verified,
+        at: now,
+        attributed: ownerPlugin !== null,
+        pluginId: ownerPlugin,
+      })
     }
     return () => {
       if (disposed) return
       disposed = true
-      const cur = this.records.get(report.toolName)
-      if (!cur || cur.availability?.revision !== report.revision) return
-      cur.availability = prev
-      this.refresh()
+      const cur = this.records.get(name)
+      if (cur && cur.availability?.revision === report.revision) {
+        cur.availability = prev
+        this.refresh()
+        return
+      }
+      const buffered = this.pendingAvailability.get(name)
+      if (buffered && buffered.report.revision === report.revision) {
+        this.pendingAvailability.delete(name)
+      }
     }
   }
 
@@ -464,8 +592,15 @@ export class PoolRegistry {
       if (now - entry.ts > PENDING_TTL_MS) {
         this.expirePending(name)
         removed += 1
+        const buffered = this.pendingAvailability.get(name)
+        if (buffered && buffered.attributed) this.pendingAvailability.delete(name)
       }
     }
+    for (const [name, buffered] of this.pendingAvailability) {
+      if (!buffered.attributed && now - buffered.at > UNATTRIBUTED_AVAIL_TTL_MS)
+        this.pendingAvailability.delete(name)
+    }
+    if (removed > 0) this.refresh()
     return removed
   }
 
@@ -514,6 +649,12 @@ export class PoolRegistry {
     if (next.signature !== this.snapshot.signature) {
       this.version += 1
       this.snapshot = { ...next, version: this.version }
+    } else if (
+      next.pendingCount !== this.snapshot.pendingCount ||
+      next.overflow !== this.snapshot.overflow
+    ) {
+      // 仅挂起/溢出元数据变化：刷新快照但不递增池版本（不触发会话 base 重算）
+      this.snapshot = { ...next, version: this.version }
     }
     return this.snapshot
   }
@@ -535,7 +676,7 @@ export class PoolRegistry {
     const sigBody = ordered
       .map(
         (r) =>
-          `${r.name}|${r.defDigest}|${r.manifestStatus}|${r.pluginId ?? ''}|${r.availability ? `${r.availability.available}:${r.availability.reasonCode ?? ''}:${r.availability.revision}` : '-'}|${r.keywords.join(',')}`,
+          `${r.name}|${r.defDigest}|${r.manifestStatus}|${r.pluginId ?? ''}|${r.availability ? `${r.availability.available}:${r.availability.reasonCode ?? ''}:${r.availability.revision}` : '-'}|${r.keywords.join(',')}|${r.tags.join(',')}`,
       )
       .join('\n')
     const signature = sha256Hex(`tg1:pool\0${sigBody}`).slice(0, 32)

@@ -303,7 +303,13 @@ function validateStringList(
   if (!Array.isArray(v)) return { ok: false, message: `${path}: expected string array` }
   const out: string[] = []
   for (const item of v) {
-    if (typeof item !== 'string' || item.length === 0 || item.length > maxLen)
+    if (
+      typeof item !== 'string' ||
+      item.length === 0 ||
+      item.length > maxLen ||
+      // eslint-disable-next-line no-control-regex
+      /[\u0000-\u001f\u007f]/.test(item)
+    )
       return { ok: false, message: `${path}: invalid item` }
     if (!out.includes(item)) out.push(item)
     if (out.length > Math.min(max, 200)) return { ok: false, message: `${path}: too many items` }
@@ -321,9 +327,14 @@ export function validatePatch(input: unknown, cfg: Config): PatchValidation {
   }
   const patch: WorkspacePatch = {}
   if (input.displayName !== undefined) {
-    if (typeof input.displayName !== 'string' || input.displayName.length > 128)
+    if (
+      typeof input.displayName !== 'string' ||
+      input.displayName.length > 128 ||
+      // eslint-disable-next-line no-control-regex
+      /[\u0000-\u001f\u007f]/.test(input.displayName)
+    )
       return { ok: false, message: 'patch.displayName: invalid' }
-    patch.displayName = input.displayName
+    patch.displayName = input.displayName.trim()
   }
   if (input.mode !== undefined) {
     if (input.mode !== 'inherit' && input.mode !== 'custom')
@@ -458,13 +469,6 @@ export function applyWorkspacePatch(
       const old = prevByTool.get(tool)
       return old ? { ...old } : { tool, source: 'manual', since: ctx.now }
     })
-    // 保留未被移除的自动条目？数组整体替换：以 patch 为准（前端回传完整 pinned 列表时含 adopted/auto）
-    if (current) {
-      for (const old of prev.pinned) {
-        if (patch.pinned.includes(old.tool) && !next.pinned.some((p) => p.tool === old.tool))
-          next.pinned.push({ ...old })
-      }
-    }
   }
   if (patch.denied !== undefined) {
     const prevByTool = new Map(prev.denied.map((d) => [d.tool, d]))

@@ -33,10 +33,14 @@ import { SessionStore, type SessionEntry } from '../session/session.js'
 import { sha256Hex } from '../cache/sha256.js'
 import { dedupe } from '../util/text.js'
 import { WorkspaceManager, type ResolvedWorkspace } from '../workspace/manager.js'
+import { hashKey, sessionHash } from '../workspace/usage.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.4.0'
+const VERSION = '1.5.0'
 const HINT_CAP = 16
+const PROBE_BASE_MS = 60_000
+const PROBE_MAX_MS = 600_000
+const NON_DENIABLE = new Set(['run_code'])
 
 export interface AgentLike {
   id?: string
@@ -71,6 +75,19 @@ function cloneJson<T>(value: T): T {
 function agentKeyOf(agent: AgentLike | undefined): string {
   const id = agent?.sessionId ?? agent?.session?.id ?? agent?.id ?? agent?.session?.header?.cwd
   return typeof id === 'string' && id.length > 0 ? id : 'unknown'
+}
+
+/** 从宿主 pre-step 载荷提取幂等键：优先 stepKey，其次真实宿主的 turn:step。 */
+export function deriveStepKey(payload?: Record<string, unknown>): string | null {
+  if (!payload) return null
+  if (typeof payload.stepKey === 'string' && payload.stepKey.length > 0)
+    return payload.stepKey.slice(0, 64)
+  const turn = payload.turn
+  const step = payload.step
+  const ok = (v: unknown): v is string | number =>
+    (typeof v === 'number' && Number.isFinite(v)) || typeof v === 'string'
+  if (ok(turn) && ok(step)) return `${String(turn)}:${String(step)}`.slice(0, 64)
+  return null
 }
 
 /** 从 UserMessage 列表提取纯文本（只取文本块；忽略工具参数值）。 */
@@ -163,6 +180,10 @@ export class GatewayCore implements ToolGatewayService {
   private usageCounter = 0
   private inited: Promise<void> | null = null
   private cfgApplyHook?: (next: Config) => void
+  private adapterDegraded = false
+  private degradedReason: string | undefined
+  private nextProbeAt = 0
+  private probeAttempt = 0
 
   constructor(opts: GatewayCoreOptions = {}) {
     this.now = opts.now ?? (() => Date.now())
@@ -226,10 +247,12 @@ export class GatewayCore implements ToolGatewayService {
 
   /** 启动/热更新配置（内部：已校验）。 */
   applyNormalizedConfig(next: Config, revision: number): void {
+    const workspaceChanged = JSON.stringify(this.cfg.workspace) !== JSON.stringify(next.workspace)
+    const modeChanged = this.cfg.mode !== next.mode
     this.cfg = next
     this.configRevision = revision
     this.pool.setConfig(next)
-    this.views.clear()
+    this.onConfigApplied(workspaceChanged, modeChanged)
   }
 
   /** 面板 PUT /config：合并→校验→应用；返回错误路径列表（失败不改动）。 */
@@ -243,7 +266,11 @@ export class GatewayCore implements ToolGatewayService {
       actor: 'user',
       detail: { revision: this.configRevision },
     })
-    this.cfgApplyHook?.(res.config)
+    try {
+      this.cfgApplyHook?.(res.config)
+    } catch {
+      this.metrics.inc('config_apply_hook_failed_total')
+    }
     return { ok: true, errors: [], config: res.config }
   }
 
@@ -301,11 +328,20 @@ export class GatewayCore implements ToolGatewayService {
     const entry = this.sessions.ensure(key)
     this.agentRefs.set(key, agent)
     this.sessions.touch(entry)
+    const stepKey = deriveStepKey(payload)
+    // 幂等（12 A5 [0]）：同一 turn:step 重复触发直接返回，不递增 steps/冷却、不重复记账
+    if (stepKey && entry.state.lastStepKey === stepKey) {
+      this.metrics.inc('pre_step_duplicate_total')
+      return
+    }
     this.attachAgent(entry, agent)
 
     if (this.poolVersionChecked !== this.pool.current().version || entry.state.steps === 0)
       this.refreshPoolFromTools()
     else if (this.pool.pendingCount() > 0) this.sweepPending()
+
+    // E-03：校验上一步 restrict 是否与宿主可见集一致（保守：仅在宿主返回非全量视图时比对）
+    this.verifyAppliedSet(agent, entry)
 
     const pool = this.pool.current()
     const fact = this.readWorkspaceFact(agent)
@@ -320,6 +356,11 @@ export class GatewayCore implements ToolGatewayService {
       this.metrics.inc('workspace_resolve_failed_total')
     }
     this.views.set(key, ws.view)
+
+    // 半开探测：降级后仅在退避到期时重试 restrict；成功恢复 scope-restrict 并审计 adapter_restored
+    if (this.adapterDegraded && this.cfg.enabled && this.cfg.mode !== 'observe-only') {
+      if (this.now() >= this.nextProbeAt) this.tryProbeDegraded(agent, entry, ws.view)
+    }
 
     // —— workspaceStep（12 A14）：首步/切换冻结快照；收紧由 decideStep [3] 对账 ——
     const state = entry.state
@@ -370,7 +411,6 @@ export class GatewayCore implements ToolGatewayService {
           .filter((s) => s.length >= 2)
           .slice(-4)
       : []
-    const stepKey = typeof payload?.stepKey === 'string' ? payload.stepKey : null
     const ctx: StepContext = {
       stepKey,
       messages: texts,
@@ -388,9 +428,22 @@ export class GatewayCore implements ToolGatewayService {
     entry.state = merged
     this.lastDecisions.set(key, decision)
 
-    // —— 适配层：可见集变化时重施 restrict ——
-    if (decision.changed || firstStep || switched || rt.adapterDisposer === null) {
-      this.applyVisibility(entry, agent, ws.view)
+    // —— 适配层：可见集变化时重施 restrict；降级中仅由半开探测恢复 ——
+    let applied = false
+    if (
+      !this.adapterDegraded &&
+      (decision.changed ||
+        firstStep ||
+        switched ||
+        !rt.restrictionActive ||
+        rt.adapterMode !== this.cfg.mode)
+    ) {
+      applied = this.applyVisibility(entry, agent, ws.view)
+    }
+    // 失败/降级不提交 applied*（12 A6）：保持旧指纹，下一步继续重试
+    if (!applied && (this.adapterDegraded || this.cfg.mode !== 'observe-only')) {
+      merged.appliedFingerprint = state.appliedFingerprint
+      merged.appliedNames = state.appliedNames ? [...state.appliedNames] : null
     }
     rt.snapshotFrozen = true
     rt.pendingReconcile = false
@@ -459,10 +512,85 @@ export class GatewayCore implements ToolGatewayService {
     }
   }
 
-  /** 配置热更新后由 index.ts 调用：清空缓存并重算视图（下一步生效）。 */
-  onConfigApplied(): void {
+  /**
+   * 配置热更新：清空视图缓存、标记 base 重算、重挂 hook，并对 enabled=false / observe-only 立即恢复宿主约束。
+   * @param workspaceChanged 工作空间配置变化时解除快照冻结，下一步按新策略重算
+   */
+  onConfigApplied(workspaceChanged = false, modeChanged = false): void {
     this.views.clear()
-    for (const entry of this.sessions.list()) entry.state.needBaseResolve = true
+    const observeOnly = !this.cfg.enabled || this.cfg.mode === 'observe-only'
+    if (observeOnly) {
+      this.adapterDegraded = false
+      this.degradedReason = undefined
+      this.probeAttempt = 0
+      this.nextProbeAt = 0
+      this.restoreAllRestrictions()
+    } else {
+      // 配置变化后允许立即进行半开重试
+      this.nextProbeAt = 0
+      // mode 切换：先 restore 旧约束，下一步按新模式重新 apply
+      if (modeChanged) this.restoreAllRestrictions()
+    }
+    for (const entry of this.sessions.list()) {
+      entry.state.needBaseResolve = true
+      entry.state.workspaceOverBudget = false
+      entry.runtime.verifyPending = null
+      entry.runtime.mismatchRetries = 0
+      if (workspaceChanged) entry.runtime.snapshotFrozen = false
+      if (!observeOnly) entry.runtime.restrictionActive = false
+      // hook 集合可能随 guardEnabled/fallbackGuard 变化：重挂一次保证热更新闭环
+      try {
+        for (const d of entry.runtime.hookDisposers) d()
+      } catch {
+        // ignore
+      }
+      entry.runtime.hookDisposers = []
+      const agent = this.agentRefs.get(entry.agentId)
+      if (agent) this.attachAgent(entry, agent)
+    }
+  }
+
+  private disposeAdapter(rt: SessionEntry['runtime']): void {
+    try {
+      rt.adapterDisposer?.()
+    } catch {
+      // ignore
+    }
+    rt.adapterDisposer = null
+    rt.restrictionActive = false
+    rt.verifyPending = null
+  }
+
+  /** 降级/关闭/observe-only 时释放全部会话的宿主 restrict，避免残留约束。 */
+  private restoreAllRestrictions(): void {
+    for (const entry of this.sessions.list()) {
+      this.disposeAdapter(entry.runtime)
+      entry.runtime.adapterMode = 'observe-only'
+      entry.state.adapterMode = 'observe-only'
+    }
+  }
+
+  private scheduleDegradedProbe(): void {
+    this.nextProbeAt = this.now() + PROBE_BASE_MS
+  }
+
+  /** 进入适配降级：切换 observe-only、释放既有约束、安排半开探测（60 s 起，倍增至 10 min）。 */
+  private enterDegraded(reason: string, detail: string, code: string = 'GW-E-201'): void {
+    const newly = !this.adapterDegraded
+    this.adapterDegraded = true
+    this.degradedReason = reason
+    if (newly) this.probeAttempt = 0
+    this.scheduleDegradedProbe()
+    this.restoreAllRestrictions()
+    if (newly) {
+      this.metrics.inc('adapter_degraded_total')
+      this.auditLog.push({
+        kind: 'adapter_degraded',
+        actor: 'system',
+        reasonCode: code,
+        detail: { reason: reason.slice(0, 40), detail: detail.slice(0, 60) },
+      })
+    }
   }
 
   private cleanupEntry(entry: SessionEntry, reason: 'disposed' | 'evicted'): void {
@@ -534,15 +662,29 @@ export class GatewayCore implements ToolGatewayService {
     }
 
     let code: BlockCode
+    // 原因优先级严格遵循 03 §3.1：NOT_REGISTERED → UNAVAILABLE → USER_DENIED → WORKSPACE_DENIED → SCOPE → SUSPENDED → MANUAL_ONLY
     if (!rec || !rec.registered) code = 'NOT_REGISTERED'
     else if (rec.availability !== null && !rec.availability.available) code = 'UNAVAILABLE'
-    else if (custom && view && view.denied.has(name)) code = 'WORKSPACE_DENIED'
     else if (state.denied.has(name)) code = 'USER_DENIED'
-    else if (state.suspended.has(name)) code = 'SUSPENDED'
+    else if (custom && view && view.denied.has(name)) code = 'WORKSPACE_DENIED'
     else if (custom && view && !view.allowed.has(name)) code = 'WORKSPACE_SCOPE_BLOCKED'
+    else if (state.suspended.has(name)) code = 'SUSPENDED'
     else if (rec.manifest?.hints?.unlockPolicy === 'manual') code = 'MANUAL_ONLY'
     else code = 'NOT_REGISTERED'
-    if (!state.feedbackQueue.includes(name) && state.feedbackQueue.length < 8)
+    // 反馈队列只收「纳管、可用、非 manual、非用户/工作空间禁止、非范围外」的候选（12 表 feedbackQueue；防队列污染）
+    const enqueueable =
+      code !== 'NOT_REGISTERED' &&
+      code !== 'UNAVAILABLE' &&
+      code !== 'USER_DENIED' &&
+      code !== 'WORKSPACE_DENIED' &&
+      code !== 'WORKSPACE_SCOPE_BLOCKED' &&
+      code !== 'MANUAL_ONLY' &&
+      rec !== undefined &&
+      rec.manifestStatus === 'managed' &&
+      rec.manifest?.hints?.unlockPolicy !== 'manual' &&
+      rec.manifest?.hints?.autoUnlock !== false &&
+      this.cfg.autoUnlock
+    if (enqueueable && !state.feedbackQueue.includes(name) && state.feedbackQueue.length < 8)
       state.feedbackQueue.push(name)
     this.metrics.inc('hidden_calls_blocked_total', { code })
     this.auditLog.push({
@@ -563,10 +705,15 @@ export class GatewayCore implements ToolGatewayService {
     const entry = this.sessions.get(agentId)
     if (!entry || !this.cfg.enabled) return
     if (name === 'gateway_status') return
-    this.workspace.usage.recordUsage(`s:${entry.index}`, name, this.now())
+    // 按工作空间桶统计（GW-FR-026）；会话只落不可逆哈希，避免跨空间污染自动拉取
+    const boundKey = entry.runtime.boundKey
+    if (boundKey) {
+      this.workspace.usage.recordUsage(hashKey(boundKey), sessionHash(agentId), name, this.now())
+    }
     this.metrics.inc('tool_calls_total')
     this.usageCounter += 1
-    if (this.usageCounter % 20 === 0) void this.workspace.usage.flush(this.now())
+    if (this.usageCounter % 20 === 0)
+      void this.workspace.usage.flush(this.now(), this.cfg.workspace.autoPull.windowDays + 2)
   }
 
   private visibleSetOf(
@@ -594,23 +741,10 @@ export class GatewayCore implements ToolGatewayService {
     return visible
   }
 
-  private applyVisibility(entry: SessionEntry, agent: AgentLike, view: WorkspaceView | null): void {
-    const rt = entry.runtime
-    if (this.cfg.mode === 'observe-only' || !this.capabilities.restrict) {
-      const degraded = this.cfg.mode !== 'observe-only' && rt.adapterMode !== 'observe-only'
-      rt.adapterMode = 'observe-only'
-      entry.state.adapterMode = 'observe-only'
-      if (degraded) {
-        this.metrics.inc('adapter_degraded_total')
-        this.auditLog.push({
-          kind: 'adapter_degraded',
-          actor: 'system',
-          reasonCode: 'GW-E-201',
-          detail: { reason: 'restrict-unavailable' },
-        })
-      }
-      return
-    }
+  private computeVisible(
+    entry: SessionEntry,
+    view: WorkspaceView | null,
+  ): { visible: Set<string>; allNames: string[] } {
     const pool = this.pool.current()
     const visible = this.visibleSetOf(entry.state, view, pool)
     let sourceNames: string[] = []
@@ -620,28 +754,167 @@ export class GatewayCore implements ToolGatewayService {
       // 宿主工具枚举失败时退回池快照，保证 applyVisibility 不抛出
     }
     const allNames = dedupe([...pool.names, ...sourceNames])
-    const res = this.adapter.applyRestriction(agent.ctx?.tools, visible, allNames)
-    if (res.ok) {
-      try {
-        rt.adapterDisposer?.()
-      } catch {
-        // ignore
+    return { visible, allNames }
+  }
+
+  private readHostVisibleNames(agent: AgentLike): string[] | null {
+    try {
+      const tools = agent.ctx?.tools
+      if (!tools || typeof tools.getAll !== 'function') return null
+      const list = tools.getAll()
+      if (!Array.isArray(list)) return null
+      const names: string[] = []
+      for (const item of list) {
+        if (typeof item === 'string') names.push(item)
+        else if (typeof item === 'object' && item !== null) {
+          const n = (item as { name?: unknown }).name
+          if (typeof n === 'string') names.push(n)
+        }
       }
-      rt.adapterDisposer = res.dispose
-      rt.adapterMode = res.mode
-      entry.state.adapterMode = res.mode
-      if (res.dispose !== null) this.metrics.inc('restrict_applied_total')
+      return names
+    } catch {
+      return null
+    }
+  }
+
+  /** E-03：校验上一步 restrict 效果；不匹配先重试一次，再次不匹配进入降级并等待半开探测。 */
+  private verifyAppliedSet(agent: AgentLike, entry: SessionEntry): void {
+    const rt = entry.runtime
+    const pending = rt.verifyPending
+    if (!pending) return
+    rt.verifyPending = null
+    if (
+      this.adapterDegraded ||
+      rt.adapterMode !== 'scope-restrict' ||
+      this.cfg.mode === 'observe-only'
+    )
+      return
+    const hostNames = this.readHostVisibleNames(agent)
+    if (!hostNames || hostNames.length === 0) return
+    const hostSet = new Set(hostNames)
+    const poolNames = this.pool.current().names
+    // 若宿主 getAll() 返回全量池（而非当前上下文可见集），无法据此判定 mismatch，保守跳过
+    const looksGlobal =
+      pending.hidden.length > 0 && poolNames.length > 0 && poolNames.every((n) => hostSet.has(n))
+    if (looksGlobal) return
+    const leaked = pending.hidden.filter((n) => hostSet.has(n))
+    const missing = pending.expected.filter((n) => !hostSet.has(n))
+    if (leaked.length === 0 && missing.length === 0) {
+      rt.mismatchRetries = 0
+      return
+    }
+    this.metrics.inc('apply_mismatch_total')
+    this.auditLog.push({
+      kind: 'apply_mismatch',
+      actor: 'system',
+      reasonCode: 'GW-E-204',
+      detail: { leaked: leaked.length, missing: missing.length },
+    })
+    rt.mismatchRetries += 1
+    this.disposeAdapter(rt)
+    rt.adapterMode = 'observe-only'
+    entry.state.adapterMode = 'observe-only'
+    if (rt.mismatchRetries > 1) {
+      this.enterDegraded('APPLY_MISMATCH', `leaked=${leaked.length},missing=${missing.length}`)
     } else {
+      this.metrics.inc('apply_mismatch_retry_total')
+    }
+  }
+
+  private degradeProbeFailed(entry: SessionEntry): void {
+    entry.runtime.adapterMode = 'observe-only'
+    entry.state.adapterMode = 'observe-only'
+    entry.runtime.restrictionActive = false
+    entry.runtime.verifyPending = null
+    this.probeAttempt += 1
+    this.nextProbeAt =
+      this.now() + Math.min(PROBE_MAX_MS, PROBE_BASE_MS * 2 ** Math.min(this.probeAttempt, 4))
+    this.metrics.inc('probe_total', { result: 'fail' })
+  }
+
+  /** 半开探测：退避到期后重试 restrict；成功恢复并让其他会话下一步重施约束。 */
+  private tryProbeDegraded(
+    agent: AgentLike,
+    entry: SessionEntry,
+    view: WorkspaceView | null,
+  ): void {
+    if (!this.capabilities.restrict) {
+      this.degradeProbeFailed(entry)
+      return
+    }
+    const rt = entry.runtime
+    const { visible, allNames } = this.computeVisible(entry, view)
+    const res = this.adapter.applyRestriction(agent.ctx?.tools, visible, allNames)
+    if (!res.ok) {
+      this.degradeProbeFailed(entry)
+      return
+    }
+    const attempts = this.probeAttempt + 1
+    this.disposeAdapter(rt)
+    rt.adapterDisposer = res.dispose
+    rt.adapterMode = res.mode
+    rt.restrictionActive = true
+    entry.state.adapterMode = res.mode
+    const hidden = allNames.filter((n) => !visible.has(n) && !NON_DENIABLE.has(n))
+    rt.verifyPending =
+      hidden.length > 0 ? { expected: [...visible].sort(), hidden: [...hidden].sort() } : null
+    rt.mismatchRetries = 0
+    this.adapterDegraded = false
+    this.degradedReason = undefined
+    this.probeAttempt = 0
+    this.nextProbeAt = 0
+    this.metrics.inc('adapter_restored_total')
+    this.metrics.inc('probe_total', { result: 'ok' })
+    this.auditLog.push({
+      kind: 'adapter_restored',
+      actor: 'system',
+      detail: { attempts },
+    })
+    for (const other of this.sessions.list()) {
+      if (other === entry) continue
+      other.runtime.restrictionActive = false
+      other.runtime.verifyPending = null
+    }
+  }
+
+  private applyVisibility(
+    entry: SessionEntry,
+    agent: AgentLike,
+    view: WorkspaceView | null,
+  ): boolean {
+    const rt = entry.runtime
+    if (this.cfg.mode === 'observe-only') {
+      this.disposeAdapter(rt)
       rt.adapterMode = 'observe-only'
       entry.state.adapterMode = 'observe-only'
-      this.metrics.inc('adapter_degraded_total')
-      this.auditLog.push({
-        kind: 'adapter_degraded',
-        actor: 'system',
-        reasonCode: 'GW-E-201',
-        detail: { reason: (res.reason ?? 'restrict-failed').slice(0, 60) },
-      })
+      return true
     }
+    if (!this.capabilities.restrict) {
+      rt.adapterMode = 'observe-only'
+      entry.state.adapterMode = 'observe-only'
+      this.enterDegraded('HOST_CAPABILITY_MISSING', 'restrict-unavailable')
+      return false
+    }
+    const { visible, allNames } = this.computeVisible(entry, view)
+    const res = this.adapter.applyRestriction(agent.ctx?.tools, visible, allNames)
+    if (res.ok) {
+      this.disposeAdapter(rt)
+      rt.adapterDisposer = res.dispose
+      rt.adapterMode = res.mode
+      rt.restrictionActive = true
+      entry.state.adapterMode = res.mode
+      const hidden = allNames.filter((n) => !visible.has(n) && !NON_DENIABLE.has(n))
+      rt.verifyPending =
+        hidden.length > 0 ? { expected: [...visible].sort(), hidden: [...hidden].sort() } : null
+      rt.mismatchRetries = 0
+      if (res.dispose !== null) this.metrics.inc('restrict_applied_total')
+      return true
+    }
+    this.disposeAdapter(rt)
+    rt.adapterMode = 'observe-only'
+    entry.state.adapterMode = 'observe-only'
+    this.enterDegraded('RESTRICT_FAILED', res.reason ?? 'restrict-failed')
+    return false
   }
 
   private readWorkspaceFact(agent: AgentLike): {
@@ -960,15 +1233,24 @@ export class GatewayCore implements ToolGatewayService {
     const configured = wsState.profiles.length
     const sessionEntry = agentId ? this.sessions.get(agentId) : undefined
     const sessionView = agentId ? this.views.get(agentId) : undefined
+    const adapterDegradedActive =
+      this.adapterDegraded && this.cfg.enabled && this.cfg.mode !== 'observe-only'
+    const wsDegraded = wsState.degraded !== 'none'
+    const degradedReason = adapterDegradedActive
+      ? (this.degradedReason ?? 'RESTRICT_FAILED')
+      : wsDegraded
+        ? `workspace_store_${wsState.degraded}`
+        : undefined
     const status: GatewayStatus = {
       gateway: {
         version: VERSION,
         apiVersion: this.apiVersion,
         enabled: this.cfg.enabled,
         mode: this.cfg.mode,
-        degraded: wsState.degraded !== 'none',
-        ...(wsState.degraded !== 'none'
-          ? { degradedReason: `workspace_store_${wsState.degraded}` }
+        degraded: adapterDegradedActive || wsDegraded,
+        ...(degradedReason ? { degradedReason } : {}),
+        ...(adapterDegradedActive
+          ? { degradedRetryInMs: Math.max(0, this.nextProbeAt - this.now()) }
           : {}),
         configRevision: this.configRevision,
         workspaces: {
@@ -1147,11 +1429,16 @@ export class GatewayCore implements ToolGatewayService {
 
   /** 持久化使用统计（dispose 时）。 */
   flushUsage(): Promise<void> {
-    return this.workspace.usage.flush(this.now())
+    return this.workspace.usage.flush(this.now(), this.cfg.workspace.autoPull.windowDays + 2)
   }
 
   dispose(): void {
-    for (const entry of this.sessions.list()) this.cleanupEntry(entry, 'evicted')
+    for (const entry of this.sessions.list()) {
+      this.workspace.releaseSession(entry.index)
+      this.cleanupEntry(entry, 'disposed')
+    }
+    this.adapterDegraded = false
+    this.degradedReason = undefined
     void this.flushUsage()
   }
 

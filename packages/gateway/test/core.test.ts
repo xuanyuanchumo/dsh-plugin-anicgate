@@ -177,12 +177,14 @@ describe('pre-step / workspace scenario A,B with a,b,c,d plugins', () => {
     expect(agentB2.log.deny[0]).toEqual(['c1', 'd1'])
     expect(agentB2.log.guards[0]!({ name: 'd1', agent: agentB2 })).toContain('WORKSPACE_DENIED')
     expect(agentB2.log.guards[0]!({ name: 'c2', agent: agentB2 })).toBeUndefined()
-    // 兜底 pre-execute：隐藏调用被拒并回填 feedbackQueue；可见调用计数
+    // 兜底 pre-execute：隐藏调用被拒（WORKSPACE_DENIED），禁止项不得污染反馈队列；可见调用计数
     const denyRes = await agentB2.log.preExec[0]!({ name: 'd1', agent: agentB2 }, async () => ({
       kind: 'allow',
     }))
     expect(denyRes).toMatchObject({ kind: 'deny', info: { code: 'WORKSPACE_DENIED' } })
-    expect(core.sessionState('B2')!.feedbackQueue).toEqual(['d1'])
+    expect(core.sessionState('B2')!.feedbackQueue).toEqual([])
+    // 工作空间禁止不沉淀为用户禁用（原因码独立，放宽后可恢复）
+    expect(core.sessionState('B2')!.denied.has('d1')).toBe(false)
     const allowRes = await agentB2.log.preExec[0]!({ name: 'c2', agent: agentB2 }, async () => ({
       kind: 'allow',
     }))
@@ -196,7 +198,8 @@ describe('pre-step / workspace scenario A,B with a,b,c,d plugins', () => {
 
     // 状态 / 解释
     const status = core.status('A2')
-    expect(status.gateway.version).toBe('1.4.0')
+    expect(status.gateway.version).toBe('1.5.0')
+    expect(status.gateway.apiVersion).toBe('1.5.0')
     expect(status.pool.total).toBe(6)
     expect(status.pool.managed).toBe(6)
     expect(status.session?.workspace).toMatchObject({

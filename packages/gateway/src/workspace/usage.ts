@@ -11,6 +11,8 @@ import type { UsageWindowRow } from './view.js'
 
 const DAY_MS = 86_400_000
 const MAX_SESSIONS_PER_DAY = 64
+const MAX_TOOLS_PER_WORKSPACE_DAY = 500
+const MAX_WORKSPACES_PER_DAY = 256
 const MAX_SUGGESTIONS = 32
 const MAX_STRIKES = 8
 
@@ -20,6 +22,11 @@ export function dayKey(now: number): string {
 
 export function hashKey(key: string): string {
   return sha256Hex(`tg1:ws\0${key}`).slice(0, 16)
+}
+
+/** 会话哈希：只落不可逆前缀，用于跨会话去重计数（不暴露 agent/session id）。 */
+export function sessionHash(agentId: string): string {
+  return sha256Hex(`tg1:session\0${agentId}`).slice(0, 16)
 }
 
 export function nextSuppress(
@@ -79,14 +86,37 @@ export interface AutoPullOutcome {
   promote: string | null
 }
 
+interface UsageRow {
+  calls: number
+  sessions: string[]
+}
+
+/** day → workspaceKeyHash → tool → row（v2：按工作空间隔离统计，避免跨空间污染自动拉取与面板窗口）。 */
+type UsageDays = Record<string, Record<string, Record<string, UsageRow>>>
+
+function sanitizeRow(row: unknown): UsageRow | null {
+  if (typeof row !== 'object' || row === null) return null
+  const r = row as { calls?: unknown; sessions?: unknown }
+  if (typeof r.calls !== 'number' || !Number.isFinite(r.calls) || !Array.isArray(r.sessions))
+    return null
+  return {
+    calls: Math.max(0, Math.floor(r.calls)),
+    sessions: dedupe(
+      r.sessions
+        .filter((s): s is string => typeof s === 'string' && s.length > 0 && s.length <= 32)
+        .map((s) => s.slice(0, 32)),
+    ).slice(0, MAX_SESSIONS_PER_DAY),
+  }
+}
+
 /**
  * 使用统计与自动拉取（12 A15）：
- * - 会话结束（agent/disposed）后评估；窗口内 calls/sessions 达阈值且 elig() 通过
+ * - 按工作空间哈希隔离；会话结束（agent/disposed）后评估，窗口内 calls/sessions 达阈值且 elig() 通过
  * - `suggest`：写入 profile.suggestions；`auto`：建议提升一个（受 maxPerWeek 与 maxPinnedTools 限制）
- * - `workspace-usage.json` best-effort：损坏直接重建，不影响策略
+ * - `workspace-usage.json` best-effort：损坏直接重建，不影响策略；v1 旧文件仅继承 promotions（v1 日计数无空间归属）
  */
 export class WorkspaceUsageTracker {
-  private days: Record<string, Record<string, { calls: number; sessions: string[] }>> = {}
+  private days: UsageDays = {}
   private promotions: Array<{ day: string; tool: string; workspaceKeyHash: string }> = []
   private dirty = false
   private saveChain: Promise<void> = Promise.resolve()
@@ -101,28 +131,38 @@ export class WorkspaceUsageTracker {
         days?: unknown
         promotions?: unknown
       }
-      if (raw && raw.schemaVersion === 1 && raw.days && typeof raw.days === 'object') {
-        for (const [day, tools] of Object.entries(raw.days as Record<string, unknown>)) {
-          if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || typeof tools !== 'object' || tools === null)
+      this.days = {}
+      if (raw && raw.schemaVersion === 2 && raw.days && typeof raw.days === 'object') {
+        let dayCount = 0
+        for (const [day, workspaces] of Object.entries(raw.days as Record<string, unknown>)) {
+          if (dayCount >= 64) break
+          if (
+            !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
+            typeof workspaces !== 'object' ||
+            workspaces === null
+          )
             continue
-          const bucket: Record<string, { calls: number; sessions: string[] }> = {}
-          for (const [tool, row] of Object.entries(tools as Record<string, unknown>)) {
-            if (typeof row !== 'object' || row === null) continue
-            const r = row as { calls?: unknown; sessions?: unknown }
-            if (
-              typeof r.calls === 'number' &&
-              Number.isFinite(r.calls) &&
-              Array.isArray(r.sessions)
-            ) {
-              bucket[tool] = {
-                calls: Math.max(0, Math.floor(r.calls)),
-                sessions: r.sessions
-                  .filter((s): s is string => typeof s === 'string')
-                  .slice(0, MAX_SESSIONS_PER_DAY),
+          const dayBucket: Record<string, Record<string, UsageRow>> = {}
+          let wsCount = 0
+          for (const [wsHash, tools] of Object.entries(workspaces as Record<string, unknown>)) {
+            if (wsCount >= MAX_WORKSPACES_PER_DAY) break
+            if (!/^[0-9a-f]{8,32}$/.test(wsHash) || typeof tools !== 'object' || tools === null)
+              continue
+            const toolBucket: Record<string, UsageRow> = {}
+            let toolCount = 0
+            for (const [tool, row] of Object.entries(tools as Record<string, unknown>)) {
+              if (toolCount >= MAX_TOOLS_PER_WORKSPACE_DAY) break
+              const clean = sanitizeRow(row)
+              if (clean) {
+                toolBucket[tool.slice(0, 64)] = clean
+                toolCount += 1
               }
             }
+            dayBucket[wsHash] = toolBucket
+            wsCount += 1
           }
-          this.days[day] = bucket
+          this.days[day] = dayBucket
+          dayCount += 1
         }
       }
       if (Array.isArray(raw?.promotions)) {
@@ -143,28 +183,51 @@ export class WorkspaceUsageTracker {
     }
   }
 
-  /** 记录一次工具调用（pre-execute 放行分支调用；按会话哈希去重当日 sessions）。 */
-  recordUsage(sessionHash: string, tool: string, now: number): void {
+  /**
+   * 记录一次工具调用（pre-execute 放行分支调用）。
+   * @param workspaceHash 工作空间 key 哈希（由 hashKey(profile.key) 得到）
+   * @param sessionHash 会话哈希（不可逆，仅用于当日会话去重）
+   */
+  recordUsage(workspaceHash: string, sessionHash: string, tool: string, now: number): void {
+    if (!workspaceHash || !sessionHash || !tool) return
     const day = dayKey(now)
-    const bucket = (this.days[day] ??= {})
-    const row = (bucket[tool] ??= { calls: 0, sessions: [] })
+    const dayBucket = (this.days[day] ??= {})
+    if (!dayBucket[workspaceHash] && Object.keys(dayBucket).length >= MAX_WORKSPACES_PER_DAY) return
+    const wsBucket = (dayBucket[workspaceHash] ??= {})
+    let row = wsBucket[tool]
+    if (!row) {
+      // 有界：每工作空间每日最多 500 个工具计数项，超限按最旧插入淘汰
+      if (Object.keys(wsBucket).length >= MAX_TOOLS_PER_WORKSPACE_DAY) {
+        const oldest = Object.keys(wsBucket)[0]
+        if (oldest !== undefined) delete wsBucket[oldest]
+      }
+      row = { calls: 0, sessions: [] }
+      wsBucket[tool] = row
+    }
     row.calls += 1
     if (!row.sessions.includes(sessionHash) && row.sessions.length < MAX_SESSIONS_PER_DAY)
       row.sessions.push(sessionHash)
     this.dirty = true
   }
 
-  /** 统计窗口（过去 windowDays 天；含今日）。 */
-  window(now: number, windowDays: number): Map<string, UsageWindowRow> {
+  /** 统计窗口（过去 windowDays 天；含今日）。传 workspaceHash 时仅统计该工作空间。 */
+  window(now: number, windowDays: number, workspaceHash?: string): Map<string, UsageWindowRow> {
     const startDay = dayKey(now - windowDays * DAY_MS)
     const out = new Map<string, { calls: number; sessions: Set<string> }>()
-    for (const [day, tools] of Object.entries(this.days)) {
+    for (const [day, dayBucket] of Object.entries(this.days)) {
       if (day < startDay) continue
-      for (const [tool, row] of Object.entries(tools)) {
-        const cur = out.get(tool) ?? { calls: 0, sessions: new Set<string>() }
-        cur.calls += row.calls
-        for (const s of row.sessions) cur.sessions.add(s)
-        out.set(tool, cur)
+      const scopes = workspaceHash
+        ? dayBucket[workspaceHash]
+          ? [dayBucket[workspaceHash]!]
+          : []
+        : Object.values(dayBucket)
+      for (const tools of scopes) {
+        for (const [tool, row] of Object.entries(tools)) {
+          const cur = out.get(tool) ?? { calls: 0, sessions: new Set<string>() }
+          cur.calls += row.calls
+          for (const s of row.sessions) cur.sessions.add(s)
+          out.set(tool, cur)
+        }
       }
     }
     const result = new Map<string, UsageWindowRow>()
@@ -173,7 +236,7 @@ export class WorkspaceUsageTracker {
     return result
   }
 
-  /** 评估自动拉取候选（纯计算，不修改 profile）。 */
+  /** 评估自动拉取候选（纯计算，不修改 profile；只统计该工作空间自身的调用）。 */
   evaluate(
     view: WorkspaceView,
     prof: WorkspaceProfile | null,
@@ -185,7 +248,7 @@ export class WorkspaceUsageTracker {
     if (!prof || prof.mode !== 'custom') return empty
     const mode = prof.autoPull?.mode ?? cfg.workspace.autoPull.mode
     if (mode === 'off' || cfg.workspace.autoPull.mode === 'off') return empty
-    const win = this.window(now, cfg.workspace.autoPull.windowDays)
+    const win = this.window(now, cfg.workspace.autoPull.windowDays, hashKey(prof.key))
     const cands = [...win.entries()]
       .filter(
         ([name, u]) =>
@@ -289,13 +352,18 @@ export class WorkspaceUsageTracker {
     }
   }
 
-  /** best-effort 落盘（不影响策略返回；失败静默）。 */
-  flush(now: number): Promise<void> {
+  /** best-effort 落盘（不影响策略返回；失败静默）。retentionDays 默认窗口 14+2=16 天，最大 30 天。 */
+  flush(now: number, retentionDays = 16): Promise<void> {
     if (!this.dirty) return Promise.resolve()
     this.dirty = false
-    const cutoff = dayKey(now - 30 * DAY_MS)
+    const keep = Math.max(2, Math.min(30, Math.floor(retentionDays)))
+    const cutoff = dayKey(now - keep * DAY_MS)
     for (const day of Object.keys(this.days)) if (day < cutoff) delete this.days[day]
-    const data = JSON.stringify({ schemaVersion: 1, days: this.days, promotions: this.promotions })
+    const data = JSON.stringify({
+      schemaVersion: 2,
+      days: this.days,
+      promotions: this.promotions,
+    })
     this.saveChain = this.saveChain.then(async () => {
       try {
         const dir = this.dataDir()

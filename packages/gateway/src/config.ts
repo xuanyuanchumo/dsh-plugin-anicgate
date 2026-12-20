@@ -190,9 +190,17 @@ function pickStringArray(
     errors.push(`${path}: expected string array`)
     return fb
   }
-  if (max !== undefined && v.length > max) errors.push(`${path}: too many items`)
-  if (pattern && v.some((x) => !pattern.test(x as string))) errors.push(`${path}: invalid item`)
-  return v as string[]
+  let bad = false
+  if (max !== undefined && v.length > max) {
+    errors.push(`${path}: too many items`)
+    bad = true
+  }
+  if (pattern && v.some((x) => !pattern.test(x as string))) {
+    errors.push(`${path}: invalid item`)
+    bad = true
+  }
+  // 校验失败时回退基线（调用方通常已拒绝，但构造期初始配置仍须保持安全默认值）
+  return bad ? fb : (v as string[])
 }
 
 function pickKeywordMap(
@@ -211,25 +219,32 @@ function pickKeywordMap(
   }
   const out: Record<string, string[]> = {}
   const keys = Object.keys(v)
-  if (keys.length > maxKeys) errors.push(`${path}: too many keys`)
+  let hadError = false
+  if (keys.length > maxKeys) {
+    errors.push(`${path}: too many keys`)
+    hadError = true
+  }
   for (const key of keys.slice(0, maxKeys)) {
     if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
       errors.push(`${path}: forbidden key`)
+      hadError = true
       continue
     }
     const list = v[key]
     if (!Array.isArray(list) || list.some((x) => typeof x !== 'string')) {
       errors.push(`${path}.${key}: expected string array`)
+      hadError = true
       continue
     }
     const words = (list as string[]).slice(0, maxWords)
     if (words.some((w) => w.length < 1 || w.length > 24 || (wordPattern && !wordPattern.test(w)))) {
       errors.push(`${path}.${key}: invalid word`)
+      hadError = true
       continue
     }
     out[key] = words
   }
-  return out
+  return hadError ? fb : out
 }
 
 function pickWorkspace(

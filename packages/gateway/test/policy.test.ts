@@ -246,7 +246,7 @@ describe('decideStep', () => {
     expect(d3.nextState.cooldownRemaining).toBe(0)
     state = applyDecision(state, d3)
 
-    // same stepKey repeated is not cache-eligible; fingerprint stays same
+    // 12 A5 [0]：同一 turn:step（stepKey）重复触发必须幂等返回，不递增 steps、不推进缓存命中
     const d4 = decideStep({
       state,
       pool: pool.current(),
@@ -254,9 +254,12 @@ describe('decideStep', () => {
       cfg,
       ctx: ctx({ stepKey: 's3' }),
     })
-    expect(d4.nextState.cacheHitStreak).toBe(3)
-    expect(d4.nextState.steps).toBe(4)
+    expect(d4.changed).toBe(false)
+    expect(d4.nextState).toEqual({})
+    expect(d4.warnings).toContain('DUPLICATE_STEP')
+    expect(d4.nextFingerprint).toBe(state.appliedFingerprint)
     state = applyDecision(state, d4)
+    expect(state.steps).toBe(3)
 
     // now explicit test_run unlock succeeds after cooldown
     const d5 = decideStep({

@@ -244,12 +244,21 @@ export function persistWorkspaceStore(
       } finally {
         await fh.close()
       }
-      // 备份当前主文件（若有）后再替换
+      // 备份当前主文件（若主文件有效）；主文件损坏时保留已有 .bak，避免把最后可用备份覆盖为坏文件
+      let mainValid = false
       try {
-        await fs.copyFile(mainPath, bakPath)
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-          // 备份失败仍可继续：主文件替换后由校验保证有效性
+        const current = await readText(mainPath)
+        mainValid = current !== null && parseStoreFile(current).ok
+      } catch {
+        mainValid = false
+      }
+      if (mainValid) {
+        try {
+          await fs.copyFile(mainPath, bakPath)
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+            // 备份失败仍可继续：主文件替换后由校验保证有效性
+          }
         }
       }
       await fs.rename(tmpPath, mainPath)
