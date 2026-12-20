@@ -1,6 +1,38 @@
 # Changelog
 
-本文件记录 `dsh-tool-gateway` 与 `dsh-tool-gateway-client` 的发布变更。格式参考 Keep a Changelog，版本遵循 semver。
+本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
+
+## [1.7.0] - 2026-12-20
+
+单包重构版本（`feature/DSH-17-single-package`）：将原 `packages/gateway` + `packages/client` 双包合并为单包 `dsh-plugin-anicgate`，符合 DSH 生态单包插件分层与官方包面规范；对外 HTTP API、服务契约与数据目录保持兼容。
+
+### Added
+
+- **单包工程布局**：根 `package.json`（`dsh-plugin-anicgate@1.7.0`，非 private，同时声明 `dsh.bundle.patch` 与 `dsh.client`）、根 `dsh-plugin.json`（0.15，单 id/name，`facets.host` + `facets.client`，4 项权限、`x-components`、`x-tool-namespaces`、15 条 `x-routes`）、根单层单条 `cordis.patch.yml`、根 `tsconfig.json` / `tsconfig.build.json` / `tsconfig.client.json`、根 `vite.config.ts` / `vite.client.config.mjs`、根 `src/`、`test/`、`scripts/`；移除 `packages/` 与 `pnpm-workspace.yaml`。
+- **嵌套桥配置**：根 `Config` 新增 `bridge` 子树（`src/bridge/config.ts` 定义 `BridgeConfig` / `DEFAULT_BRIDGE_CONFIG` / `BRIDGE_LIMITS` / `normalizeBridgeConfig`）；`createBridge` 支持 `getConfig` 动态同步 `maxBodyBytes`、`timeoutMs`、读写限流；`src/config.ts` 严格校验 `pickBridge` 未知键/类型/范围。
+- **单包装配助手**：新增 `src/bridge/mount.ts`（`mountBridge` 仅探测 `webServer`、调用 `createBridge`，不导出到包入口）；`src/bridge/service.ts` 保留单包服务适配面。
+- **测试与脚本**：新增 `test/client-entry.test.ts` 与动态 bridge 配置测试，单测共 8 文件 73 条；`pack-check.mjs` 增加无 `packages/`/workspace、根单层单条 patch、嵌套 bridge 字段、单包入口四件套与体积检查；`check-dsh-compat.mjs` 全面改为单包断言；`e2e-sandbox.mjs`、`verify-real.mjs` 改为单包 `link:` 安装与嵌套 `bridge` 配置断言。
+
+### Changed
+
+- **入口合并**：根 `src/index.ts` 同时装配网关核心与内嵌 HTTP 桥，仍只导出 Loader 四件套 `name`/`inject`/`Config`/`apply`，`inject = ['tools']`；全部资源登记进唯一 `ctx.effect` 统一清理；`webServer` 缺失或 `bridge.enabled=false` 或挂载异常只 `logger.warn` 并丢弃 UI，不影响网关策略。
+- **浏览器侧迁移**：`src/client/**` 迁至根 `src/client/`；`client.js` 加载器 id 与全局名改为 `dsh-plugin-anicgate` / `__DSH_PLUGIN_ANICGATE__`（体积 180.0 KB / 184,344 B）；保留 HTTP 前缀 `/api/tool-gateway/*`、locale namespace `dsh.tool-gateway`、`gateway_status` 与 `<DSH_HOME>/tool-gateway` 数据目录。
+- **构建链调整**：根 `vp pack` 产出 `lib/index.js`（约 194.1 KB / 198,797 B）+ `lib/contracts.js`（135 B），`tsc -p tsconfig.build.json` 独立发射 `.d.ts`；浏览器构建改用 `node_modules/vite-plus/bin/vp build`，移除直接依赖 `vite` 与 `@vitejs/plugin-react`（解决 `vite-plus@1.9.0` 与 `vite@8.4.4` core 版本冲突）。
+- **版本联动**：`package.json`、`dsh-plugin.json`、`API_VERSION`、`VERSION`、`docs/doc-manifest.json`（`setVersion: "1.7"`）与 25 篇文档统一升至 v1.7；`cordis.patch.yml` 默认配置改为单行 + 嵌套 `bridge`。
+- **文档集 v1.7**：更新 docs/README、网关端 00/02/04/05/06/08/09/10/12/13/14/15/16 与插件端相关版本口径；新增网关端 09 单包布局/根脚本/两 tsconfig/嵌套 bridge 规范与 10 §3.2 单包迁移表；README 改为单包安装与配置示例。
+
+### Fixed
+
+- 修复 `vite-plus` 内置 core 与单独安装 `vite` 版本不一致导致 `vp pack` 失败的问题（移除 `vite`/`@vitejs/plugin-react`，统一走 `vite-plus` 自带 build）。
+- 修复原双包模式下 `cordis.patch.yml` 需维护两条同名插件条目与安装顺序、类型/脚本/测试分散多包的问题。
+- 修正 `dsh-plugin.json` 中 `x-components.entry`、展示名与 `serverName` 为单包 `dsh-plugin-anicgate`，并补齐 `web.routes` 权限与 `facets.client`。
+- 修正文档中旧路径（`packages/gateway`、`packages/client`）、旧双包测试数与产物体积等过期口径。
+
+### Security
+
+- 桥配置改为嵌套 `config.bridge` 并由 `pickBridge` 严格校验未知键/类型/范围，避免旧顶层桥键误配绕过或与内核配置冲突；`bridge.enabled=false` 可显式关闭 HTTP 面板面。
+- 单包 `exports` 仅保留官方标准键（`.`、`./types`、`./client`、`./package.json`），入口仅导出 Loader 四件套；`peerDependenciesMeta` 全部标记 optional，产物扫描无宿主包/React 残留。
+- `pack-check`/`check-dsh-compat`/`check-release` 增加单包布局、单层单条 patch、嵌套 bridge 字段、`dsh.bundle`+`dsh.client` 同包声明与 HMR 全量清理断言。
 
 ## [1.6.0] - 2026-12-20
 

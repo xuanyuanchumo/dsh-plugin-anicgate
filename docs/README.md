@@ -1,15 +1,15 @@
-# DSH 工具网关（dsh-tool-gateway）文档集
+# DSH 工具网关（dsh-plugin-anicgate）文档集
 
-> 状态：v1.6 基线　|　读者：插件开发者、网关开发者、评审者　|　校验：`node docs/check-docs.mjs`
+> 状态：v1.7 基线　|　读者：插件开发者、网关开发者、评审者　|　校验：`node docs/check-docs.mjs`
 >
 > 仓库：<https://github.com/xuanyuanchumo/dsh-plugin-anicgate>　|　作者：[@xuanyuanchumo](https://github.com/xuanyuanchumo)　|　许可：MIT
 
 本目录包含两套配套文档：
 
 - **[插件端规范](./插件端规范/00-文档索引.md)**：面向所有注册工具的提供方插件（业务插件、MCP 桥插件、技能插件）。定义插件如何声明工具（含可选 `keywords`）、如何自检可用性、如何控制工具定义体积、如何提供标签与提示。
-- **[网关端规范](./网关端规范/00-文档索引.md)**：面向 `dsh-tool-gateway` 的设计者、开发者和评审者。定义需求、架构、核心策略、数学模型、数据结构与算法、契约、测试验收、面板交互、安全威胁模型、发布运维与兼容策略。
+- **[网关端规范](./网关端规范/00-文档索引.md)**：面向 `dsh-plugin-anicgate` 的设计者、开发者和评审者。定义需求、架构、核心策略、数学模型、数据结构与算法、契约、测试验收、面板交互、安全威胁模型、发布运维与兼容策略。
 
-两套文档共同描述同一套方案：**渐进披露 + 动态筛选 + 缓存优先**。宿主基线为 `dsh-tools` / `dsh-agent` / `dsh-llm` **0.3.0-rc.2 类型核查**（同时保留 0.2.3-alpha.4 最低声明兼容），并在 **真实 DSH 0.3.0-rc.4 桌面宿主**完成 v1.4 安装/加载/路由/真机集成验证（20/20 + 22/22，见 [08 §2.9](./网关端规范/08-宿主能力基线与实证.md)）。
+两套文档共同描述同一套方案：**渐进披露 + 动态筛选 + 缓存优先**。宿主基线为 `dsh-tools` / `dsh-agent` / `dsh-llm` **0.3.0-rc.2 类型核查**（同时保留 0.2.3-alpha.2 最低声明兼容），并在 **真实 DSH 0.3.0-rc.4 桌面宿主**完成 v1.4/v1.7 安装/加载/路由/真机集成验证（单包 `e2e:sandbox` 20/20、`verify:real` 22/22，见 [08 §2.9](./网关端规范/08-宿主能力基线与实证.md)）。
 
 ## 1. 一页看懂方案
 
@@ -25,7 +25,7 @@
 └───────────────────────┬────────────────────────┘
                         │ 声明 + 可用性（revision 高水位，按 pluginId）
                         ▼
-┌────────────────── dsh-tool-gateway ───────────┐
+┌────────────────── dsh-plugin-anicgate ───────────┐
 │  全局池 globalPool（注册序 + defDigest）         │
 │  工作空间 workspace（目录→规范键；pinned/denied/scope）│
 │  基础常驻集 baseSet + 工作空间 seed ── 初始化会话 │
@@ -75,19 +75,17 @@ docs/
    └─ 16-发布与生命周期运维规范.md
 ```
 
-> v1.3 起网关端新增**工作空间最小工具集**（25 篇总数不变）：网关 `packages/gateway/src/workspace/`（键规范化、视图合成、自动拉取、持久化）、面板 `packages/client/src/client/pages/Workspaces.ts` 等页面、5 条 `/api/tool-gateway/workspaces*` 逻辑路由（总计 15 条，注册为 9 exact + 1 prefix）；运行时数据在 `<DSH_HOME 或 ~/.dsh>/tool-gateway/`（非发布物，见 16 §2.3）。入口文档：[网关端 01 §需求（US-11 / GW-FR-023～028）](./网关端规范/01-需求规格说明.md)、[03 §2.3](./网关端规范/03-核心策略规范.md)、[11 §7](./网关端规范/11-数学模型与算法分析.md)、[12 §2.5/§3.4/A11～A17](./网关端规范/12-数据结构与算法实现规范.md)。
+> **v1.3 起工作空间最小工具集**（25 篇总数不变）：单包 `src/workspace/`（键规范化、视图合成、自动拉取、持久化）、面板 `src/client/pages/Workspaces.ts` 等页面、5 条 `/api/tool-gateway/workspaces*` 逻辑路由（总计 15 条，注册为 9 exact + 1 prefix）；运行时数据在 `<DSH_HOME 或 ~/.dsh>/tool-gateway/`（非发布物，见 16 §2.3）。入口文档：[网关端 01 §需求（US-11 / GW-FR-023～028）](./网关端规范/01-需求规格说明.md)、[03 §2.3](./网关端规范/03-核心策略规范.md)、[11 §7](./网关端规范/11-数学模型与算法分析.md)、[12 §2.5/§3.4/A11～A17](./网关端规范/12-数据结构与算法实现规范.md)。
 >
-> **v1.4 落地**：`packages/gateway` + `packages/client` 已完整实现并通过单测 64/64、`vp check` 0 error / 0 warning、三 tsconfig、`build`、`pack:check`、`compat:check`、`docs:check`、`release:check`、真实沙箱 20/20、真机 22/22；面板改用纯 `.ts` + `h()`（无 JSX），`client.js` 为自包含 IIFE（177.0 KB）。实现对齐细节见 [04](./网关端规范/04-契约与接口设计.md)、[08 §2.9](./网关端规范/08-宿主能力基线与实证.md)、[09](./网关端规范/09-技术栈与工程规范.md)、[14 §8.1](./网关端规范/14-面板交互与体验规范.md)、[16](./网关端规范/16-发布与生命周期运维规范.md)。
+> **v1.4～v1.6 落地摘要**：完成策略内核、工作空间层、面板 HTTP 桥与 React 面板，修复工作空间禁止/幂等/降级半开探测/用量隔离/读写分离限流等问题；对齐官方/社区知识库：函数入口只导出 Loader 四件套、标准 `./types` 导出、预发布感知 peer 双声明、React 19 单一口径、slot 稳定组件与 HMR 清理测试。详见 [04](./网关端规范/04-契约与接口设计.md)、[08 §2.9](./网关端规范/08-宿主能力基线与实证.md)、[09](./网关端规范/09-技术栈与工程规范.md)、[14 §8.1](./网关端规范/14-面板交互与体验规范.md)、[16](./网关端规范/16-发布与生命周期运维规范.md)。
 >
-> **v1.5 加固**：全量审计 v1.4 实现与文档口径并闭环：修复 `decideStep` 工作空间禁止误入用户拒绝、新增首步幂等与硬规则原因优先级、适配器降级半开探测、E-03 应用回读校验与失败回滚、用量 v2 按工作空间隔离（`schemaVersion 2`）、工具池可用性 500ms 缓冲与宿主标签保护、面板自定义/继承模式切换与闭包/竞态修复、桥接读写分离限流与请求体关闭兜底。
->
-> **v1.6 官方/社区知识库对齐**（`feature/DSH-16-kb-alignment`）：以 `dsh-plugin-dev-kb` 快照 `2026-12-13`（`bb6cdc38`）与 `dsh-plugin-git-dev-kb` 为基线，收紧插件入口与包导出面：函数插件入口仅导出 Loader 四件套（`name`/`inject`/`Config`/`apply`），移除默认导出与测试便利 re-export；标准导出键改为 `./types`（原自造 `./contracts` 移除）；peer 依赖补可校验预发布分支并同时声明 devDependencies；客户端统一 React 19（`^19.3.1`，官方 0.2.3-alpha.2 起不再支持 React 18）；slot 贡献提升为模块级稳定 function component；新增入口导出面与 HMR 清理测试（共 8 文件 72 条单测）；`pack:check`/`compat:check` 增加标准导出键、产物入口四件套与预发布 peer 校验。单测 72/72、`vp check` 0 error / 0 warning、沙箱 20/20、真机 22/22（`version/apiVersion=1.6.0`）。
+> **v1.7 单包重构**（`feature/DSH-17-single-package`）：将原 `packages/gateway` + `packages/client` 双包合并为单包 **`dsh-plugin-anicgate@1.7.0`**（根 `package.json`、根 `dsh-plugin.json` 0.15、根 `cordis.patch.yml` 单层单条）；根 `src/index.ts` 只导出 Loader 四件套，同一 `ctx.effect` 统一装配网关内核与内嵌 HTTP 桥（`src/bridge/`），`Config` 新增嵌套 `bridge` 子树；浏览器侧静默迁移至 `src/client/`，`client.js`（180.0 KB）全局名 `__DSH_PLUGIN_ANICGATE__`、ModuleLoader id `dsh-plugin-anicgate`；`lib/index.js` 194.1 KB、`lib/contracts.js` 135 B。测试 8 文件 73/73、`vp check` 0 error / 0 warning、两 tsconfig 类型检查、`build`、`pack:check`、`compat:check`、`docs:check`、`release:check`、沙箱 20/20、真机 22/22（`version/apiVersion=1.7.0`）。HTTP 路由前缀、`toolGateway` 服务、`dsh-plugin-anicgate/types`、`gateway_status`、locale namespace `dsh.tool-gateway` 与 `<DSH_HOME>/tool-gateway` 数据目录保持不变。
 
 ## 2.1 网关端技术栈速览
 
-网关端采用全栈 TypeScript 单链：**TypeScript 7 + Vite+（`vp`，内置 Vite / Vitest 5.1.2 / Oxlint / Oxfmt）+ React 19（`^19.3.1`，宿主提供，不打包）+ pnpm workspace**，外加零依赖 Node 脚本（`docs/check-docs.mjs`、`scripts/build-client.mjs`、`scripts/check-release.mjs`、`scripts/check-dsh-compat.mjs`、`scripts/pack-check.mjs`、`scripts/e2e-sandbox.mjs`、`scripts/verify-real.mjs`）。
+网关端采用全栈 TypeScript 单链：**TypeScript 7 + Vite+（`vp`，内置 Vite / Vitest 5.1.2 / Oxlint / Oxfmt）+ React 19（`^19.3.1`，宿主提供，不打包）+ 单包工程**，外加零依赖 Node 脚本（`docs/check-docs.mjs`、`scripts/build-client.mjs`、`scripts/check-release.mjs`、`scripts/check-dsh-compat.mjs`、`scripts/pack-check.mjs`、`scripts/e2e-sandbox.mjs`、`scripts/verify-real.mjs`）。
 
-宿主插件与 Web 面板分包：`dsh-tool-gateway`（策略内核 + `./types` 类型导出）与 `dsh-tool-gateway-client`（面板桥 + React 面板，产出 `client.js` 经宿主 `ModuleLoader` 加载）。完整选型、配置样例与规范见 [09-技术栈与工程规范](./网关端规范/09-技术栈与工程规范.md)。
+单包 `dsh-plugin-anicgate` 内分层：`src/` 策略内核与 `./types` 类型导出、`src/bridge/` 宿主侧面板桥、`src/client/` React 19 面板（构建为根 `client.js` 经宿主 `ModuleLoader` 加载）、根 `src/index.ts` 统一装配与清理；不再保留 `packages/` 与 `pnpm-workspace.yaml`。完整选型、配置样例与规范见 [09-技术栈与工程规范](./网关端规范/09-技术栈与工程规范.md)。
 
 > React 版本口径：按官方 0.2.3-alpha.2 升级说明与 `dsh-recency-guard` 实证，宿主客户端运行时统一为 React 19（dev 类型对齐 `@types/react@^19.3`）；原 0.2.x 早期 18.2 口径不再作为兼容目标，避免维护两套 API 子集（08 §2.5、09 §2、10 L-13）。
 
@@ -105,7 +103,7 @@ docs/
 
 | 术语                 | 英文 / 标识                            | 定义                                                                                                                                                              |
 | -------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 工具网关             | gateway / `dsh-tool-gateway`           | 独立 DSH 插件，聚合全局工具池并编排每个会话的可见工具集合                                                                                                         |
+| 工具网关             | gateway / `dsh-plugin-anicgate`        | 独立 DSH 插件，聚合全局工具池并编排每个会话的可见工具集合                                                                                                         |
 | 提供方插件           | provider plugin                        | 通过 `ctx.tools.register` 注册工具并向网关声明元信息的插件                                                                                                        |
 | 工具声明             | `ToolManifest`                         | 插件发布的标准化工具元信息（标签、提示、可选 `keywords`），不含 schema 本体                                                                                       |
 | 关键词               | `keywords?`                            | `ToolManifest` 的可选字段（≤8 项，2～24 字符，小写去重，计入声明 4 KB 上限），用于提升匹配分数，不改变 schemaVersion                                              |
@@ -161,11 +159,11 @@ docs/
 
 ## 7. 文档状态
 
-| 文档集                            | 版本 | 状态 | 说明                                                                                                                                                                                                                                |
-| --------------------------------- | ---- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 插件端规范（7 篇 + 索引）         | v1.6 | 基线 | 可作为插件开发与评审依据；与网关端 04 v1.6 契约对齐（`dsh-tool-gateway/types`、`keywords`、revision 高水位、guidance 成本；工作空间职责边界：可见策略归网关，插件只报告事实）；官方 `package-surface` 导出纪律纳入合规清单（02/06） |
-| 网关端规范（17 篇：00～16）       | v1.6 | 基线 | 可作为开发排期、编码、验收与发布依据；v1.6 官方/社区知识库对齐：入口四件套与标准 exports 键、预发布 peer 双声明、React 19、slot 稳定组件与 HMR 清理测试、72 条单测、入口/打包/兼容门禁增强                                          |
-| 文档治理（manifest + check-docs） | v1.6 | 基线 | `node docs/check-docs.mjs` 纳入 CI 门禁（09 §11）；当前 25 篇通过                                                                                                                                                                   |
+| 文档集                            | 版本 | 状态 | 说明                                                                                                                                                                                                                                                                                 |
+| --------------------------------- | ---- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 插件端规范（7 篇 + 索引）         | v1.7 | 基线 | 可作为插件开发与评审依据；与网关端 04 v1.7 契约对齐（`dsh-plugin-anicgate/types`、`keywords`、revision 高水位、guidance 成本；工作空间职责边界：可见策略归网关，插件只报告事实）；官方 `package-surface` 导出纪律纳入合规清单（02/06）                                               |
+| 网关端规范（17 篇：00～16）       | v1.7 | 基线 | 可作为开发排期、编码、验收与发布依据；v1.7 单包重构：单包 `dsh-plugin-anicgate`（根 `package.json` + `src/` + `client.js`）、根入口合并网关核心与内嵌桥、`Config` 嵌套 `bridge` 子树、单层单条 `cordis.patch.yml`、8 文件 73 条单测、两 tsconfig 与根门禁/发布/沙箱/真机口径全部对齐 |
+| 文档治理（manifest + check-docs） | v1.7 | 基线 | `node docs/check-docs.mjs` 纳入 CI 门禁（09 §11）；当前 25 篇通过                                                                                                                                                                                                                    |
 
 ## 8. 变更记录
 
@@ -177,3 +175,4 @@ docs/
 | v1.2 | 2026-12-20 | 目录树扩至 17 篇网关端 + `doc-manifest.json` + `check-docs.mjs`；技术栈改公共子集口径与 0.3.0-rc.2 宿主基线；阅读路径按角色重排并加入 11～16；术语表新增 `keywords`、`revision` 高水位、双层拒绝、`explain`、会话索引、半开自愈、公共子集、未作用域；维护约定升级为治理规则（元信息、链接、禁用词、变更流程、新增/废弃）；状态表同步 v1.2 |
 | v1.3 | 2026-12-20 | 工作空间最小工具集：一页看懂图增工作空间/seed；目录树注记工作空间模块、面板页、5 条新路由与运行时数据目录；阅读路径更新 04 §6.1/14 §3.5；术语表新增 10 个术语（工作空间、pinned、eligible/denied、`E(w)`、seed、inherit、自动拉取、采纳/抑制、degraded）；状态表同步 v1.3（V1～V23、插件端职责边界）                                      |
 | v1.4 | 2026-12-20 | 落地对齐：状态表升级 v1.4；补 v1.4 实现落地摘要（64 单测、自包含 IIFE 177 KB、沙箱 20/20、真机 22/22）；技术栈速览补全 6 个脚本；面板页路径改为 `pages/Workspaces.ts`；宿主基线补 0.3.0-rc.4 真机实测                                                                                                                                     |
+| v1.7 | 2026-12-20 | 单包重构：统一为 `dsh-plugin-anicgate` 单包（根 `package.json` + `src/` + `client.js`），根入口合并网关核心与内嵌 HTTP 桥，根 `Config` 新增嵌套 `bridge` 子树；工程路径、双包引用、测试与发布口径同步 v1.7。                                                                                                                              |
