@@ -80,7 +80,17 @@ function checkManifest() {
   const seenPaths = new Set()
   for (const d of docs) {
     const tag = d.id || '(missing id)'
-    for (const key of ['id', 'path', 'title', 'series', 'version', 'status', 'owner', 'updated', 'dependsOn']) {
+    for (const key of [
+      'id',
+      'path',
+      'title',
+      'series',
+      'version',
+      'status',
+      'owner',
+      'updated',
+      'dependsOn',
+    ]) {
       if (d[key] === undefined || d[key] === null || d[key] === '') fail(tag, `缺少字段 ${key}`)
     }
     if (seenIds.has(d.id)) fail(tag, 'id 重复')
@@ -89,15 +99,18 @@ function checkManifest() {
     seenPaths.add(d.path)
     if (!ALLOWED_SERIES.has(d.series)) fail(tag, `series 非法：${d.series}`)
     if (!ALLOWED_STATUS.has(d.status)) fail(tag, `status 非法：${d.status}`)
-    if (!/^\d+\.\d+(\.\d+)?$/.test(String(d.version))) fail(tag, `version 非 vX.Y 形式：${d.version}`)
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d.updated))) fail(tag, `updated 非 YYYY-MM-DD：${d.updated}`)
+    if (!/^\d+\.\d+(\.\d+)?$/.test(String(d.version)))
+      fail(tag, `version 非 vX.Y 形式：${d.version}`)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d.updated)))
+      fail(tag, `updated 非 YYYY-MM-DD：${d.updated}`)
     if (!Array.isArray(d.dependsOn)) fail(tag, 'dependsOn 必须为数组')
   }
   for (const d of docs) {
     for (const dep of d.dependsOn || []) {
       if (!seenIds.has(dep)) fail(d.id, `dependsOn 引用了不存在的 id：${dep}`)
     }
-    if (Array.isArray(d.dependsOn) && d.dependsOn.includes(d.id)) fail(d.id, 'dependsOn 不得引用自身')
+    if (Array.isArray(d.dependsOn) && d.dependsOn.includes(d.id))
+      fail(d.id, 'dependsOn 不得引用自身')
   }
   return docs
 }
@@ -117,7 +130,8 @@ function checkFile(doc) {
   if (!h1) fail(rel, '缺少一级标题（H1）')
   else {
     const h1Text = h1.replace(/^#\s+/, '').trim()
-    if (h1Text !== doc.title) fail(rel, `H1 与清单 title 不一致：\n    H1    = ${h1Text}\n    title = ${doc.title}`)
+    if (h1Text !== doc.title)
+      fail(rel, `H1 与清单 title 不一致：\n    H1    = ${h1Text}\n    title = ${doc.title}`)
   }
 
   // 2) 状态行与版本号
@@ -205,11 +219,19 @@ if (docs) {
 
 const mode = process.argv.includes('--json')
 if (mode) {
-  console.log(JSON.stringify({ ok: violations.length === 0, violations, warnings, checked: docs ? docs.length : 0 }, null, 2))
+  console.log(
+    JSON.stringify(
+      { ok: violations.length === 0, violations, warnings, checked: docs ? docs.length : 0 },
+      null,
+      2,
+    ),
+  )
 } else {
   for (const w of warnings) console.log(`  [warn] ${w}`)
   if (violations.length === 0) {
-    console.log(`check-docs: OK — ${docs ? docs.length : 0} 篇文档、${diskFiles.length} 个 md 文件全部通过（warnings: ${warnings.length}）`)
+    console.log(
+      `check-docs: OK — ${docs ? docs.length : 0} 篇文档、${diskFiles.length} 个 md 文件全部通过（warnings: ${warnings.length}）`,
+    )
   } else {
     console.error(`check-docs: FAILED — ${violations.length} 项违规`)
     for (const v of violations) console.error(`  - ${v}`)
