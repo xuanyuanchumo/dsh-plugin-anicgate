@@ -1,5 +1,5 @@
 /**
- * 面板 HTTP 桥：15 条逻辑路由（9 条 exact + 1 条 workspaces 前缀分发 5 条子路由 + config 的 GET/PUT 共用 exact）。
+ * 面板 HTTP 桥：16 条逻辑路由（9 条 exact + 1 条 workspaces 前缀分发 6 条子路由 + config 的 GET/PUT 共用 exact）。
  * 路由注册强制单对象签名 `webServer.register({ kind, path, handler })`；仅当宿主提供 webServer 时注册。
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -60,6 +60,8 @@ class BridgeError extends Error {
     readonly code: string,
     readonly status?: number,
     readonly headers?: Record<string, string>,
+    /** v1.8：GW-E-601 配置校验错误路径等结构化细节（仅字段路径，不含用户输入值）。 */
+    readonly errors?: string[],
   ) {
     super(code)
     this.name = 'BridgeError'
@@ -170,7 +172,7 @@ function workspaceSummaryOf(detail: WorkspaceDetail): WorkspaceSummary {
 }
 
 interface WorkspaceClass {
-  kind: 'list' | 'detail' | 'suggestion'
+  kind: 'list' | 'detail' | 'suggestion' | 'preview'
   idx?: string
   allowed: Method[]
   write: boolean
@@ -182,10 +184,11 @@ function classifyWorkspaces(pathname: string): WorkspaceClass | null {
   }
   if (!pathname.startsWith(`${WORKSPACES_BASE}/`)) return null
   const rest = pathname.slice(WORKSPACES_BASE.length + 1)
-  const m = /^(w\d{1,6})(\/suggestions)?$/.exec(rest)
+  const m = /^(w\d{1,6})(\/suggestions|\/preview)?$/.exec(rest)
   if (!m) return null
   const idx = m[1] as string
-  if (m[2]) return { kind: 'suggestion', idx, allowed: ['POST'], write: true }
+  if (m[2] === '/suggestions') return { kind: 'suggestion', idx, allowed: ['POST'], write: true }
+  if (m[2] === '/preview') return { kind: 'preview', idx, allowed: ['POST'], write: true }
   return { kind: 'detail', idx, allowed: ['GET', 'PUT', 'DELETE'], write: false }
 }
 
@@ -233,6 +236,22 @@ async function handleWorkspaces(ws: WorkspaceClass, ctx: RouteContext): Promise<
         : undefined
     if (!found) throw new BridgeError('GW-E-612', 404)
     return { data: found, etag: '' }
+  }
+  if (ws.kind === 'preview') {
+    // v1.8：A17 预览闭环 —— POST /workspaces/:idx/preview（纯计算，不落盘、无需 If-Match）
+    if (typeof service.previewWorkspace !== 'function') throw new BridgeError('GW-E-604', 503)
+    const patch = asObject(body)
+    const result = service.previewWorkspace(idx, patch as WorkspacePatch)
+    if (!result.ok) {
+      const missing = result.message === 'workspace: not found'
+      throw new BridgeError(
+        missing ? 'GW-E-612' : 'GW-E-610',
+        missing ? 404 : 400,
+        undefined,
+        result.message ? [result.message] : undefined,
+      )
+    }
+    return { data: result.preview ?? null, etag: '' }
   }
   // POST /workspaces/:idx/suggestions
   if (typeof service.actWorkspaceSuggestion !== 'function') throw new BridgeError('GW-E-604', 503)
@@ -353,7 +372,12 @@ function buildExactGroups(): ExactGroup[] {
             const patch = asObject(body)
             const res = service.updateConfig(patch, { ifMatch })
             if (!res.ok)
-              throw new BridgeError(res.code ?? 'GW-E-601', httpStatusOfCode(res.code, 400))
+              throw new BridgeError(
+                res.code ?? 'GW-E-601',
+                httpStatusOfCode(res.code, 400),
+                undefined,
+                res.errors,
+              )
             return { data: { revision: res.revision, config: res.config } }
           },
         },
@@ -365,7 +389,7 @@ function buildExactGroups(): ExactGroup[] {
 const EXACT_GROUPS: readonly ExactGroup[] = buildExactGroups()
 const EXACT_BY_PATH = new Map<string, ExactGroup>(EXACT_GROUPS.map((g) => [g.path, g]))
 
-/** 全部对外路由注册清单：9 条 exact + 1 条 workspaces 前缀（覆盖 5 条子路由与列表）。 */
+/** 全部对外路由注册清单：9 条 exact + 1 条 workspaces 前缀（覆盖 6 条子路由与列表）。 */
 export function bridgeRoutes(
   handle: (req: IncomingMessage, res: ServerResponse) => Promise<void>,
 ): WebRoute[] {
@@ -436,6 +460,11 @@ export function createBridge(deps: BridgeDeps): Bridge {
     const pathname = url.pathname
 
     if (!securityLoopback(req, res)) return
+    // v1.8：面板桥热禁用 —— PUT /config 将 bridge.enabled 置 false 后立即停止服务
+    if (!cfg.enabled) {
+      sendError(res, 'GW-E-604', 503)
+      return
+    }
 
     // 路径分组
     let exact: ExactGroup | undefined = EXACT_BY_PATH.get(pathname)
@@ -465,7 +494,9 @@ export function createBridge(deps: BridgeDeps): Bridge {
     const write = exact
       ? endpoint?.write === true
       : ws
-        ? ws.kind === 'suggestion' || (ws.kind === 'detail' && methodRaw !== 'GET')
+        ? ws.kind === 'suggestion' ||
+          ws.kind === 'preview' ||
+          (ws.kind === 'detail' && methodRaw !== 'GET')
         : false
     if (!isSameOrigin(req, write)) {
       sendError(res, 'GW-E-606', 403)
@@ -546,7 +577,13 @@ export function createBridge(deps: BridgeDeps): Bridge {
     } catch (err) {
       if (res.headersSent || res.writableEnded) return
       if (err instanceof BridgeError) {
-        sendError(res, err.code, err.status ?? httpStatusOfCode(err.code, 500), err.headers)
+        sendError(
+          res,
+          err.code,
+          err.status ?? httpStatusOfCode(err.code, 500),
+          err.headers,
+          err.errors,
+        )
       } else {
         sendError(res, 'GW-E-604', 500)
       }

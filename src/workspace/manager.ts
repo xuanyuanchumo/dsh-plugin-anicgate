@@ -90,7 +90,7 @@ export class WorkspaceManager {
   }
   private observed = new Map<string, ObservedEntry>()
   readonly usage: WorkspaceUsageTracker
-  private initialized = false
+  private initPromise: Promise<void> | null = null
 
   constructor(private readonly opts: WorkspaceManagerOptions) {
     this.usage = new WorkspaceUsageTracker(() => this.dataDir())
@@ -100,25 +100,34 @@ export class WorkspaceManager {
     return resolveStoreDir(this.opts.getConfig().workspace.storeDir, this.opts.env)
   }
 
-  async init(): Promise<void> {
-    if (this.initialized) return
-    this.initialized = true
-    const loaded = await loadWorkspaceStore(this.dataDir())
-    await this.usage.load()
-    this.store = {
-      revision: 1,
-      profiles: loaded.profiles,
-      index: new Map(),
-      degraded: loaded.degraded,
-    }
-    this.rebuildIndex()
-    if (loaded.degraded !== 'none') {
-      this.opts.audit({
-        kind: 'workspace_store_recovered',
-        actor: 'system',
-        detail: { degraded: loaded.degraded },
-      })
-    }
+  /**
+   * 幂等初始化（v1.8：缓存进行中的 Promise，消除并发 init/写入竞态；失败时清空以便重试）。
+   */
+  init(): Promise<void> {
+    if (this.initPromise) return this.initPromise
+    const p = (async (): Promise<void> => {
+      const loaded = await loadWorkspaceStore(this.dataDir())
+      await this.usage.load()
+      this.store = {
+        revision: 1,
+        profiles: loaded.profiles,
+        index: new Map(),
+        degraded: loaded.degraded,
+      }
+      this.rebuildIndex()
+      if (loaded.degraded !== 'none') {
+        this.opts.audit({
+          kind: 'workspace_store_recovered',
+          actor: 'system',
+          detail: { degraded: loaded.degraded },
+        })
+      }
+    })()
+    this.initPromise = p.catch((err: unknown) => {
+      this.initPromise = null
+      throw err
+    })
+    return this.initPromise
   }
 
   /** 测试用：同步注入状态（跳过磁盘）。 */
@@ -126,7 +135,7 @@ export class WorkspaceManager {
     profiles: WorkspaceProfile[] = [],
     degraded: WorkspaceStoreState['degraded'] = 'none',
   ): void {
-    this.initialized = true
+    this.initPromise = Promise.resolve()
     this.observed.clear()
     this.store = { revision: 1, profiles, index: new Map(), degraded }
     this.rebuildIndex()
@@ -285,7 +294,7 @@ export class WorkspaceManager {
       if (obs.sessions.delete(sessionId)) released.push(key)
       if (obs.sessions.size === 0 && this.profileByKey(key) === null) this.observed.delete(key)
     }
-    if (released.length >= 0) this.rebuildIndex()
+    if (released.length > 0) this.rebuildIndex()
     return released
   }
 
@@ -410,7 +419,7 @@ export class WorkspaceManager {
     patchInput: unknown,
     opts: { ifMatch: number },
   ): Promise<WorkspaceResult> {
-    if (!this.initialized) await this.init()
+    await this.init()
     const cfg = this.opts.getConfig()
     const now = this.opts.now()
     const validation = validatePatch(patchInput, cfg)
@@ -458,7 +467,7 @@ export class WorkspaceManager {
   }
 
   async deleteWorkspace(index: string, opts: { ifMatch: number }): Promise<WorkspaceResult> {
-    if (!this.initialized) await this.init()
+    await this.init()
     const now = this.opts.now()
     const entry = this.entryByIndex(index)
     if (!entry) return { ok: false, code: 'GW-E-612' }
@@ -493,7 +502,7 @@ export class WorkspaceManager {
     action: 'accept' | 'dismiss',
     opts: { ifMatch: number },
   ): Promise<WorkspaceResult> {
-    if (!this.initialized) await this.init()
+    await this.init()
     if (action !== 'accept' && action !== 'dismiss') return { ok: false, code: 'GW-E-610' }
     if (typeof toolName !== 'string' || !/^[a-z][a-z0-9_.-]{0,63}$/.test(toolName))
       return { ok: false, code: 'GW-E-610' }

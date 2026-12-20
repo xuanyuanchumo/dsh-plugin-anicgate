@@ -275,6 +275,15 @@ describe('workspace view / patch', () => {
     expect(validatePatch({ denied: Array.from({ length: 17 }, (_, i) => `t${i}`) }, cfg).ok).toBe(
       false,
     )
+    // v1.8：denied 有效上限 = min(config.maxDeniedTools, 256)，不再被旧的 200 硬编码截断
+    const wide = normalizeConfig({ workspace: { maxDeniedTools: 512 } }).config
+    const many = (n: number): string[] => Array.from({ length: n }, (_, i) => `t${i}`)
+    expect(validatePatch({ denied: many(220) }, wide).ok).toBe(true)
+    expect(validatePatch({ denied: many(256) }, wide).ok).toBe(true)
+    expect(validatePatch({ denied: many(257) }, wide).ok).toBe(false)
+    const narrow = normalizeConfig({ workspace: { maxDeniedTools: 32 } }).config
+    expect(validatePatch({ denied: many(32) }, narrow).ok).toBe(true)
+    expect(validatePatch({ denied: many(33) }, narrow).ok).toBe(false)
   })
 
   it('applies patches preserving item sources and schedules tightening semantics', () => {
@@ -1066,5 +1075,61 @@ describe('WorkspaceManager lifecycle', () => {
     expect(m.storeState().profiles).toEqual([])
     // evaluateAutoPull without profile is a no-op
     expect(await m.evaluateAutoPull('L:c:/nope')).toEqual({ suggestions: 0, promoted: null })
+  })
+
+  it('serializes concurrent init and does not lose writes made while loading', async () => {
+    const freshHome = join(
+      tmpdir(),
+      `tg-mgr-conc-${process.pid}-${Math.random().toString(36).slice(2)}`,
+    )
+    await fs.mkdir(freshHome, { recursive: true })
+    try {
+      const m = new WorkspaceManager({
+        getConfig: () => cfgRef,
+        getPool: () => pool.current(),
+        now: () => now,
+        audit: (e) => audits.push(e),
+        env: { DSH_HOME: freshHome } as NodeJS.ProcessEnv,
+      })
+      const init1 = m.init()
+      const init2 = m.init()
+      const obs = m.resolveFact('C:\\Work\\Conc', 'sessionHeader', { sessionId: 's1' })
+      expect(obs.index).toBe('w1')
+      const put = await m.putWorkspace('w1', { mode: 'custom', pinned: ['a1'] }, { ifMatch: 0 })
+      expect(put.ok).toBe(true)
+      await Promise.all([init1, init2])
+      expect(m.getWorkspace('w1')?.pinnedCount).toBe(1)
+      // 重新从磁盘加载，验证写入未被后续 init 覆盖
+      const m2 = new WorkspaceManager({
+        getConfig: () => cfgRef,
+        getPool: () => pool.current(),
+        now: () => now,
+        audit: (e) => audits.push(e),
+        env: { DSH_HOME: freshHome } as NodeJS.ProcessEnv,
+      })
+      await m2.init()
+      m2.resolveFact('C:\\Work\\Conc', 'sessionHeader', { sessionId: 's2' })
+      expect(m2.getWorkspace('w1')?.pinnedCount).toBe(1)
+    } finally {
+      await fs.rm(freshHome, { recursive: true, force: true })
+    }
+  })
+
+  it('retries a failed usage flush on the next call', async () => {
+    const base = join(home, 'usage-retry')
+    await fs.mkdir(base, { recursive: true })
+    const blocker = join(base, 'blocker')
+    await fs.writeFile(blocker, 'x', 'utf8')
+    let dir = join(blocker, 'sub') // 父路径是文件 → mkdir 失败
+    const usage = new WorkspaceUsageTracker(() => dir)
+    usage.recordUsage(hashKey('L:c:/w'), 'sess1', 'a1', now)
+    await usage.flush(now)
+    const okDir = join(base, 'ok')
+    dir = okDir
+    await usage.flush(now)
+    const saved = JSON.parse(await fs.readFile(join(okDir, 'workspace-usage.json'), 'utf8')) as {
+      days: Record<string, unknown>
+    }
+    expect(Object.keys(saved.days).length).toBeGreaterThan(0)
   })
 })

@@ -83,6 +83,8 @@ export function decideStep(input: DecideInput): Decision {
     if (state.steps === 0) reasons.push({ type: 'session_init' })
     else if (changedBase) reasons.push({ type: 'base_union' })
     if (changedBase) structuralChanged = true
+    // v1.8：B 为空且 allowEmptyBase=false 采用 P_av 兜底时给出可观察警告
+    if (r.fallbackUsed) warnings.push('EMPTY_BASE_FALLBACK')
     for (const n of r.suspended) {
       if (!pinned.includes(n)) {
         suspended.add(n)
@@ -109,6 +111,8 @@ export function decideStep(input: DecideInput): Decision {
     if (denied.has(n)) continue
     const rec = pool.byName.get(n)
     if (!rec || !rec.registered) continue
+    // v1.8 U-01：deny 模式下未纳管工具不得进入 seed（避免 [2] 加入 / [3] 移除的每步抖动）
+    if (cfg.unmanagedPolicy === 'deny' && rec.manifestStatus !== 'managed') continue
     if (rec.availability !== null && !rec.availability.available) {
       if (!pinned.includes(n)) suspended.add(n)
       continue
@@ -117,6 +121,18 @@ export function decideStep(input: DecideInput): Decision {
     if (!active.has(n)) {
       active.add(n)
       structuralChanged = true
+    }
+  }
+
+  // [2.2] v1.8 P-08：非首步目录切换 → 丢弃旧空间解锁集，仅保留 seed = pinned ∪ base（已通过 [2] 约束）
+  if (ctx.workspaceSwitched) {
+    const seed = new Set([...pinned, ...baseSet])
+    for (const n of active) {
+      if (!seed.has(n)) {
+        active.delete(n)
+        structuralChanged = true
+        reasons.push({ type: 'workspace_switch', tool: n })
+      }
     }
   }
 
@@ -160,10 +176,23 @@ export function decideStep(input: DecideInput): Decision {
       reasons.push({ type: 'suspended_unavailable', tool: n })
       continue
     }
+    if (cfg.unmanagedPolicy === 'deny' && rec.manifestStatus !== 'managed') {
+      // v1.8 U-01：热切 deny 后即时对账，移出未纳管工具（此前按 allow/observe 放行进入 active 的）
+      active.delete(n)
+      structuralChanged = true
+      reasons.push({ type: 'unmanaged_reconcile', tool: n })
+      continue
+    }
     if (allowed !== null && !allowed.has(n)) {
       active.delete(n)
       structuralChanged = true
       reasons.push({ type: 'workspace_reconcile', tool: n })
+    }
+  }
+  // v1.8 P-08：custom 模式下将不在范围 E(w)=allowed 内的挂起项移出
+  if (allowed !== null) {
+    for (const n of suspended) {
+      if (!allowed.has(n)) suspended.delete(n)
     }
   }
 
@@ -176,9 +205,10 @@ export function decideStep(input: DecideInput): Decision {
     if (!blocked.some((b) => b.name === name && b.code === 'MANUAL_ONLY'))
       blocked.push({ name, code: 'MANUAL_ONLY' })
   }
-  let consumed = 0
-  for (const n of state.feedbackQueue) {
-    consumed += 1
+  // v1.8 U-02：仅暂态阻断（STEP_CAP / BLOCKED_BY_MAX_ACTIVE / BLOCKED_BY_TOKEN_BUDGET）保留到下一步重评；
+  // 其余已终结处理结果（不可用/未纳管/manual/denied/已激活/已解锁）移出队列。
+  const nextQueue: string[] = []
+  for (const n of dedupe(state.feedbackQueue)) {
     const rec = pool.byName.get(n)
     if (!rec || !rec.registered) {
       blocked.push({ name: n, code: 'NOT_REGISTERED' })
@@ -215,14 +245,17 @@ export function decideStep(input: DecideInput): Decision {
     if (active.has(n)) continue
     if (unlockedCount >= cfg.maxUnlockPerStep) {
       blocked.push({ name: n, code: 'STEP_CAP' })
+      nextQueue.push(n)
       continue
     }
     if (active.size >= activeBudget) {
       blocked.push({ name: n, code: 'BLOCKED_BY_MAX_ACTIVE' })
+      nextQueue.push(n)
       continue
     }
     if (tokensNow + (rec.tokens ?? 0) > tokenBudget) {
       blocked.push({ name: n, code: 'BLOCKED_BY_TOKEN_BUDGET' })
+      nextQueue.push(n)
       continue
     }
     active.add(n)
@@ -315,7 +348,7 @@ export function decideStep(input: DecideInput): Decision {
     appliedNames: finalNames,
     appliedFingerprint: fpAfter,
   }
-  if (consumed > 0) patch.feedbackQueue = []
+  if (state.feedbackQueue.length > 0) patch.feedbackQueue = nextQueue
   const blockedCapped = blocked.slice(0, 20)
   if (changed || reasons.length > 0 || blockedCapped.length > 0) {
     patch.lastChange = {

@@ -103,6 +103,11 @@ export interface GatewayServiceFace {
     action: 'accept' | 'dismiss',
     opts: { ifMatch: number },
   ): Promise<WorkspaceResult>
+  /** v1.8：保存前预览（纯计算不落盘；缺失时 POST /workspaces/:idx/preview 返回 503 GW-E-604）。 */
+  previewWorkspace?(
+    index: string,
+    patch: WorkspacePatch,
+  ): { ok: boolean; message?: string; preview?: unknown }
   agentIdOfSessionIndex?(index: string): string | null
   poolEntries?(agentId?: string): PoolEntryLike[]
   auditEvents?(limit?: number, kind?: string): unknown[]

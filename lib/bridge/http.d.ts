@@ -10,7 +10,7 @@ export declare function securityHeaders(): Record<string, string>;
 export declare function sendRaw(res: ServerResponse, status: number, headers: Record<string, string>, body?: string): void;
 export declare function sendNotModified(res: ServerResponse, etag: string): void;
 export declare function sendOk(req: IncomingMessage, res: ServerResponse, data: unknown, etag?: string): void;
-export declare function sendError(res: ServerResponse, code: string, status?: number, extraHeaders?: Record<string, string>): void;
+export declare function sendError(res: ServerResponse, code: string, status?: number, extraHeaders?: Record<string, string>, errors?: string[]): void;
 /** 数据 ETag（弱等价：对序列化结果取 sha256 前 16 位）。 */
 export declare function computeEtag(data: unknown): string;
 /** 修订号 ETag：`"<revision>"`（/config 与 /workspaces/:idx 约定）。 */
@@ -19,7 +19,6 @@ export declare function revisionEtag(revision: number): string;
 export declare function ifNoneMatch(req: IncomingMessage, etag: string): boolean;
 /** 解析 If-Match：仅接受非负整数（允许带引号或 W/ 前缀），否则返回 null。 */
 export declare function parseIfMatch(req: IncomingMessage): number | null;
-/** 仅接受本机回环连接（不新开端口、不暴露到局域网）。 */
 export declare function isLoopback(req: IncomingMessage): boolean;
 /** Host 头仅允许回环名称（防 DNS rebinding）。 */
 export declare function isAllowedHost(req: IncomingMessage): boolean;

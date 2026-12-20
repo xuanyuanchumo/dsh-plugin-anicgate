@@ -11,6 +11,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message?: string,
+    /** v1.8：GW-E-601 配置校验错误路径等结构化细节（仅字段路径，不含用户输入值）。 */
+    readonly errors?: string[],
   ) {
     super(message ?? code)
     this.name = 'ApiError'
@@ -62,6 +64,7 @@ interface Envelope<T> {
   data?: T
   code?: string
   message?: string
+  errors?: string[]
 }
 
 async function readEnvelope<T>(res: Response): Promise<Envelope<T> | null> {
@@ -92,7 +95,7 @@ export async function apiGet<T>(
     if (res.status === 304 && cached) return cached.data as T
     const payload = await readEnvelope<T>(res)
     if (!res.ok || !payload || payload.ok !== true) {
-      throw new ApiError(res.status, payload?.code ?? 'GW-E-604', payload?.message)
+      throw new ApiError(res.status, payload?.code ?? 'GW-E-604', payload?.message, payload?.errors)
     }
     const etag = res.headers.get('etag') ?? ''
     if (etag) getCache.set(path, { etag, data: payload.data })
@@ -129,7 +132,7 @@ export async function apiWrite<T>(
     })
     const payload = await readEnvelope<T>(res)
     if (!res.ok || !payload || payload.ok !== true) {
-      throw new ApiError(res.status, payload?.code ?? 'GW-E-604', payload?.message)
+      throw new ApiError(res.status, payload?.code ?? 'GW-E-604', payload?.message, payload?.errors)
     }
     getCache.clear()
     return payload.data as T
@@ -159,7 +162,12 @@ export function workspacePath(idx: string): string {
   return `${API.workspaces}/${encodeURIComponent(idx)}`
 }
 
-export function errorText(err: unknown): { code: string; status: number } {
-  if (err instanceof ApiError) return { code: err.code, status: err.status }
+export function errorText(err: unknown): {
+  code: string
+  status: number
+  errors?: string[]
+} {
+  if (err instanceof ApiError)
+    return { code: err.code, status: err.status, ...(err.errors ? { errors: err.errors } : {}) }
   return { code: 'GW-E-604', status: 0 }
 }

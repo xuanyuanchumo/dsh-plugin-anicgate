@@ -55,6 +55,6 @@ export declare class WorkspaceUsageTracker {
     static withSuggestion(prof: WorkspaceProfile, tool: string, calls: number, sessions: number, now: number): WorkspaceProfile;
     static withAcceptedSuggestion(prof: WorkspaceProfile, tool: string, now: number): WorkspaceProfile;
     static withDismissSuggestion(prof: WorkspaceProfile, tool: string, now: number, cooldownDays: number): WorkspaceProfile;
-    /** best-effort 落盘（不影响策略返回；失败静默）。retentionDays 默认窗口 14+2=16 天，最大 30 天。 */
+    /** best-effort 落盘（不影响策略返回）。retentionDays 默认窗口 14+2=16 天，最大 30 天。 */
     flush(now: number, retentionDays?: number): Promise<void>;
 }

@@ -303,8 +303,14 @@ export function WorkspacesPage(props: {
         const n = (v: unknown, fb: number): number =>
           typeof v === 'number' && Number.isFinite(v) ? v : fb
         setLimits({
-          maxPinned: n(w.maxPinnedTools, DEFAULT_LIMITS.maxPinned),
-          maxDenied: n(w.maxDeniedTools, DEFAULT_LIMITS.maxDenied),
+          maxPinned: Math.min(
+            n(w.maxPinnedTools, DEFAULT_LIMITS.maxPinned),
+            DEFAULT_LIMITS.maxPinned,
+          ),
+          maxDenied: Math.min(
+            n(w.maxDeniedTools, DEFAULT_LIMITS.maxDenied),
+            DEFAULT_LIMITS.maxDenied,
+          ),
           maxActiveTools: n(c.maxActiveTools, DEFAULT_LIMITS.maxActiveTools),
           maxActiveTokens: n(c.maxActiveTokens, DEFAULT_LIMITS.maxActiveTokens),
           applyMode: w.applyMode === 'immediate' ? 'immediate' : 'next-session',

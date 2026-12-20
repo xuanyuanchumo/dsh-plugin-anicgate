@@ -2,6 +2,40 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.8.0] - 2026-12-20
+
+审计加固版本（`feature/DSH-18-audit-hardening`）：围绕策略闭环、工作空间边界、宿主能力观测、桥安全与配置一致性修复 16 项缺口；保持 `engines.dsh: ">=0.2.3-alpha.2"` 不设上界与 HTTP/服务/存储兼容，新增第 16 条逻辑路由 `POST /api/tool-gateway/workspaces/:idx/preview`。
+
+### Added
+
+- **工作空间预览路由**：`POST /api/tool-gateway/workspaces/:idx/preview`（`previewWorkspace?` 可选服务方法；未知空间 404 `GW-E-612`、非法 patch 400 `GW-E-610`、未实现 503 `GW-E-604`）；`dsh-plugin.json` `x-routes` 增至 16 条。
+- **宿主能力观测**：`readToolDefs` 只读解析 `ToolDefinition.guidance`（字符串或 `text(available)` 函数，截断 8000 字符，异常标 `guidanceUnreadable`）与 `deferLoading`；`defDigest` 与 `estimateToolTokens` 计入可读 `guidance`；首见指标 `defer_loading_observed`、`guidance_unmeasured_total`，`capabilities.deferLoading` 随真实观测置位。
+- **策略观测与审计**：新增 `ReasonType='unmanaged_reconcile'`、指标 `empty_base_fallback_total`、`unmanaged_reconciled_total`；池快照新增 `overflowNames`；`dispose()` 追加 `gateway_disposed` 审计事件；`gateway_status` 支持带 `agent` 的 ToolRunContext 返回对应会话状态。
+- **配置单一事实来源**：新增零依赖 `src/shared/limits.ts`（`PROFILE_MAX_PINNED=64`、`PROFILE_MAX_DENIED=256`、`CONFIG_LIMITS`），服务端校验、`client/pages/Config.ts`、`client/pages/Workspaces.ts` 共用。
+- **测试**：新增 15 条单测（8 文件 88 条），覆盖切换重置、反馈暂态保留、未纳管对账、base 过滤排序与回退、guidance/deferLoading 观测、池溢出可见性、`gateway_disposed`、会话感知、并发 init、flush 重试、桥热禁用、Host 归一化、错误信封 `errors`、preview 全分支与手动解锁后 `appliedNames` 同步。
+
+### Changed
+
+- **策略算法（P-08/U-01/U-02/A3）**：工作空间切换时丢弃旧空间会话解锁集（仅保留新 `pinnedSnapshot ∪ baseSet`，记 `workspace_switch`），custom 模式移出范围外 `suspended`；`unmanagedPolicy=deny` 时从 active 移出未纳管工具并在隐藏调用判定返回 `UNMANAGED`；`feedbackQueue` 仅对 `STEP_CAP`/`BLOCKED_BY_MAX_ACTIVE`/`BLOCKED_BY_TOKEN_BUDGET` 暂态阻断保留候选；`resolveBase` 改为显式配置顺序优先、hinted 过滤 `destructive`/`manual`/未纳管且按 `pluginId→name` 排序、不可用进 `suspended`、空 base 回退 `P_av` 并置 warn `EMPTY_BASE_FALLBACK`。
+- **池与可见性**：池溢出工具名单进入快照并在 `pass-through` 下保持可见、`deny` 下拦截；`maxPoolTools` 热调大时立即 `rebuild` 吸收；`appliedNames`/`appliedFingerprint` 在手动解锁后同步；`keywords` 契约注释对齐 1～8。
+- **错误信封与面板**：`sendError` 支持可选 `errors?: string[]`（仅 601/610，≤30 条×120 字符，不回显输入值）；配置页 400 时把前 3 条字段路径拼入提示；配置页范围改用 `CONFIG_LIMITS` 并标注 `maxDeniedTools` “生效 ≤256”、`idleDemoteDays` “预留”；工作空间页上限按有效上限显示。
+- **文档与工程**：版本元数据升至 1.8.0（`package.json`、`dsh-plugin.json`、`API_VERSION`、`VERSION`、`verify-real.mjs` 断言）；25 篇文档同步 v1.8 状态、快照数字、算法与追溯矩阵；`vite.config.ts` `fmt.ignorePatterns` 忽略 `lib/dist/coverage/.tmp/node_modules`；`tsconfig.client.json` 纳入 `src/shared`。
+
+### Fixed
+
+- 修复工作空间切换后旧空间解锁工具滞留 active（P-08）与 `unmanagedPolicy` 热切换为 `deny` 后未纳管工具仍可调用（U-01）。
+- 修复反馈解锁候选因上限/预算暂态阻断被提前丢弃（U-02）与 `resolveBase` 未过滤 destructive/manual/未纳管 hint、依赖注册序、空集无回退（A3）。
+- 修复 `denied` 档案实际被截断为 200（契约与文档约定 256）；修复池溢出工具在 `pass-through` 下不可见、`maxPoolTools` 动态调大不生效。
+- 修复 `WorkspaceManager.init()` 并发调用重复加载导致丢写、`UsageTracker.flush()` 失败后 `dirty` 丢失不再重试、手动解锁后 `appliedNames` 未同步。
+- 修复 `bridge.enabled=false` 热调整不生效、同源 Host 大小写/默认端口误判、配置范围服务端与客户端字面量漂移、`gateway_status` 忽略调用方 agent。
+
+### Security
+
+- 桥热禁用即时返回 503 `GW-E-604`（无需重启）；同源校验对 Host 小写化并去除 `:80`/`:443` 默认端口后再比较，避免大小写/默认端口绕过或误拒。
+- 错误信封 `errors` 只回传服务端校验字段路径（过滤非字符串、截断 ≤30 条×120 字符），不回显用户输入值；前端仅展示前 3 条。
+- 池溢出工具在 `unmanagedPolicy` 下可见性与 `deny`/范围约束保持一致；`unmanagedPolicy=deny` 对未纳管工具做 next-step 对账并双层拒绝，防止降级绕过。
+- `guidance`/`deferLoading` 只读观测，不依赖、不改写宿主工具定义，旧宿主字段缺失容错，维持宿主版本无上界兼容。
+
 ## [1.7.0] - 2026-12-20
 
 单包重构版本（`feature/DSH-17-single-package`）：将原 `packages/gateway` + `packages/client` 双包合并为单包 `dsh-plugin-anicgate`，符合 DSH 生态单包插件分层与官方包面规范；对外 HTTP API、服务契约与数据目录保持兼容。

@@ -1,5 +1,6 @@
 import type { AdapterMode, AutoPullMode } from './contracts.js'
 import { BRIDGE_LIMITS, DEFAULT_BRIDGE_CONFIG, type BridgeConfig } from './bridge/config.js'
+import { CONFIG_LIMITS } from './shared/limits.js'
 
 export interface WorkspaceConfig {
   enabled: boolean
@@ -301,10 +302,14 @@ function pickWorkspace(
     errors,
   )
   let idleDemoteDays = fb.autoPull.idleDemoteDays
+  const idleRange = CONFIG_LIMITS.workspace.autoPull.idleDemoteDays
   if (ap.idleDemoteDays !== undefined) {
     if (
       ap.idleDemoteDays === 0 ||
-      (typeof ap.idleDemoteDays === 'number' && ap.idleDemoteDays >= 14 && ap.idleDemoteDays <= 90)
+      (typeof ap.idleDemoteDays === 'number' &&
+        Number.isInteger(ap.idleDemoteDays) &&
+        ap.idleDemoteDays >= idleRange.minPositive &&
+        ap.idleDemoteDays <= idleRange.max)
     ) {
       idleDemoteDays = ap.idleDemoteDays
     } else errors.push(`${path}.autoPull.idleDemoteDays: out of range`)
@@ -322,24 +327,24 @@ function pickWorkspace(
     maxWorkspaces: pickInt(
       v.maxWorkspaces,
       fb.maxWorkspaces,
-      1,
-      128,
+      CONFIG_LIMITS.workspace.maxWorkspaces.min,
+      CONFIG_LIMITS.workspace.maxWorkspaces.max,
       `${path}.maxWorkspaces`,
       errors,
     ),
     maxPinnedTools: pickInt(
       v.maxPinnedTools,
       fb.maxPinnedTools,
-      1,
-      64,
+      CONFIG_LIMITS.workspace.maxPinnedTools.min,
+      CONFIG_LIMITS.workspace.maxPinnedTools.max,
       `${path}.maxPinnedTools`,
       errors,
     ),
     maxDeniedTools: pickInt(
       v.maxDeniedTools,
       fb.maxDeniedTools,
-      16,
-      512,
+      CONFIG_LIMITS.workspace.maxDeniedTools.min,
+      CONFIG_LIMITS.workspace.maxDeniedTools.max,
       `${path}.maxDeniedTools`,
       errors,
     ),
@@ -361,40 +366,40 @@ function pickWorkspace(
       minCalls: pickInt(
         ap.minCalls,
         fb.autoPull.minCalls,
-        1,
-        50,
+        CONFIG_LIMITS.workspace.autoPull.minCalls.min,
+        CONFIG_LIMITS.workspace.autoPull.minCalls.max,
         `${path}.autoPull.minCalls`,
         errors,
       ),
       minSessions: pickInt(
         ap.minSessions,
         fb.autoPull.minSessions,
-        2,
-        20,
+        CONFIG_LIMITS.workspace.autoPull.minSessions.min,
+        CONFIG_LIMITS.workspace.autoPull.minSessions.max,
         `${path}.autoPull.minSessions`,
         errors,
       ),
       windowDays: pickInt(
         ap.windowDays,
         fb.autoPull.windowDays,
-        7,
-        30,
+        CONFIG_LIMITS.workspace.autoPull.windowDays.min,
+        CONFIG_LIMITS.workspace.autoPull.windowDays.max,
         `${path}.autoPull.windowDays`,
         errors,
       ),
       cooldownDays: pickInt(
         ap.cooldownDays,
         fb.autoPull.cooldownDays,
-        1,
-        30,
+        CONFIG_LIMITS.workspace.autoPull.cooldownDays.min,
+        CONFIG_LIMITS.workspace.autoPull.cooldownDays.max,
         `${path}.autoPull.cooldownDays`,
         errors,
       ),
       maxPerWeek: pickInt(
         ap.maxPerWeek,
         fb.autoPull.maxPerWeek,
-        0,
-        10,
+        CONFIG_LIMITS.workspace.autoPull.maxPerWeek.min,
+        CONFIG_LIMITS.workspace.autoPull.maxPerWeek.max,
         `${path}.autoPull.maxPerWeek`,
         errors,
       ),
@@ -572,7 +577,7 @@ export function normalizeConfig(input: unknown, fallback: Config = DEFAULT_CONFI
     fallback.baseTools,
     'config.baseTools',
     errors,
-    100,
+    CONFIG_LIMITS.baseToolsMax,
     TOOL_NAME_RE,
   )
   const synonyms = pickKeywordMap(
@@ -615,19 +620,44 @@ export function normalizeConfig(input: unknown, fallback: Config = DEFAULT_CONFI
       'config.unmanagedPolicy',
       errors,
     ),
-    maxPoolTools: num('maxPoolTools', 1, 2000),
+    maxPoolTools: num(
+      'maxPoolTools',
+      CONFIG_LIMITS.maxPoolTools.min,
+      CONFIG_LIMITS.maxPoolTools.max,
+    ),
     baseTools,
-    maxBaseTools: num('maxBaseTools', 0, 100),
+    maxBaseTools: num(
+      'maxBaseTools',
+      CONFIG_LIMITS.maxBaseTools.min,
+      CONFIG_LIMITS.maxBaseTools.max,
+    ),
     allowEmptyBase: pickBool(
       input.allowEmptyBase,
       fallback.allowEmptyBase,
       'config.allowEmptyBase',
       errors,
     ),
-    maxActiveTools: num('maxActiveTools', 1, 200),
-    maxActiveTokens: num('maxActiveTokens', 500, 100000),
-    maxUnlockPerStep: num('maxUnlockPerStep', 1, 10),
-    tokenWarnRatio: num('tokenWarnRatio', 0.5, 1, false),
+    maxActiveTools: num(
+      'maxActiveTools',
+      CONFIG_LIMITS.maxActiveTools.min,
+      CONFIG_LIMITS.maxActiveTools.max,
+    ),
+    maxActiveTokens: num(
+      'maxActiveTokens',
+      CONFIG_LIMITS.maxActiveTokens.min,
+      CONFIG_LIMITS.maxActiveTokens.max,
+    ),
+    maxUnlockPerStep: num(
+      'maxUnlockPerStep',
+      CONFIG_LIMITS.maxUnlockPerStep.min,
+      CONFIG_LIMITS.maxUnlockPerStep.max,
+    ),
+    tokenWarnRatio: num(
+      'tokenWarnRatio',
+      CONFIG_LIMITS.tokenWarnRatio.min,
+      CONFIG_LIMITS.tokenWarnRatio.max,
+      false,
+    ),
     filterEnabled: pickBool(
       input.filterEnabled,
       fallback.filterEnabled,
@@ -642,8 +672,17 @@ export function normalizeConfig(input: unknown, fallback: Config = DEFAULT_CONFI
       errors,
     ),
     autoUnlock: pickBool(input.autoUnlock, fallback.autoUnlock, 'config.autoUnlock', errors),
-    autoUnlockThreshold: num('autoUnlockThreshold', 0.5, 1, false),
-    unlockCooldownSteps: num('unlockCooldownSteps', 0, 10),
+    autoUnlockThreshold: num(
+      'autoUnlockThreshold',
+      CONFIG_LIMITS.autoUnlockThreshold.min,
+      CONFIG_LIMITS.autoUnlockThreshold.max,
+      false,
+    ),
+    unlockCooldownSteps: num(
+      'unlockCooldownSteps',
+      CONFIG_LIMITS.unlockCooldownSteps.min,
+      CONFIG_LIMITS.unlockCooldownSteps.max,
+    ),
     synonyms,
     toolKeywords,
     guardEnabled: pickBool(
@@ -666,22 +705,22 @@ export function normalizeConfig(input: unknown, fallback: Config = DEFAULT_CONFI
       'config.ptcPolicy',
       errors,
     ),
-    debounceMs: num('debounceMs', 50, 2000),
-    maxSessions: num('maxSessions', 8, 256),
+    debounceMs: num('debounceMs', CONFIG_LIMITS.debounceMs.min, CONFIG_LIMITS.debounceMs.max),
+    maxSessions: num('maxSessions', CONFIG_LIMITS.maxSessions.min, CONFIG_LIMITS.maxSessions.max),
     audit: {
       retentionDays: pickInt(
         auditIn.retentionDays,
         fallback.audit.retentionDays,
-        1,
-        90,
+        CONFIG_LIMITS.audit.retentionDays.min,
+        CONFIG_LIMITS.audit.retentionDays.max,
         'config.audit.retentionDays',
         errors,
       ),
       maxEntries: pickInt(
         auditIn.maxEntries,
         fallback.audit.maxEntries,
-        100,
-        10000,
+        CONFIG_LIMITS.audit.maxEntries.min,
+        CONFIG_LIMITS.audit.maxEntries.max,
         'config.audit.maxEntries',
         errors,
       ),
@@ -696,16 +735,16 @@ export function normalizeConfig(input: unknown, fallback: Config = DEFAULT_CONFI
       stepBufferSize: pickInt(
         metricsIn.stepBufferSize,
         fallback.metrics.stepBufferSize,
-        100,
-        10000,
+        CONFIG_LIMITS.metrics.stepBufferSize.min,
+        CONFIG_LIMITS.metrics.stepBufferSize.max,
         'config.metrics.stepBufferSize',
         errors,
       ),
       churnWarnPer20Steps: pickInt(
         metricsIn.churnWarnPer20Steps,
         fallback.metrics.churnWarnPer20Steps,
-        1,
-        20,
+        CONFIG_LIMITS.metrics.churnWarnPer20Steps.min,
+        CONFIG_LIMITS.metrics.churnWarnPer20Steps.max,
         'config.metrics.churnWarnPer20Steps',
         errors,
       ),

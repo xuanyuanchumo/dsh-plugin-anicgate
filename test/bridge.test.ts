@@ -111,11 +111,11 @@ function makeService(overrides: Partial<GatewayServiceFace> & Record<string, unk
     deleted: false,
   }
   const svc: GatewayServiceFace & Record<string, unknown> = {
-    apiVersion: '1.7.0',
+    apiVersion: '1.8.0',
     status(agentId?: string) {
       calls.push(`status:${agentId ?? ''}`)
       return {
-        gateway: { version: '1.7.0', apiVersion: '1.7.0' },
+        gateway: { version: '1.8.0', apiVersion: '1.8.0' },
         pool: { total: 6 },
         sessions: [{ index: 's1', startedAt: 1, steps: 2, activeCount: 1 }],
         session: agentId === 'agent-1' ? { index: 's1', activeSet: ['c1'] } : null,
@@ -335,7 +335,7 @@ describe('bridge helpers & config', () => {
     expect(parseIfMatch(req as never)).toBeNull()
   })
 
-  it('exposes 10 registrations (9 exact + 1 workspaces prefix) covering 15 logical routes', () => {
+  it('exposes 10 registrations (9 exact + 1 workspaces prefix) covering 16 logical routes', () => {
     const bridge = bridgeFor(makeService().svc)
     expect(bridge.routes).toHaveLength(10)
     expect(bridge.routes.filter((r) => r.kind === 'exact')).toHaveLength(9)
@@ -375,7 +375,7 @@ describe('bridge read routes', () => {
     const res = await call(bridge, 'GET', `${API_BASE}/status`)
     expect(res.statusCode).toBe(200)
     expect(res.json().ok).toBe(true)
-    expect(res.json().data.gateway.version).toBe('1.7.0')
+    expect(res.json().data.gateway.version).toBe('1.8.0')
     expect(res.headers.etag).toBeTruthy()
     expect(res.headers['x-content-type-options']).toBe('nosniff')
     expect(res.headers['x-frame-options']).toBe('DENY')
@@ -504,6 +504,19 @@ describe('bridge security & write guards', () => {
       headers: { origin: 'http://127.0.0.1:4321', 'sec-fetch-site': 'same-origin' },
     })
     expect(sameOrigin.statusCode).toBe(200)
+  })
+
+  it('compares Origin/Host host case-insensitively and ignores default ports', async () => {
+    const bridge = bridgeFor(makeService().svc)
+    const res = await call(bridge, 'GET', `${API_BASE}/status`, {
+      headers: { host: 'LOCALHOST:80', origin: 'http://localhost' },
+    })
+    expect(res.statusCode).toBe(200)
+    const mismatch = await call(bridge, 'GET', `${API_BASE}/status`, {
+      headers: { host: 'localhost:4321', origin: 'http://evil.example' },
+    })
+    expect(mismatch.statusCode).toBe(403)
+    expect(mismatch.json().code).toBe('GW-E-606')
   })
 
   it('enforces method, content-type and body rules', async () => {
@@ -678,7 +691,11 @@ describe('bridge config routes', () => {
     expect(invalid.statusCode).toBe(200)
     const badSvc = makeService({
       updateConfig() {
-        return { ok: false, code: 'GW-E-601', errors: ['x'] }
+        return {
+          ok: false,
+          code: 'GW-E-601',
+          errors: ['config.maxActiveTools: out of range', 'config.mode: invalid value'],
+        }
       },
     })
     const res2 = await call(bridgeFor(badSvc.svc), 'PUT', `${API_BASE}/config`, {
@@ -687,6 +704,24 @@ describe('bridge config routes', () => {
     })
     expect(res2.statusCode).toBe(400)
     expect(res2.json().code).toBe('GW-E-601')
+    // v1.8：配置校验错误路径随错误信封回传（仅字段路径，无用户输入值）
+    expect(res2.json().errors).toEqual([
+      'config.maxActiveTools: out of range',
+      'config.mode: invalid value',
+    ])
+
+    // 热禁用：getConfig 返回 enabled=false 后所有路由立即 503
+    let dynamic = normalizeBridgeConfig({ enabled: true })
+    const hot = createBridge({
+      getService: () => svc,
+      config: dynamic,
+      getConfig: () => dynamic,
+    })
+    expect((await call(hot, 'GET', `${API_BASE}/status`)).statusCode).toBe(200)
+    dynamic = normalizeBridgeConfig({ enabled: false })
+    const disabled = await call(hot, 'GET', `${API_BASE}/status`)
+    expect(disabled.statusCode).toBe(503)
+    expect(disabled.json().code).toBe('GW-E-604')
   })
 })
 
@@ -837,6 +872,54 @@ describe('bridge workspace routes', () => {
     })
     expect(res.statusCode).toBe(503)
     expect(res.json().code).toBe('GW-E-604')
+  })
+
+  it('POST /workspaces/:idx/preview validates body and maps errors', async () => {
+    const calls: string[] = []
+    const { svc } = makeService({
+      previewWorkspace(index: string, patch: { mode?: string }) {
+        calls.push(`preview:${index}:${patch.mode ?? ''}`)
+        if (index === 'w9') return { ok: false, message: 'workspace: not found' }
+        if (patch.mode === 'bad') return { ok: false, message: 'patch.mode: invalid value' }
+        return {
+          ok: true,
+          preview: {
+            pinnedCount: 2,
+            deniedCount: 0,
+            eligibleCount: 1,
+            seedTokens: 1,
+            allTokens: 2,
+            savedRatio: 0.5,
+            conflicts: [],
+          },
+        }
+      },
+    })
+    const bridge = bridgeFor(svc)
+    const ok = await call(bridge, 'POST', `${WORKSPACES_BASE}/w1/preview`, {
+      body: { mode: 'custom' },
+    })
+    expect(ok.statusCode).toBe(200)
+    expect(ok.json().data.pinnedCount).toBe(2)
+    expect(ok.headers.etag).toBeUndefined()
+    expect(calls).toContain('preview:w1:custom')
+    const bad = await call(bridge, 'POST', `${WORKSPACES_BASE}/w1/preview`, {
+      body: { mode: 'bad' },
+    })
+    expect(bad.statusCode).toBe(400)
+    expect(bad.json().code).toBe('GW-E-610')
+    expect(bad.json().errors).toEqual(['patch.mode: invalid value'])
+    const missing = await call(bridge, 'POST', `${WORKSPACES_BASE}/w9/preview`, { body: {} })
+    expect(missing.statusCode).toBe(404)
+    expect(missing.json().code).toBe('GW-E-612')
+    const notAllowed = await call(bridge, 'GET', `${WORKSPACES_BASE}/w1/preview`)
+    expect(notAllowed.statusCode).toBe(405)
+    expect(notAllowed.headers.allow).toBe('POST')
+    const { svc: withoutPreview } = makeService({ previewWorkspace: undefined })
+    const res503 = await call(bridgeFor(withoutPreview), 'POST', `${WORKSPACES_BASE}/w1/preview`, {
+      body: {},
+    })
+    expect(res503.statusCode).toBe(503)
   })
 })
 

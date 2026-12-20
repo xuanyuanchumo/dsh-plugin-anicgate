@@ -54,7 +54,7 @@ export declare function extractMessageText(messages: unknown): {
  * 不依赖 Cordis 运行时（index.ts 负责事件接入），可脱离宿主在测试中驱动。
  */
 export declare class GatewayCore implements ToolGatewayService {
-    readonly apiVersion = "1.7.0";
+    readonly apiVersion = "1.8.0";
     private cfg;
     readonly auditLog: AuditLog;
     readonly metrics: Metrics;
@@ -64,7 +64,10 @@ export declare class GatewayCore implements ToolGatewayService {
     private readonly adapter;
     private readonly now;
     private readonly toolsSource?;
-    private readonly capabilities;
+    /** v1.8：deferLoading 为观测能力位，观察到宿主工具声明后置 true。 */
+    private capabilities;
+    private readonly deferredSeen;
+    private readonly guidanceUnreadableSeen;
     private readonly hostVersion;
     private readonly hostOn?;
     private readonly agentRefs;
@@ -96,6 +99,8 @@ export declare class GatewayCore implements ToolGatewayService {
     reportAvailabilityBatch(reports: Parameters<PoolRegistry['reportAvailabilityBatch']>[0]): () => void;
     /** 从宿主 tools.getAll() 拉取定义并重建池（异常保留旧快照）。 */
     refreshPoolFromTools(): PoolSnapshot;
+    /** v1.8：观测宿主定义中的 guidance 可读性与 deferLoading（首见记指标，不改变策略）。 */
+    private observeHostDefs;
     private sweepPending;
     onPreStep(agent: AgentLike, payload?: Record<string, unknown>): Promise<void>;
     /** 由 index.ts 在 agent/created 时调用（可选：提前挂 hook）。 */

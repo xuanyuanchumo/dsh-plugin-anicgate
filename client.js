@@ -519,10 +519,12 @@
     var ApiError = class extends Error {
       status
       code
-      constructor(status, code, message) {
+      errors
+      constructor(status, code, message, errors) {
         super(message ?? code)
         this.status = status
         this.code = code
+        this.errors = errors
         this.name = 'ApiError'
       }
     }
@@ -578,7 +580,12 @@
         if (res.status === 304 && cached) return cached.data
         const payload = await readEnvelope(res)
         if (!res.ok || !payload || payload.ok !== true)
-          throw new ApiError(res.status, payload?.code ?? 'GW-E-604', payload?.message)
+          throw new ApiError(
+            res.status,
+            payload?.code ?? 'GW-E-604',
+            payload?.message,
+            payload?.errors,
+          )
         const etag = res.headers.get('etag') ?? ''
         if (etag)
           getCache.set(path, {
@@ -615,7 +622,12 @@
         })
         const payload = await readEnvelope(res)
         if (!res.ok || !payload || payload.ok !== true)
-          throw new ApiError(res.status, payload?.code ?? 'GW-E-604', payload?.message)
+          throw new ApiError(
+            res.status,
+            payload?.code ?? 'GW-E-604',
+            payload?.message,
+            payload?.errors,
+          )
         getCache.clear()
         return payload.data
       } catch (err) {
@@ -646,6 +658,7 @@
         return {
           code: err.code,
           status: err.status,
+          ...(err.errors ? { errors: err.errors } : {}),
         }
       return {
         code: 'GW-E-604',
@@ -1987,8 +2000,14 @@
             const w = typeof c.workspace === 'object' && c.workspace !== null ? c.workspace : {}
             const n = (v, fb) => (typeof v === 'number' && Number.isFinite(v) ? v : fb)
             setLimits({
-              maxPinned: n(w.maxPinnedTools, DEFAULT_LIMITS.maxPinned),
-              maxDenied: n(w.maxDeniedTools, DEFAULT_LIMITS.maxDenied),
+              maxPinned: Math.min(
+                n(w.maxPinnedTools, DEFAULT_LIMITS.maxPinned),
+                DEFAULT_LIMITS.maxPinned,
+              ),
+              maxDenied: Math.min(
+                n(w.maxDeniedTools, DEFAULT_LIMITS.maxDenied),
+                DEFAULT_LIMITS.maxDenied,
+              ),
               maxActiveTools: n(c.maxActiveTools, DEFAULT_LIMITS.maxActiveTools),
               maxActiveTokens: n(c.maxActiveTokens, DEFAULT_LIMITS.maxActiveTokens),
               applyMode: w.applyMode === 'immediate' ? 'immediate' : 'next-session',
@@ -4037,6 +4056,111 @@
     }
     // src/client/pages/Config.ts
     /** 配置页：分组展示 + 结构化编辑（数值范围 / 枚举 / 布尔 / 常驻集多选），If-Match 并发保存。 */
+    var L = {
+      baseToolsMax: 100,
+      maxPoolTools: {
+        min: 1,
+        max: 2e3,
+      },
+      maxBaseTools: {
+        min: 0,
+        max: 100,
+      },
+      maxActiveTools: {
+        min: 1,
+        max: 200,
+      },
+      maxActiveTokens: {
+        min: 500,
+        max: 1e5,
+      },
+      maxUnlockPerStep: {
+        min: 1,
+        max: 10,
+      },
+      tokenWarnRatio: {
+        min: 0.5,
+        max: 1,
+      },
+      autoUnlockThreshold: {
+        min: 0.5,
+        max: 1,
+      },
+      unlockCooldownSteps: {
+        min: 0,
+        max: 10,
+      },
+      debounceMs: {
+        min: 50,
+        max: 2e3,
+      },
+      maxSessions: {
+        min: 8,
+        max: 256,
+      },
+      audit: {
+        retentionDays: {
+          min: 1,
+          max: 90,
+        },
+        maxEntries: {
+          min: 100,
+          max: 1e4,
+        },
+      },
+      metrics: {
+        stepBufferSize: {
+          min: 100,
+          max: 1e4,
+        },
+        churnWarnPer20Steps: {
+          min: 1,
+          max: 20,
+        },
+      },
+      workspace: {
+        maxWorkspaces: {
+          min: 1,
+          max: 128,
+        },
+        maxPinnedTools: {
+          min: 1,
+          max: 64,
+        },
+        maxDeniedTools: {
+          min: 16,
+          max: 512,
+        },
+        autoPull: {
+          minCalls: {
+            min: 1,
+            max: 50,
+          },
+          minSessions: {
+            min: 2,
+            max: 20,
+          },
+          windowDays: {
+            min: 7,
+            max: 30,
+          },
+          cooldownDays: {
+            min: 1,
+            max: 30,
+          },
+          maxPerWeek: {
+            min: 0,
+            max: 10,
+          },
+          /** 0 表示不启用闲置降级；正数须落在 14..90。 */
+          idleDemoteDays: {
+            min: 0,
+            max: 90,
+            minPositive: 14,
+          },
+        },
+      },
+    }
     function getPath(obj, path) {
       let cur = obj
       for (const key of path.split('.')) {
@@ -4127,15 +4251,12 @@
             props.notify('success', t('gateway.config.saved', { revision: res.revision }))
           })
           .catch((err) => {
-            const { code } = errorText(err)
+            const { code, errors } = errorText(err)
             if (code === 'GW-E-605') setConflict(true)
-            else
-              props.notify(
-                'error',
-                code === 'GW-E-601'
-                  ? t('gateway.config.invalid', { errors: code })
-                  : `${t('gateway.config.invalid', { errors: code })}`,
-              )
+            else {
+              const detail = errors && errors.length > 0 ? `${errors.slice(0, 3).join('; ')}` : code
+              props.notify('error', t('gateway.config.invalid', { errors: detail }))
+            }
           })
           .finally(() => setSaving(false))
       }
@@ -4302,12 +4423,12 @@
               selectField('mode', 'mode', ['scope-restrict', 'dispatch-proxy', 'observe-only']),
               selectField('failMode', 'failMode', ['open', 'closed']),
               selectField('unmanagedPolicy', 'unmanagedPolicy', ['pass-through', 'deny']),
-              numField('maxPoolTools', 'maxPoolTools', 10, 2e3),
+              numField('maxPoolTools', 'maxPoolTools', L.maxPoolTools.min, L.maxPoolTools.max),
             ),
             h(
               Card,
               { title: t('gateway.config.group.base') },
-              numField('maxBaseTools', 'maxBaseTools', 0, 64),
+              numField('maxBaseTools', 'maxBaseTools', L.maxBaseTools.min, L.maxBaseTools.max),
               boolField('allowEmptyBase', 'allowEmptyBase'),
               h(
                 'div',
@@ -4370,10 +4491,31 @@
             h(
               Card,
               { title: t('gateway.config.group.budget') },
-              numField('maxActiveTools', 'maxActiveTools', 1, 500),
-              numField('maxActiveTokens', 'maxActiveTokens', 500, 2e5),
-              numField('maxUnlockPerStep', 'maxUnlockPerStep', 0, 20),
-              numField('tokenWarnRatio', 'tokenWarnRatio', 0, 1, 0.05),
+              numField(
+                'maxActiveTools',
+                'maxActiveTools',
+                L.maxActiveTools.min,
+                L.maxActiveTools.max,
+              ),
+              numField(
+                'maxActiveTokens',
+                'maxActiveTokens',
+                L.maxActiveTokens.min,
+                L.maxActiveTokens.max,
+              ),
+              numField(
+                'maxUnlockPerStep',
+                'maxUnlockPerStep',
+                L.maxUnlockPerStep.min,
+                L.maxUnlockPerStep.max,
+              ),
+              numField(
+                'tokenWarnRatio',
+                'tokenWarnRatio',
+                L.tokenWarnRatio.min,
+                L.tokenWarnRatio.max,
+                0.05,
+              ),
             ),
             h(
               Card,
@@ -4381,8 +4523,19 @@
               boolField('filterEnabled', 'filterEnabled'),
               selectField('filterMode', 'filterMode', ['rules', 'rules+keywords']),
               boolField('autoUnlock', 'autoUnlock'),
-              numField('autoUnlockThreshold', 'autoUnlockThreshold', 0, 1, 0.05),
-              numField('unlockCooldownSteps', 'unlockCooldownSteps', 0, 20),
+              numField(
+                'autoUnlockThreshold',
+                'autoUnlockThreshold',
+                L.autoUnlockThreshold.min,
+                L.autoUnlockThreshold.max,
+                0.05,
+              ),
+              numField(
+                'unlockCooldownSteps',
+                'unlockCooldownSteps',
+                L.unlockCooldownSteps.min,
+                L.unlockCooldownSteps.max,
+              ),
               readonly('synonyms'),
               readonly('toolKeywords'),
             ),
@@ -4392,18 +4545,38 @@
               boolField('guardEnabled', 'guardEnabled'),
               selectField('fallbackGuard', 'fallbackGuard', ['pre-execute', 'none']),
               selectField('ptcPolicy', 'ptcPolicy', ['relax', 'ignore']),
-              numField('debounceMs', 'debounceMs', 0, 5e3),
-              numField('maxSessions', 'maxSessions', 1, 512),
+              numField('debounceMs', 'debounceMs', L.debounceMs.min, L.debounceMs.max),
+              numField('maxSessions', 'maxSessions', L.maxSessions.min, L.maxSessions.max),
               boolField('statusToolEnabled', 'statusToolEnabled'),
             ),
             h(
               Card,
               { title: t('gateway.config.group.audit') },
-              numField('audit.retentionDays', 'audit.retentionDays', 1, 90),
-              numField('audit.maxEntries', 'audit.maxEntries', 100, 1e5),
+              numField(
+                'audit.retentionDays',
+                'audit.retentionDays',
+                L.audit.retentionDays.min,
+                L.audit.retentionDays.max,
+              ),
+              numField(
+                'audit.maxEntries',
+                'audit.maxEntries',
+                L.audit.maxEntries.min,
+                L.audit.maxEntries.max,
+              ),
               boolField('audit.logToHost', 'audit.logToHost'),
-              numField('metrics.stepBufferSize', 'metrics.stepBufferSize', 10, 1e4),
-              numField('metrics.churnWarnPer20Steps', 'metrics.churnWarnPer20Steps', 1, 20),
+              numField(
+                'metrics.stepBufferSize',
+                'metrics.stepBufferSize',
+                L.metrics.stepBufferSize.min,
+                L.metrics.stepBufferSize.max,
+              ),
+              numField(
+                'metrics.churnWarnPer20Steps',
+                'metrics.churnWarnPer20Steps',
+                L.metrics.churnWarnPer20Steps.min,
+                L.metrics.churnWarnPer20Steps.max,
+              ),
             ),
             h(
               Card,
@@ -4414,9 +4587,24 @@
                 'nearest-ancestor',
               ]),
               textField('workspace.storeDir', 'workspace.storeDir'),
-              numField('workspace.maxWorkspaces', 'workspace.maxWorkspaces', 1, 256),
-              numField('workspace.maxPinnedTools', 'workspace.maxPinnedTools', 1, 128),
-              numField('workspace.maxDeniedTools', 'workspace.maxDeniedTools', 1, 1024),
+              numField(
+                'workspace.maxWorkspaces',
+                'workspace.maxWorkspaces',
+                L.workspace.maxWorkspaces.min,
+                L.workspace.maxWorkspaces.max,
+              ),
+              numField(
+                'workspace.maxPinnedTools',
+                'workspace.maxPinnedTools',
+                L.workspace.maxPinnedTools.min,
+                L.workspace.maxPinnedTools.max,
+              ),
+              numField(
+                `workspace.maxDeniedTools（生效 ≤256）`,
+                'workspace.maxDeniedTools',
+                L.workspace.maxDeniedTools.min,
+                L.workspace.maxDeniedTools.max,
+              ),
               selectField('workspace.applyMode', 'workspace.applyMode', [
                 'next-session',
                 'immediate',
@@ -4426,16 +4614,41 @@
                 'suggest',
                 'auto',
               ]),
-              numField('workspace.autoPull.minCalls', 'workspace.autoPull.minCalls', 1, 100),
-              numField('workspace.autoPull.minSessions', 'workspace.autoPull.minSessions', 1, 20),
-              numField('workspace.autoPull.windowDays', 'workspace.autoPull.windowDays', 1, 90),
-              numField('workspace.autoPull.cooldownDays', 'workspace.autoPull.cooldownDays', 1, 90),
-              numField('workspace.autoPull.maxPerWeek', 'workspace.autoPull.maxPerWeek', 1, 20),
               numField(
+                'workspace.autoPull.minCalls',
+                'workspace.autoPull.minCalls',
+                L.workspace.autoPull.minCalls.min,
+                L.workspace.autoPull.minCalls.max,
+              ),
+              numField(
+                'workspace.autoPull.minSessions',
+                'workspace.autoPull.minSessions',
+                L.workspace.autoPull.minSessions.min,
+                L.workspace.autoPull.minSessions.max,
+              ),
+              numField(
+                'workspace.autoPull.windowDays',
+                'workspace.autoPull.windowDays',
+                L.workspace.autoPull.windowDays.min,
+                L.workspace.autoPull.windowDays.max,
+              ),
+              numField(
+                'workspace.autoPull.cooldownDays',
+                'workspace.autoPull.cooldownDays',
+                L.workspace.autoPull.cooldownDays.min,
+                L.workspace.autoPull.cooldownDays.max,
+              ),
+              numField(
+                'workspace.autoPull.maxPerWeek',
+                'workspace.autoPull.maxPerWeek',
+                L.workspace.autoPull.maxPerWeek.min,
+                L.workspace.autoPull.maxPerWeek.max,
+              ),
+              numField(
+                'workspace.autoPull.idleDemoteDays（预留）',
                 'workspace.autoPull.idleDemoteDays',
-                'workspace.autoPull.idleDemoteDays',
-                0,
-                90,
+                L.workspace.autoPull.idleDemoteDays.min,
+                L.workspace.autoPull.idleDemoteDays.max,
               ),
             ),
           ),

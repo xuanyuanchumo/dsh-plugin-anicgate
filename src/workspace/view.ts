@@ -15,6 +15,7 @@ import type { Config } from '../config.js'
 import type { PoolSnapshot, ToolRecord } from '../model/types.js'
 import { canonicalize } from '../util/canonical.js'
 import { sha256Hex } from '../cache/sha256.js'
+import { PROFILE_MAX_DENIED, PROFILE_MAX_PINNED } from '../shared/limits.js'
 import { resolveBase } from '../policy/base.js'
 import { cmpStr, dedupe } from '../util/text.js'
 import { INHERIT_SCOPE, type WorkspaceIndexEntry, type WorkspaceView } from './types.js'
@@ -312,7 +313,7 @@ function validateStringList(
     )
       return { ok: false, message: `${path}: invalid item` }
     if (!out.includes(item)) out.push(item)
-    if (out.length > Math.min(max, 200)) return { ok: false, message: `${path}: too many items` }
+    if (out.length > max) return { ok: false, message: `${path}: too many items` }
   }
   return { ok: true, list: out }
 }
@@ -384,7 +385,9 @@ export function validatePatch(input: unknown, cfg: Config): PatchValidation {
     const res = validateStringList(
       input[field],
       `patch.${field}`,
-      field === 'pinned' ? cfg.workspace.maxPinnedTools : cfg.workspace.maxDeniedTools,
+      field === 'pinned'
+        ? Math.min(cfg.workspace.maxPinnedTools, PROFILE_MAX_PINNED)
+        : Math.min(cfg.workspace.maxDeniedTools, PROFILE_MAX_DENIED),
       64,
     )
     if (!res.ok) return { ok: false, message: res.message }

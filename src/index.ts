@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
-import { GatewayCore, type AgentLike, type GatewayCoreOptions } from './gateway/core.js'
+import { agentKeyOf, GatewayCore, type AgentLike, type GatewayCoreOptions } from './gateway/core.js'
 import { DEFAULT_CONFIG, normalizeConfig, type Config as GatewayConfig } from './config.js'
 import { detectCapabilities, type ToolsScopeFace } from './host/adapter.js'
 import { mountBridge } from './bridge/mount.js'
@@ -80,6 +80,13 @@ function readToolDefs(tools: ToolsScopeFace | undefined): HostToolDef[] {
   if (!tools || typeof tools.getAll !== 'function') return []
   const list = tools.getAll()
   if (!Array.isArray(list)) return []
+  const allNames: string[] = []
+  for (const item of list) {
+    if (typeof item === 'object' && item !== null) {
+      const n = (item as { name?: unknown }).name
+      if (typeof n === 'string') allNames.push(n)
+    }
+  }
   const defs: HostToolDef[] = []
   for (const item of list) {
     if (typeof item !== 'object' || item === null) continue
@@ -89,6 +96,25 @@ function readToolDefs(tools: ToolsScopeFace | undefined): HostToolDef[] {
     if (typeof t.description === 'string') def.description = t.description
     if (Array.isArray(t.tags)) def.tags = t.tags.filter((x): x is string => typeof x === 'string')
     if (typeof t.pluginId === 'string') def.pluginId = t.pluginId
+    // v1.8：观测宿主 dsh-tools 0.3+ 的 guidance / deferLoading（只读容错，旧宿主缺字段不报错）
+    if (t.deferLoading === true) def.deferLoading = true
+    if (t.guidance !== undefined && t.guidance !== null) {
+      const g = t.guidance as { text?: unknown } | string
+      const textSrc = typeof g === 'string' ? g : typeof g === 'object' ? g.text : undefined
+      if (typeof textSrc === 'string') {
+        def.guidance = textSrc.slice(0, 8000)
+      } else if (typeof textSrc === 'function') {
+        try {
+          const out = (textSrc as (available: readonly string[]) => unknown)(allNames)
+          if (typeof out === 'string') def.guidance = out.slice(0, 8000)
+          else def.guidanceUnreadable = true
+        } catch {
+          def.guidanceUnreadable = true
+        }
+      } else {
+        def.guidanceUnreadable = true
+      }
+    }
     defs.push(def)
   }
   return defs
@@ -242,7 +268,12 @@ export function apply(ctx: Context, config: Config): void {
               { type: 'text', text: JSON.stringify(value ?? null).slice(0, 4000) },
             ],
           },
-          execute: async () => core.status(),
+          execute: async (_args: unknown, exec?: unknown) => {
+            // v1.8：从 ToolRunContext 读取当前会话 agent，返回该会话的网关状态（缺省时保持全局视图）
+            const e = exec as { agent?: AgentLike; ctx?: { agent?: AgentLike } } | null | undefined
+            const agent = e?.agent ?? e?.ctx?.agent
+            return core.status(agent ? agentKeyOf(agent) : undefined)
+          },
         })
         if (typeof d === 'function') disposers.push(d)
       } catch {

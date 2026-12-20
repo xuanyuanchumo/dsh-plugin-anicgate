@@ -101,6 +101,111 @@ describe('single-package cordis entry surface', () => {
     )
   })
 
+  it('reads host guidance/deferLoading and passes the session agent to gateway_status', async () => {
+    const storeDir = mkdtempSync(join(tmpdir(), 'anicgate-entry-'))
+    tempDirs.push(storeDir)
+    const listeners: Array<{ event: string; listener: (...args: never[]) => unknown }> = []
+    let service: {
+      status(agentId?: string): {
+        session: { index: string } | null
+        gateway: { capabilities: { deferLoading: boolean } }
+      }
+      pool: {
+        current(): { byName: Map<string, { guidance: string | null; deferLoading: boolean }> }
+      }
+    } | null = null
+    let toolRegistered: {
+      name?: string
+      execute?: (...args: unknown[]) => Promise<unknown>
+    } | null = null
+    const tools = {
+      getAll: () => [
+        {
+          name: 'g1',
+          description: 'guided',
+          parameters: {},
+          deferLoading: true,
+          guidance: { text: 'guide text' },
+        },
+        {
+          name: 'g2',
+          description: 'dynamic',
+          parameters: {},
+          guidance: { text: () => 'dynamic guide' },
+        },
+        {
+          name: 'g3',
+          description: 'broken',
+          parameters: {},
+          guidance: {
+            text: () => {
+              throw new Error('unreadable')
+            },
+          },
+        },
+      ],
+      register(def: { name?: string; execute?: (...args: unknown[]) => Promise<unknown> }) {
+        toolRegistered = def
+        return () => undefined
+      },
+    }
+    const ctx = {
+      tools,
+      on(event: string, listener: (...args: never[]) => unknown) {
+        listeners.push({ event, listener })
+        return () => undefined
+      },
+      get: () => undefined,
+      provide(name: string, value: unknown) {
+        if (name === 'toolGateway') service = value as typeof service
+        return () => undefined
+      },
+      effect(fn: () => (() => void) | void) {
+        fn()
+      },
+    }
+    entry.apply(
+      ctx as never,
+      {
+        statusToolEnabled: true,
+        workspace: { enabled: false, storeDir },
+        bridge: { enabled: false },
+      } as never,
+    )
+    expect(service).not.toBeNull()
+    const pool = service!.pool.current()
+    expect(pool.byName.get('g1')?.guidance).toBe('guide text')
+    expect(pool.byName.get('g1')?.deferLoading).toBe(true)
+    expect(pool.byName.get('g2')?.guidance).toBe('dynamic guide')
+    expect(pool.byName.get('g3')?.guidance).toBeNull()
+    expect(service!.status().gateway.capabilities.deferLoading).toBe(true)
+
+    // 触发一次 pre-step 建会话，再以带 agent 的 ToolRunContext 调用 gateway_status
+    const preStep = listeners.find((l) => l.event === 'agent/pre-step')!.listener as (
+      payload: unknown,
+      next: () => Promise<{ kind: string }>,
+    ) => Promise<unknown>
+    const agent = {
+      sessionId: 'entry-sess',
+      session: { id: 'entry-sess', header: { cwd: undefined } },
+      ctx: {
+        tools: {
+          getAll: () => tools.getAll(),
+          restrict: () => () => undefined,
+          guard: () => () => undefined,
+          on: () => () => undefined,
+        },
+      },
+    }
+    await preStep({ agent }, async () => ({ kind: 'allow' }))
+    const status = (await toolRegistered!.execute!({}, { agent })) as {
+      session: { index: string } | null
+    }
+    expect(status.session).not.toBeNull()
+    const global = (await toolRegistered!.execute!({})) as { session: { index: string } | null }
+    expect(global.session).toBeNull()
+  })
+
   it('degrades bridge silently when webServer is absent or bridge.enabled=false', () => {
     const storeDir = mkdtempSync(join(tmpdir(), 'anicgate-entry-'))
     tempDirs.push(storeDir)

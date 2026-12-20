@@ -2,7 +2,7 @@
 
 > 单包 DSH 插件：**工作空间最小工具集 + 渐进披露 + 动态筛选 + 缓存优先**，并内置只读优先的 React 运维面板与宿主侧 HTTP 桥。
 >
-> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.7 已在真实 DSH 0.3.0-rc.4 桌面宿主完成沙箱与真机验证。
+> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7/v1.8 已在真实 DSH 0.3.0-rc.4 桌面宿主完成沙箱与真机验证。
 
 ## 特性
 
@@ -11,9 +11,18 @@
 - **缓存优先**：对可见工具集合与 schema 做稳定指纹，减少无意义变更以命中模型提供方前缀缓存；工具调用触发解锁时按策略延迟/合并。
 - **工作空间隔离**：工作空间策略、自动拉取与用量统计保存在 `<DSH_HOME>/tool-gateway/`（原子写 + `.bak` + 校验和 + 单写队列），默认不触碰宿主其他数据。
 - **运维面板**：六标签（Overview / Workspaces / Pool / Session / Audit / Config），支持策略矩阵、预览、乐观锁保存（`If-Match`）、审计与只读解释；面板失败仅丢 UI，不影响网关策略。
-- **安全边界**：HTTP 桥仅本机回环 + 同源 + 桌面标记校验；写路由 Content-Type 校验与令牌桶限流；请求体上限、超时与统一错误码信封。
+- **安全边界**：HTTP 桥仅本机回环 + 同源 + 桌面标记校验（Host 小写化并去除默认端口后比较）；写路由 Content-Type 校验与令牌桶限流；请求体上限、超时、统一错误码信封与可选字段路径 `errors`；`bridge.enabled=false` 热禁用即时 503。
 
-## 单包结构（v1.7）
+## v1.8 审计加固摘要
+
+v1.8（`feature/DSH-18-audit-hardening`）在保持 `engines.dsh` 无上界与对外协议向后兼容的前提下，补齐 16 项策略/工作空间/宿主观测/桥安全缺口：
+
+- **策略闭环**：工作空间切换丢弃旧空间解锁集（P-08）；`unmanagedPolicy=deny` 对账未纳管工具（U-01）；反馈队列暂态阻断候选保留到下一步（U-02）；`resolveBase` 显式优先、过滤 `destructive/manual/unmanaged` hint、按 `pluginId→name` 排序、空 base 回退 `P_av` 并记 `EMPTY_BASE_FALLBACK`（A3）。
+- **宿主能力观测**：只读解析 `ToolDefinition.guidance`（字符串或函数）计入摘要/token 估算，不可读记 `guidance_unmeasured_total`；`deferLoading` 首见记 `defer_loading_observed` 并置能力位；`gateway_status` 按调用方 `agent` 返回会话状态；`dispose()` 写入 `gateway_disposed` 审计。
+- **工作空间与健壮性**：池溢出工具在 `pass-through` 下保持可见、`deny` 下拦截；`denied` 有效上限对齐 256；`WorkspaceManager.init()` 并发安全；`UsageTracker.flush()` 失败保留 `dirty` 重试；新增 `POST /workspaces/:idx/preview` 闭环（第 16 条逻辑路由）。
+- **桥与配置面板**：`bridge.enabled` 热生效 503；同源 Host 归一化；错误信封 `errors`（仅字段路径，≤30×120 字符，不回显输入）；`src/shared/limits.ts` 统一服务端与客户端配置范围；面板错误提示/上限标注/预留项标注同步。
+
+## 单包结构（v1.8 加固）
 
 | 路径                                                                                                   | 说明                                                                                                                        |
 | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
@@ -21,11 +30,12 @@
 | `src/config.ts`                                                                                        | Schemastery 根配置（`enabled`/`mode`/`workspace`/嵌套 `bridge` 等）与严格校验                                               |
 | `src/contracts.ts`                                                                                     | 公共契约类型（经 `exports["./types"]` → `dsh-plugin-anicgate/types` 导出）                                                  |
 | `src/policy/` `pool/` `session/` `workspace/` `cache/` `host/` `explain/` `gateway/` `metrics/` `api/` | 网关内核（与 React/DOM 解耦）                                                                                               |
-| `src/bridge/`                                                                                          | 同包宿主侧 HTTP 桥（`/api/tool-gateway/*`：10 条注册 / 15 条逻辑路由）                                                      |
+| `src/bridge/`                                                                                          | 同包宿主侧 HTTP 桥（`/api/tool-gateway/*`：10 条注册 / 16 条逻辑路由）                                                      |
+| `src/shared/limits.ts`                                                                                 | 配置范围与实体上限单一事实来源（服务端校验与客户端表单共用，零依赖）                                                        |
 | `src/client/`                                                                                          | React 19 操作面板（纯 `.ts` + `h()`，构建为根 `client.js`）                                                                 |
-| `lib/`                                                                                                 | 构建产物：`index.js` / `index.d.ts` / `contracts.js` / `contracts.d.ts`                                                     |
-| `client.js`                                                                                            | 浏览器面板产物：自包含 IIFE（`__DSH_PLUGIN_ANICGATE__`，180.0 KB）                                                          |
-| `test/`                                                                                                | 8 文件 73 条单测（网关内核 + 面板桥 + 单包入口 / HMR / slot）                                                               |
+| `lib/`                                                                                                 | 构建产物：`index.js`（约 204.3 KB / 209,209 B） / `index.d.ts` / `contracts.js`（135 B） / `contracts.d.ts`                 |
+| `client.js`                                                                                            | 浏览器面板产物：自包含 IIFE（`__DSH_PLUGIN_ANICGATE__`，184.9 KB / 189,338 B）                                              |
+| `test/`                                                                                                | 8 文件 88 条单测（网关内核 + 面板桥 + 单包入口 / HMR / slot / guidance 观测）                                               |
 | `scripts/`                                                                                             | 构建、发布面、兼容性、文档、发布闭包、沙箱与真机验证脚本                                                                    |
 
 导出面（仅官方标准键）：
@@ -44,8 +54,8 @@
 尚未发布到 npm 时，可从 GitHub 分支安装：
 
 ```bash
-# 单包（v1.7 分支；合入 main 后可省略 #branch）
-dsh plugin --profile desktop add github:xuanyuanchumo/dsh-plugin-anicgate#feature/DSH-17-single-package
+# 单包（v1.8 分支；合入 main 后可省略 #branch）
+dsh plugin --profile desktop add github:xuanyuanchumo/dsh-plugin-anicgate#feature/DSH-18-audit-hardening
 
 # 本地开发（link 安装，参数为仓库根路径）
 dsh plugin --profile desktop add link:<仓库根路径>

@@ -210,6 +210,12 @@ export interface HostToolDef {
   parameters?: unknown
   tags?: string[]
   pluginId?: string | null
+  /** v1.8：ToolDefinition.guidance 解析后的文本（不可读为 null）。 */
+  guidance?: string | null
+  /** v1.8：宿主声明了 guidance 但 text 无法读取（仅观测指标）。 */
+  guidanceUnreadable?: boolean
+  /** v1.8：ToolDefinition.deferLoading === true（仅观测，不改变策略）。 */
+  deferLoading?: boolean
 }
 
 export interface PoolOptions {
@@ -269,6 +275,7 @@ export class PoolRegistry {
   private pluginVersions = new Map<string, string>()
   private highWater = new Map<string, number>()
   private overflow = 0
+  private overflowNames: string[] = []
   private version = 0
   private snapshot: PoolSnapshot
   private lastDefs: HostToolDef[] = []
@@ -280,7 +287,13 @@ export class PoolRegistry {
   }
 
   setConfig(cfg: Config): void {
+    const poolCapChanged = cfg.maxPoolTools !== this.cfg.maxPoolTools
     this.cfg = cfg
+    if (poolCapChanged && this.lastDefs.length > 0) {
+      // v1.8：上限热更新后按最近一次宿主定义重建，使溢出的工具立即入池/出池
+      this.rebuild(this.lastDefs)
+      return
+    }
     for (const rec of this.records.values()) this.rebindKeywords(rec)
     this.refresh()
   }
@@ -291,8 +304,10 @@ export class PoolRegistry {
 
   /** 由宿主工具定义重建池（同步、纯计算；异常由调用方兜底）。 */
   rebuild(defs: readonly HostToolDef[]): PoolSnapshot {
+    this.lastDefs = [...defs]
     const now = this.opts.now()
     const seen = new Set<string>()
+    const overflowNames: string[] = []
     let order = 0
     let overflow = 0
     for (const def of defs) {
@@ -302,10 +317,14 @@ export class PoolRegistry {
       const existing = this.records.get(def.name)
       if (!existing && this.records.size >= this.cfg.maxPoolTools) {
         overflow += 1
+        overflowNames.push(def.name)
         continue
       }
       const hostTags = sanitizeHostTags(def.tags)
       this.hostTags.set(def.name, hostTags)
+      const guidance =
+        typeof def.guidance === 'string' && def.guidance.length > 0 ? def.guidance : null
+      const deferLoading = def.deferLoading === true
       if (existing) {
         existing.registered = true
         existing.lastSeenAt = now
@@ -316,10 +335,18 @@ export class PoolRegistry {
           description: desc,
           parameters: params,
           keywords: existing.keywords,
+          guidance,
+          deferLoading,
         })
         if (digest !== existing.defDigest) {
           existing.tokens = null
-          this.replaceRecord(existing, { description: desc, parameters: params, defDigest: digest })
+          this.replaceRecord(existing, {
+            description: desc,
+            parameters: params,
+            guidance,
+            deferLoading,
+            defDigest: digest,
+          })
         }
         // 已纳管工具的标签以 manifest 为准（宿主标签不得覆盖声明标签）；未纳管才同步宿主标签
         if (existing.manifestStatus === 'managed') {
@@ -348,6 +375,8 @@ export class PoolRegistry {
           source: 'tool',
           description: desc,
           parameters: params,
+          guidance,
+          deferLoading,
           pluginId: manifest?.plugin.id ?? (typeof def.pluginId === 'string' ? def.pluginId : null),
           registered: true,
           manifest,
@@ -355,7 +384,14 @@ export class PoolRegistry {
           availability: null,
           registrationOrder: order++,
           keywords,
-          defDigest: defDigest({ name: def.name, description: desc, parameters: params, keywords }),
+          defDigest: defDigest({
+            name: def.name,
+            description: desc,
+            parameters: params,
+            keywords,
+            guidance,
+            deferLoading,
+          }),
           tags: manifest ? [...manifest.tags] : hostTags,
           tokens: null,
           firstSeenAt: now,
@@ -385,6 +421,7 @@ export class PoolRegistry {
       }
     }
     this.overflow = overflow
+    this.overflowNames = dedupe(overflowNames).sort(cmpStr)
     const snapNow = this.opts.now()
     for (const [name, pendingAvail] of this.pendingAvailability) {
       if (
@@ -442,6 +479,8 @@ export class PoolRegistry {
         description: rec.description,
         parameters: rec.parameters,
         keywords: rec.keywords,
+        guidance: rec.guidance,
+        deferLoading: rec.deferLoading,
       })
       rec.tokens = null
       if (oldPlugin && oldPlugin !== pluginId) this.clearPluginIfUnused(oldPlugin)
@@ -476,6 +515,8 @@ export class PoolRegistry {
         description: cur.description,
         parameters: cur.parameters,
         keywords: cur.keywords,
+        guidance: cur.guidance,
+        deferLoading: cur.deferLoading,
       })
       cur.tokens = null
       this.clearPluginIfUnused(pluginId)
@@ -628,6 +669,8 @@ export class PoolRegistry {
       description: rec.description,
       parameters: rec.parameters,
       keywords: kw,
+      guidance: rec.guidance,
+      deferLoading: rec.deferLoading,
     })
     const changed = digest !== rec.defDigest
     this.replaceRecord(rec, { keywords: kw, defDigest: digest })
@@ -651,7 +694,8 @@ export class PoolRegistry {
       this.snapshot = { ...next, version: this.version }
     } else if (
       next.pendingCount !== this.snapshot.pendingCount ||
-      next.overflow !== this.snapshot.overflow
+      next.overflow !== this.snapshot.overflow ||
+      !sameStrings(next.overflowNames, this.snapshot.overflowNames)
     ) {
       // 仅挂起/溢出元数据变化：刷新快照但不递增池版本（不触发会话 base 重算）
       this.snapshot = { ...next, version: this.version }
@@ -696,6 +740,7 @@ export class PoolRegistry {
       unmanagedCount: unmanaged,
       pendingCount: this.pending.size,
       overflow: this.overflow,
+      overflowNames: Object.freeze([...this.overflowNames]) as readonly string[],
     })
   }
 }

@@ -7,6 +7,10 @@ export interface ToolRecord {
     readonly source: ToolSource;
     readonly description: string;
     readonly parameters: unknown;
+    /** 宿主 ToolDefinition.guidance 解析出的提示文本（不存在或不可读时为 null）。 */
+    guidance: string | null;
+    /** 宿主 ToolDefinition.deferLoading === true（仅观测，不改变策略）。 */
+    deferLoading: boolean;
     readonly pluginId: string | null;
     registered: boolean;
     manifest: Readonly<ToolManifest> | null;
@@ -41,6 +45,8 @@ export interface PoolSnapshot {
     readonly unmanagedCount: number;
     readonly pendingCount: number;
     readonly overflow: number;
+    /** 因 maxPoolTools 溢出而被忽略的宿主工具名（已排序；仅用于 pass-through 一致性）。 */
+    readonly overflowNames: readonly string[];
 }
 export interface SessionState {
     readonly agentId: string;
@@ -117,6 +123,8 @@ export interface StepContext {
     ptc: boolean;
     /** v1.3：当前会话绑定的工作空间视图（inherit 也可能是非 null 视图）。 */
     workspaceView?: WorkspaceView | null;
+    /** v1.8：本步由非首步目录切换触发（P-08：丢弃旧空间解锁集，仅保留新 seed）。 */
+    workspaceSwitched?: boolean;
 }
 export interface Decision {
     nextState: SessionStatePatch;

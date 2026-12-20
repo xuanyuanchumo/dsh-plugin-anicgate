@@ -352,7 +352,7 @@ export class WorkspaceUsageTracker {
     }
   }
 
-  /** best-effort 落盘（不影响策略返回；失败静默）。retentionDays 默认窗口 14+2=16 天，最大 30 天。 */
+  /** best-effort 落盘（不影响策略返回）。retentionDays 默认窗口 14+2=16 天，最大 30 天。 */
   flush(now: number, retentionDays = 16): Promise<void> {
     if (!this.dirty) return Promise.resolve()
     this.dirty = false
@@ -372,7 +372,8 @@ export class WorkspaceUsageTracker {
         await fs.writeFile(tmp, data, 'utf8')
         await fs.rename(tmp, join(dir, USAGE_FILE))
       } catch {
-        // best-effort：失败无副作用
+        // v1.8：best-effort 失败恢复脏标记，后续 flush 自动重试（避免静默丢失统计）
+        this.dirty = true
       }
     })
     return this.saveChain

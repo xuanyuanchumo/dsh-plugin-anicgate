@@ -24,6 +24,12 @@ export interface HostToolDef {
     parameters?: unknown;
     tags?: string[];
     pluginId?: string | null;
+    /** v1.8：ToolDefinition.guidance 解析后的文本（不可读为 null）。 */
+    guidance?: string | null;
+    /** v1.8：宿主声明了 guidance 但 text 无法读取（仅观测指标）。 */
+    guidanceUnreadable?: boolean;
+    /** v1.8：ToolDefinition.deferLoading === true（仅观测，不改变策略）。 */
+    deferLoading?: boolean;
 }
 export interface PoolOptions {
     now: () => number;
@@ -45,6 +51,7 @@ export declare class PoolRegistry {
     private pluginVersions;
     private highWater;
     private overflow;
+    private overflowNames;
     private version;
     private snapshot;
     private lastDefs;

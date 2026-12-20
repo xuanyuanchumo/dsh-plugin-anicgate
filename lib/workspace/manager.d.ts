@@ -44,9 +44,12 @@ export declare class WorkspaceManager {
     private store;
     private observed;
     readonly usage: WorkspaceUsageTracker;
-    private initialized;
+    private initPromise;
     constructor(opts: WorkspaceManagerOptions);
     dataDir(): string;
+    /**
+     * 幂等初始化（v1.8：缓存进行中的 Promise，消除并发 init/写入竞态；失败时清空以便重试）。
+     */
     init(): Promise<void>;
     /** 测试用：同步注入状态（跳过磁盘）。 */
     resetForTest(profiles?: WorkspaceProfile[], degraded?: WorkspaceStoreState['degraded']): void;

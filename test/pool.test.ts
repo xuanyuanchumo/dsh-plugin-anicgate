@@ -155,6 +155,29 @@ describe('PoolRegistry', () => {
     const s = pool.rebuild(defs)
     expect(s.all).toHaveLength(2)
     expect(s.overflow).toBe(1)
+    // v1.8：溢出工具名可供 pass-through 可见性一致性判定
+    expect(s.overflowNames).toEqual(['shell'])
+  })
+
+  it('tracks guidance / deferLoading in digest and tokens, and rebuilds overflow on config change', () => {
+    const { pool, cfg } = setup({ maxPoolTools: 2 })
+    const guided = defs.map((d, i) =>
+      i === 0 ? { ...d, guidance: 'read carefully', deferLoading: true } : d,
+    )
+    let s = pool.rebuild(guided)
+    expect(s.overflowNames).toEqual(['shell'])
+    const rec = s.byName.get('file_read')!
+    expect(rec.guidance).toBe('read carefully')
+    expect(rec.deferLoading).toBe(true)
+    const digest0 = rec.defDigest
+    const guided2 = guided.map((d, i) => (i === 0 ? { ...d, guidance: 'read very carefully' } : d))
+    s = pool.rebuild(guided2)
+    expect(s.byName.get('file_read')!.defDigest).not.toBe(digest0)
+    pool.setConfig(normalizeConfig({ maxPoolTools: 5 }, cfg).config)
+    s = pool.current()
+    expect(s.all).toHaveLength(3)
+    expect(s.overflow).toBe(0)
+    expect(s.overflowNames).toEqual([])
   })
 
   it('declares before or after registration, binds and rolls back', () => {

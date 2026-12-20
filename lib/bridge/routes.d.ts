@@ -1,5 +1,5 @@
 /**
- * 面板 HTTP 桥：15 条逻辑路由（9 条 exact + 1 条 workspaces 前缀分发 5 条子路由 + config 的 GET/PUT 共用 exact）。
+ * 面板 HTTP 桥：16 条逻辑路由（9 条 exact + 1 条 workspaces 前缀分发 6 条子路由 + config 的 GET/PUT 共用 exact）。
  * 路由注册强制单对象签名 `webServer.register({ kind, path, handler })`；仅当宿主提供 webServer 时注册。
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -27,7 +27,7 @@ export interface BridgeDeps {
     getConfig?: () => BridgeConfig;
     now?: () => number;
 }
-/** 全部对外路由注册清单：9 条 exact + 1 条 workspaces 前缀（覆盖 5 条子路由与列表）。 */
+/** 全部对外路由注册清单：9 条 exact + 1 条 workspaces 前缀（覆盖 6 条子路由与列表）。 */
 export declare function bridgeRoutes(handle: (req: IncomingMessage, res: ServerResponse) => Promise<void>): WebRoute[];
 export interface Bridge {
     config: BridgeConfig;

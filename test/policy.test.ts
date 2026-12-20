@@ -73,26 +73,32 @@ function ctx(over: Partial<StepContext> = {}): StepContext {
 }
 
 describe('base / keywords', () => {
-  it('resolveBase picks config + hint base candidates, suspends unavailable, truncates', () => {
+  it('resolveBase picks explicit config order first, then hinted candidates, suspends unavailable, truncates', () => {
     const { pool, cfg } = makePool({ maxBaseTools: 1, baseTools: ['shell'] })
+    // v1.8：显式 config.baseTools 按配置顺序优先于 hint 候选
     const r = resolveBase(pool.current(), cfg)
-    expect(r.baseSet).toEqual(['a_read'])
+    expect(r.baseSet).toEqual(['shell'])
     expect(r.truncated).toBe(true)
+    expect(r.fallbackUsed).toBe(false)
     pool.reportAvailability({ toolName: 'a_read', available: false, revision: 1, checkedAt: 't' })
     const r2 = resolveBase(
       pool.current(),
-      normalizeConfig({ maxBaseTools: 1, allowEmptyBase: false }, cfg).config,
+      normalizeConfig({ maxBaseTools: 2, allowEmptyBase: false }, cfg).config,
     )
     expect(r2.suspended).toEqual(['a_read'])
     expect(r2.baseSet).toEqual(['shell'])
-    // allowEmptyBase=false 且候选为空时退化为可用集前 maxBaseTools 个
+    // allowEmptyBase=false 且候选全部不可用时退化为可用集前 maxBaseTools 个（P_av fallback）
     const r2b = resolveBase(
       pool.current(),
       normalizeConfig({ maxBaseTools: 1, baseTools: [], allowEmptyBase: false }, cfg).config,
     )
     expect(r2b.baseSet).toEqual(['a_write'])
+    expect(r2b.fallbackUsed).toBe(true)
     pool.reportAvailability({ toolName: 'a_read', available: true, revision: 2, checkedAt: 't' })
-    expect(resolveBase(pool.current(), cfg).baseSet).toEqual(['a_read'])
+    expect(
+      resolveBase(pool.current(), normalizeConfig({ maxBaseTools: 2, baseTools: [] }, cfg).config)
+        .baseSet,
+    ).toEqual(['a_read'])
     expect(
       resolveBase(pool.current(), { ...cfg, baseTools: [], maxBaseTools: 0, allowEmptyBase: true })
         .baseSet,
@@ -100,6 +106,56 @@ describe('base / keywords', () => {
     expect(
       resolveBase(pool.current(), { ...cfg, maxBaseTools: 0, allowEmptyBase: false }).baseSet,
     ).toEqual([])
+  })
+
+  it('resolveBase excludes destructive/manual/unmanaged hints and orders hinted by pluginId then name', () => {
+    const cfg = normalizeConfig({ baseTools: ['misc'], maxBaseTools: 10 }).config
+    const defs = ['z_tool', 'b_tool', 'a_tool', 'd_tool', 'm_tool', 'u_tool', 'misc'].map((n) => ({
+      name: n,
+      description: n,
+      parameters: {},
+    }))
+    const pool = new PoolRegistry(cfg, { now: () => 1000 })
+    pool.rebuild(defs)
+    pool.declare({
+      schemaVersion: 1,
+      plugin: { id: 'p2', version: '1' },
+      tool: { name: 'z_tool' },
+      tags: ['x'],
+      hints: { baseCandidate: true },
+    })
+    pool.declare({
+      schemaVersion: 1,
+      plugin: { id: 'p1', version: '1' },
+      tool: { name: 'b_tool' },
+      tags: ['x'],
+      hints: { baseCandidate: true },
+    })
+    pool.declare({
+      schemaVersion: 1,
+      plugin: { id: 'p1', version: '1' },
+      tool: { name: 'a_tool' },
+      tags: ['x'],
+      hints: { baseCandidate: true },
+    })
+    pool.declare({
+      schemaVersion: 1,
+      plugin: { id: 'p0', version: '1' },
+      tool: { name: 'd_tool' },
+      tags: ['destructive'],
+      hints: { baseCandidate: true },
+    })
+    pool.declare({
+      schemaVersion: 1,
+      plugin: { id: 'p0', version: '1' },
+      tool: { name: 'm_tool' },
+      tags: ['x'],
+      hints: { baseCandidate: true, unlockPolicy: 'manual' },
+    })
+    const r = resolveBase(pool.current(), cfg)
+    // 显式 baseTools 含未纳管工具 misc 且在首位；hint 中 destructive / manual / 未纳管(u_tool) 均被排除
+    expect(r.baseSet).toEqual(['misc', 'a_tool', 'b_tool', 'z_tool'])
+    expect(r.baseSet).not.toContain('u_tool')
   })
 
   it('normalizes text, terms and explicit names', () => {
@@ -564,5 +620,135 @@ describe('decideStep', () => {
     expect(inherit.mode).toBe('inherit')
     expect(inherit.seed).toEqual(['a_read'])
     expect(inherit.allowed.size).toBe(5)
+  })
+
+  it('drops workspace-unlocked tools on workspace switch (P-08)', () => {
+    clearViewCache()
+    const { pool, cfg } = makePool({
+      baseTools: ['a_read'],
+      maxUnlockPerStep: 3,
+      unlockCooldownSteps: 0,
+    })
+    const profA = applyWorkspacePatch(
+      null,
+      { mode: 'custom', pinned: ['a_read', 'a_write'] },
+      { key: 'L:c:/proj/a', roots: ['c:/proj/a'], now: 1000, defaultAutoPullMode: 'suggest' },
+    )
+    const viewA = composeWorkspaceView('w1', profA, 1, pool.current(), cfg)
+    const profB = applyWorkspacePatch(
+      null,
+      { mode: 'custom', pinned: ['a_read'] },
+      { key: 'L:c:/proj/b', roots: ['c:/proj/b'], now: 1000, defaultAutoPullMode: 'suggest' },
+    )
+    const viewB = composeWorkspaceView('w2', profB, 2, pool.current(), cfg)
+    // 模拟 core.workspaceStep：首步冻结 pinnedSnapshot，切换时替换为新空间的 pinned
+    let state: SessionState = {
+      ...createSessionState('S', 1000),
+      workspaceKey: 'L:c:/proj/a',
+      pinnedSnapshot: ['a_read', 'a_write'],
+    }
+    state = applyDecision(
+      state,
+      decideStep({
+        state,
+        pool: pool.current(),
+        texts: ['使用 test_run'],
+        cfg,
+        ctx: ctx({ stepKey: 's1', workspaceView: viewA }),
+      }),
+    )
+    expect([...state.activeSet].sort()).toEqual(['a_read', 'a_write', 'test_run'])
+    const switchedState: SessionState = {
+      ...state,
+      workspaceKey: 'L:c:/proj/b',
+      pinnedSnapshot: ['a_read'],
+    }
+    const d = decideStep({
+      state: switchedState,
+      pool: pool.current(),
+      texts: [],
+      cfg,
+      ctx: ctx({ stepKey: 's2', workspaceView: viewB, workspaceSwitched: true }),
+    })
+    expect([...d.nextState.activeSet!].sort()).toEqual(['a_read'])
+    expect(d.reasons).toContainEqual({ type: 'workspace_switch', tool: 'a_write' })
+    expect(d.reasons).toContainEqual({ type: 'workspace_switch', tool: 'test_run' })
+  })
+
+  it('keeps transiently blocked feedback candidates for the next step (U-02)', () => {
+    const { pool, cfg } = makePool({
+      maxUnlockPerStep: 1,
+      unlockCooldownSteps: 0,
+      baseTools: ['a_read'],
+    })
+    let state = createSessionState('F', 1000)
+    state = applyDecision(
+      state,
+      decideStep({ state, pool: pool.current(), texts: [], cfg, ctx: ctx({ stepKey: 'f1' }) }),
+    )
+    state.feedbackQueue = ['a_write', 'shell', 'test_run']
+    const d = decideStep({
+      state,
+      pool: pool.current(),
+      texts: [],
+      cfg,
+      ctx: ctx({ stepKey: 'f2' }),
+    })
+    expect(d.reasons.filter((r) => r.type === 'feedback_unlock').length).toBe(1)
+    expect(d.blocked.filter((b) => b.code === 'STEP_CAP').length).toBe(2)
+    expect(d.nextState.feedbackQueue).toEqual(['shell', 'test_run'])
+    state = applyDecision(state, d)
+    const d2 = decideStep({
+      state,
+      pool: pool.current(),
+      texts: [],
+      cfg,
+      ctx: ctx({ stepKey: 'f3' }),
+    })
+    expect(d2.reasons.filter((r) => r.type === 'feedback_unlock').length).toBe(1)
+    expect(d2.nextState.feedbackQueue).toEqual(['test_run'])
+  })
+
+  it('reconciles unmanaged tools out of active set when unmanagedPolicy switches to deny (U-01)', () => {
+    const { pool, cfg } = makePool({
+      baseTools: ['misc'],
+      maxUnlockPerStep: 3,
+      unlockCooldownSteps: 0,
+    })
+    let state = createSessionState('D', 1000)
+    const d1 = decideStep({
+      state,
+      pool: pool.current(),
+      texts: [],
+      cfg,
+      ctx: ctx({ stepKey: 'd1' }),
+    })
+    expect(d1.nextState.activeSet!.has('misc')).toBe(true)
+    state = applyDecision(state, d1)
+    const denyCfg = { ...cfg, unmanagedPolicy: 'deny' as const }
+    const d2 = decideStep({
+      state,
+      pool: pool.current(),
+      texts: [],
+      cfg: denyCfg,
+      ctx: ctx({ stepKey: 'd2' }),
+    })
+    expect(d2.nextState.activeSet!.has('misc')).toBe(false)
+    expect(d2.reasons).toContainEqual({ type: 'unmanaged_reconcile', tool: 'misc' })
+  })
+
+  it('emits EMPTY_BASE_FALLBACK when base falls back to P_av (A3)', () => {
+    const { pool, cfg } = makePool({ baseTools: [], maxBaseTools: 2, allowEmptyBase: false })
+    pool.reportAvailability({ toolName: 'a_read', available: false, revision: 1, checkedAt: 't' })
+    const state = createSessionState('E', 1000)
+    const d = decideStep({
+      state,
+      pool: pool.current(),
+      texts: [],
+      cfg,
+      ctx: ctx({ stepKey: 'e1' }),
+    })
+    expect(d.warnings).toContain('EMPTY_BASE_FALLBACK')
+    expect(d.nextState.baseSet).toEqual(['a_write', 'shell'])
   })
 })

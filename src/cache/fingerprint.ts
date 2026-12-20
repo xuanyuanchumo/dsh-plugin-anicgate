@@ -11,17 +11,24 @@ export function estimateTokens(text: string): number {
   return Math.ceil(cjk + other / 3.5)
 }
 
-/** 工具定义摘要（64 bit，16 位 hex）。 */
-export function defDigest(input: {
+export interface DefDigestInput {
   name: string
   description: string
   parameters: unknown
   keywords: readonly string[]
-}): string {
+  /** v1.8：宿主 guidance 文本计入定义摘要（缺省为空串，保持旧调用兼容）。 */
+  guidance?: string | null
+  deferLoading?: boolean
+}
+
+/** 工具定义摘要（64 bit，16 位 hex）。 */
+export function defDigest(input: DefDigestInput): string {
   const body = `tg1:def\0${input.name}\0${canonicalize({
     d: input.description,
     p: input.parameters,
     k: [...input.keywords].sort(cmpStr),
+    g: input.guidance ?? '',
+    l: input.deferLoading === true,
   })}`
   return sha256Hex(body).slice(0, 16)
 }
@@ -40,13 +47,15 @@ export function fingerprint(
   return sha256Hex(`tg1:set\0${body}`).slice(0, 32)
 }
 
-/** 估算单个工具定义的 token（不含 guidance）。 */
+/** 估算单个工具定义的 token（v1.8：guidance 可读时累加，对应 11 §3.1）。 */
 export function estimateToolTokens(input: {
   name: string
   description: string
   parameters: unknown
+  guidance?: string | null
 }): number {
-  return estimateTokens(
-    `${input.name}\n${input.description}\n${canonicalize(input.parameters ?? {})}`,
-  )
+  const base = `${input.name}\n${input.description}\n${canonicalize(input.parameters ?? {})}`
+  const guidance =
+    typeof input.guidance === 'string' && input.guidance.length > 0 ? input.guidance : ''
+  return estimateTokens(guidance ? `${base}\n${guidance}` : base)
 }

@@ -23,7 +23,19 @@ export default defineConfig({
     ],
     options: { typeAware: true, typeCheck: false },
   },
-  fmt: { semi: false, singleQuote: true, printWidth: 100 },
+  fmt: {
+    semi: false,
+    singleQuote: true,
+    printWidth: 100,
+    // 生成物与依赖目录不参与格式检查（源码/文档/测试/脚本仍全量校验）
+    ignorePatterns: [
+      '**/dist/**',
+      '**/lib/**',
+      '**/node_modules/**',
+      '**/coverage/**',
+      '**/.tmp/**',
+    ],
+  },
   test: {
     include: ['test/**/*.test.{ts,tsx}'],
     environment: 'node',

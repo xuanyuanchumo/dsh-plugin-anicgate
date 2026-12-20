@@ -19,7 +19,7 @@ export interface ToolManifest {
   plugin: { id: string; version: string }
   tool: { name: string }
   tags: string[]
-  /** 可选筛选关键词（3～8 个，2～24 字符，^[\p{L}\p{N}_-]+$）。 */
+  /** 可选筛选关键词（1～8 个，2～24 字符，^[\p{L}\p{N}_-]+$）。 */
   keywords?: string[]
   hints?: {
     baseCandidate?: boolean
@@ -215,6 +215,7 @@ export type ReasonType =
   | 'workspace_seed'
   | 'workspace_reconcile'
   | 'workspace_switch'
+  | 'unmanaged_reconcile'
 
 export interface Reason {
   type: ReasonType
@@ -365,6 +366,11 @@ export interface ToolGatewayService {
     action: 'accept' | 'dismiss',
     opts: { ifMatch: number },
   ): Promise<WorkspaceResult>
+  /** 保存前预览（纯计算，不落盘；可选方法，缺失时 HTTP 桥返回 503 GW-E-604）。 */
+  previewWorkspace?(
+    index: string,
+    patch: WorkspacePatch,
+  ): { ok: boolean; message?: string; preview?: WorkspacePreview }
   // —— 面板桥（v1.4，可选方法：缺失时 HTTP 桥对应路由返回 503 GW-E-604，不影响旧实现） ——
   agentIdOfSessionIndex?(index: string): string | null
   poolEntries?(agentId?: string): PoolEntry[]
@@ -373,5 +379,5 @@ export interface ToolGatewayService {
   updateConfig?(patch: unknown, opts: { ifMatch: number }): ConfigUpdateResult
 }
 
-export const API_VERSION = '1.7.0'
+export const API_VERSION = '1.8.0'
 export const CONTRACTS_SCHEMA_VERSION = 1 as const

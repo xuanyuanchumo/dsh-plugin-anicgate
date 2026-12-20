@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { GatewayCore, extractMessageText, agentKeyOf, type AgentLike } from '../src/gateway/core.js'
 import type { HostCapabilities, ToolsScopeFace } from '../src/host/adapter.js'
 import type { HostToolDef } from '../src/pool/pool.js'
+import { estimateToolTokens } from '../src/cache/fingerprint.js'
 
 const CAPS: HostCapabilities = {
   restrict: true,
@@ -198,8 +199,8 @@ describe('pre-step / workspace scenario A,B with a,b,c,d plugins', () => {
 
     // 状态 / 解释
     const status = core.status('A2')
-    expect(status.gateway.version).toBe('1.7.0')
-    expect(status.gateway.apiVersion).toBe('1.7.0')
+    expect(status.gateway.version).toBe('1.8.0')
+    expect(status.gateway.apiVersion).toBe('1.8.0')
     expect(status.pool.total).toBe(6)
     expect(status.pool.managed).toBe(6)
     expect(status.session?.workspace).toMatchObject({
@@ -448,5 +449,110 @@ describe('workspace scope guards', () => {
     expect(core.unlock('S2', 'a2')).toEqual({ ok: true, activeSetSize: 2 })
     expect(core.deny('S2', 'a2').ok).toBe(true)
     expect(core.undeny('S2', 'a2').ok).toBe(true)
+    core.dispose()
+    expect(core.auditLog.list(50, 'gateway_disposed')).toHaveLength(1)
+  })
+})
+
+describe('v1.8 hardening', () => {
+  it('observes guidance, deferLoading and unreadable guidance without changing policy', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'tg-core-'))
+    tmpDirs.push(home)
+    const defs: HostToolDef[] = [
+      {
+        name: 'g1',
+        description: 'guided',
+        parameters: {},
+        guidance: 'always read before edit',
+        deferLoading: true,
+      },
+      { name: 'g2', description: 'unreadable', parameters: {}, guidanceUnreadable: true },
+    ]
+    const core = new GatewayCore({
+      config: { workspace: { autoPull: { mode: 'off' } } },
+      env: { DSH_HOME: home } as NodeJS.ProcessEnv,
+      capabilities: CAPS,
+      toolsSource: () => defs,
+      now: () => 1,
+    })
+    core.refreshPoolFromTools()
+    expect(core.metrics.counter('defer_loading_observed')).toBe(1)
+    expect(core.metrics.counter('guidance_unmeasured_total')).toBe(1)
+    expect(core.status().gateway.capabilities.deferLoading).toBe(true)
+    const rec = core.pool.current().byName.get('g1')!
+    expect(rec.guidance).toBe('always read before edit')
+    expect(rec.deferLoading).toBe(true)
+    const baseTokens = estimateToolTokens({ name: 'g1', description: 'guided', parameters: {} })
+    expect(rec.tokens).toBeGreaterThan(baseTokens)
+    core.refreshPoolFromTools()
+    expect(core.metrics.counter('defer_loading_observed')).toBe(1)
+    expect(core.metrics.counter('guidance_unmeasured_total')).toBe(1)
+  })
+
+  it('reconciles unmanaged active tools and returns UNMANAGED in deny mode', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'tg-core-'))
+    tmpDirs.push(home)
+    const core = new GatewayCore({
+      config: { baseTools: ['c2'], workspace: { autoPull: { mode: 'off' } } },
+      env: { DSH_HOME: home } as NodeJS.ProcessEnv,
+      capabilities: CAPS,
+      toolsSource: () => DEFS,
+    })
+    core.refreshPoolFromTools()
+    for (const m of MANIFESTS.filter((x) => x.tool.name !== 'c2')) core.declare(m as never)
+    await core.init()
+    const ag = makeAgent('U1', 'C:\\W\\U')
+    await core.onPreStep(ag, { messages: [], stepKey: 'u1' })
+    expect(core.sessionState('U1')!.activeSet.has('c2')).toBe(true)
+    expect(core.patchConfig({ unmanagedPolicy: 'deny' }).ok).toBe(true)
+    await core.onPreStep(ag, { messages: [], stepKey: 'u2' })
+    expect(core.sessionState('U1')!.activeSet.has('c2')).toBe(false)
+    expect(core.lastDecision('U1')!.reasons).toContainEqual({
+      type: 'unmanaged_reconcile',
+      tool: 'c2',
+    })
+    expect(core.metrics.counter('unmanaged_reconciled_total')).toBe(1)
+    expect(ag.log.guards[0]!({ name: 'c2', agent: ag })).toContain('UNMANAGED')
+    // 稳定后下一步不再抖动
+    await core.onPreStep(ag, { messages: [], stepKey: 'u3' })
+    expect(core.sessionState('U1')!.activeSet.has('c2')).toBe(false)
+    expect(core.lastDecision('U1')!.changed).toBe(false)
+  })
+
+  it('keeps pool-overflow tools visible under pass-through and blocks them under deny', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'tg-core-'))
+    tmpDirs.push(home)
+    const core = new GatewayCore({
+      config: {
+        maxPoolTools: 2,
+        mode: 'scope-restrict',
+        workspace: { autoPull: { mode: 'off' } },
+      },
+      env: { DSH_HOME: home } as NodeJS.ProcessEnv,
+      capabilities: CAPS,
+      toolsSource: () => DEFS,
+    })
+    core.refreshPoolFromTools()
+    expect(core.pool.current().overflowNames).toEqual(['b1', 'c1', 'c2', 'd1'])
+    await core.init()
+    const ag = makeAgent('O1', 'C:\\W\\O')
+    await core.onPreStep(ag, { messages: [], stepKey: 'o1' })
+    expect(ag.log.deny[0] ?? []).toEqual([])
+    expect(ag.log.guards[0]!({ name: 'c1', agent: ag })).toBeUndefined()
+    expect(core.patchConfig({ unmanagedPolicy: 'deny' }).ok).toBe(true)
+    const ag2 = makeAgent('O2', 'C:\\W\\O')
+    await core.onPreStep(ag2, { messages: [], stepKey: 'o2' })
+    expect(ag2.log.deny[0]).toEqual(['a1', 'a2', 'b1', 'c1', 'c2', 'd1'])
+  })
+
+  it('syncs appliedNames after manual unlock', async () => {
+    const core = makeCore({ workspace: { autoPull: { mode: 'off' } } })
+    await core.init()
+    const ag = makeAgent('M1', 'C:\\W\\M')
+    await core.onPreStep(ag, { messages: [], stepKey: 'm1' })
+    expect(core.sessionState('M1')!.appliedNames ?? []).not.toContain('c1')
+    expect(core.unlock('M1', 'c1').ok).toBe(true)
+    expect(core.sessionState('M1')!.appliedNames).toContain('c1')
+    expect(core.sessionState('M1')!.appliedFingerprint).not.toBeNull()
   })
 })

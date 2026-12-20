@@ -31,12 +31,12 @@ import { buildKeywords, PoolRegistry, type HostToolDef } from '../pool/pool.js'
 import { decideStep } from '../policy/decide.js'
 import { SessionStore, type SessionEntry } from '../session/session.js'
 import { sha256Hex } from '../cache/sha256.js'
-import { dedupe } from '../util/text.js'
+import { cmpStr, dedupe } from '../util/text.js'
 import { WorkspaceManager, type ResolvedWorkspace } from '../workspace/manager.js'
 import { hashKey, sessionHash } from '../workspace/usage.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.7.0'
+const VERSION = '1.8.0'
 const HINT_CAP = 16
 const PROBE_BASE_MS = 60_000
 const PROBE_MAX_MS = 600_000
@@ -169,7 +169,10 @@ export class GatewayCore implements ToolGatewayService {
   private readonly adapter: HostAdapter
   private readonly now: () => number
   private readonly toolsSource?: () => HostToolDef[]
-  private readonly capabilities: HostCapabilities
+  /** v1.8：deferLoading 为观测能力位，观察到宿主工具声明后置 true。 */
+  private capabilities: HostCapabilities
+  private readonly deferredSeen = new Set<string>()
+  private readonly guidanceUnreadableSeen = new Set<string>()
   private readonly hostVersion: string
   private readonly hostOn?: EventSubscribe
   private readonly agentRefs = new Map<string, AgentLike>()
@@ -187,7 +190,7 @@ export class GatewayCore implements ToolGatewayService {
 
   constructor(opts: GatewayCoreOptions = {}) {
     this.now = opts.now ?? (() => Date.now())
-    this.capabilities = opts.capabilities ?? DEFAULT_CAPS
+    this.capabilities = { ...(opts.capabilities ?? DEFAULT_CAPS) }
     this.hostVersion = opts.hostVersion ?? 'unknown'
     this.hostOn = opts.hostOn
     this.adapter = opts.adapter ?? new DefaultAdapter()
@@ -297,7 +300,9 @@ export class GatewayCore implements ToolGatewayService {
   refreshPoolFromTools(): PoolSnapshot {
     if (this.toolsSource) {
       try {
-        this.pool.rebuild(this.toolsSource())
+        const defs = this.toolsSource()
+        this.pool.rebuild(defs)
+        this.observeHostDefs(defs)
       } catch (err) {
         this.metrics.inc('pool_rebuild_failed_total')
         this.auditLog.push({
@@ -311,6 +316,22 @@ export class GatewayCore implements ToolGatewayService {
     this.sweepPending()
     this.poolVersionChecked = this.pool.current().version
     return this.pool.current()
+  }
+
+  /** v1.8：观测宿主定义中的 guidance 可读性与 deferLoading（首见记指标，不改变策略）。 */
+  private observeHostDefs(defs: readonly HostToolDef[]): void {
+    for (const d of defs) {
+      if (!d || typeof d.name !== 'string') continue
+      if (d.deferLoading === true && !this.deferredSeen.has(d.name)) {
+        this.deferredSeen.add(d.name)
+        this.metrics.inc('defer_loading_observed')
+      }
+      if (d.guidanceUnreadable === true && !this.guidanceUnreadableSeen.has(d.name)) {
+        this.guidanceUnreadableSeen.add(d.name)
+        this.metrics.inc('guidance_unmeasured_total')
+      }
+    }
+    if (this.deferredSeen.size > 0) this.capabilities.deferLoading = true
   }
 
   private sweepPending(): void {
@@ -378,7 +399,7 @@ export class GatewayCore implements ToolGatewayService {
         cooldownRemaining: 0,
       }
       if (!firstStep && switched) {
-        // 目录切换：保留仍在新视图内可见的活跃工具（decideStep [3] 会剔除范围外）
+        // 目录切换（P-08）：decideStep [2.2] 丢弃旧空间解锁集并仅保留新 seed；[3] 剔除范围外与未纳管项
         this.metrics.inc('workspace_switches_total')
         this.auditLog.push({
           kind: 'workspace_switched',
@@ -418,6 +439,7 @@ export class GatewayCore implements ToolGatewayService {
       now: this.now(),
       ptc: Boolean(payload?.ptc || payload?.ptcActive),
       workspaceView: ws.view,
+      workspaceSwitched: !firstStep && switched,
     }
     const t0 = performance.now()
     const decision = decideStep({ state: prepared, pool, texts, cfg: this.cfg, ctx })
@@ -477,6 +499,13 @@ export class GatewayCore implements ToolGatewayService {
     if (decision.blocked.length > 0)
       this.metrics.inc('tools_blocked_total', undefined, decision.blocked.length)
     if (decision.warnings.includes('TOKEN_WARN')) this.metrics.inc('token_warn_total')
+    if (decision.warnings.includes('EMPTY_BASE_FALLBACK'))
+      this.metrics.inc('empty_base_fallback_total')
+    const unmanagedReconciled = decision.reasons.filter(
+      (r) => r.type === 'unmanaged_reconcile',
+    ).length
+    if (unmanagedReconciled > 0)
+      this.metrics.inc('unmanaged_reconciled_total', undefined, unmanagedReconciled)
     if (decision.reasons.some((r) => r.type === 'workspace_reconcile'))
       this.auditLog.push({
         kind: 'workspace_reconciled',
@@ -668,6 +697,8 @@ export class GatewayCore implements ToolGatewayService {
     else if (state.denied.has(name)) code = 'USER_DENIED'
     else if (custom && view && view.denied.has(name)) code = 'WORKSPACE_DENIED'
     else if (custom && view && !view.allowed.has(name)) code = 'WORKSPACE_SCOPE_BLOCKED'
+    else if (this.cfg.unmanagedPolicy === 'deny' && rec.manifestStatus !== 'managed')
+      code = 'UNMANAGED'
     else if (state.suspended.has(name)) code = 'SUSPENDED'
     else if (rec.manifest?.hints?.unlockPolicy === 'manual') code = 'MANUAL_ONLY'
     else code = 'NOT_REGISTERED'
@@ -733,8 +764,18 @@ export class GatewayCore implements ToolGatewayService {
         visible.add(rec.name)
       }
     }
-    // 未注册但活跃的（避免残留）：仅保留池中存在且可用的
+    const overflowSet = new Set(pool.overflowNames)
+    if (this.cfg.unmanagedPolicy === 'pass-through') {
+      // v1.8：池溢出被忽略的工具在 pass-through 下按未纳管放行（hiddenCallVerdict 允许），可见集须一致
+      for (const n of overflowSet) {
+        if (state.denied.has(n)) continue
+        if (custom && view && (view.denied.has(n) || !view.allowed.has(n))) continue
+        visible.add(n)
+      }
+    }
+    // 未注册但活跃的（避免残留）：仅保留池中存在且可用的（溢出工具不在池中，按上面规则单独处理）
     for (const n of visible) {
+      if (overflowSet.has(n)) continue
       const rec = pool.byName.get(n)
       if (!rec || !rec.registered) visible.delete(n)
     }
@@ -1059,7 +1100,16 @@ export class GatewayCore implements ToolGatewayService {
   private reapplyAfterManual(entry: SessionEntry): void {
     const agent = this.agentRefs.get(entry.agentId)
     const view = this.views.get(entry.agentId) ?? null
-    if (agent) this.applyVisibility(entry, agent, view)
+    const pool = this.pool.current()
+    const finalNames = pool.names.filter((n) => entry.state.activeSet.has(n))
+    const fp = computeFingerprint(pool, [...finalNames].sort(cmpStr))
+    let applied = false
+    if (agent) applied = this.applyVisibility(entry, agent, view)
+    // v1.8：手工操作成功施加后同步 applied*，避免下一步重复 apply 或多记一次 active_set_changed
+    if (applied) {
+      entry.state.appliedNames = finalNames
+      entry.state.appliedFingerprint = fp
+    }
     const decision: Decision = {
       nextState: {
         activeSet: new Set(entry.state.activeSet),
@@ -1067,10 +1117,7 @@ export class GatewayCore implements ToolGatewayService {
         suspended: new Set(entry.state.suspended),
       },
       changed: true,
-      nextFingerprint: computeFingerprint(
-        this.pool.current(),
-        [...entry.state.activeSet].filter((n) => this.pool.current().byName.has(n)).sort(),
-      ),
+      nextFingerprint: fp,
       diff: { added: [], removed: [] },
       reasons: [],
       blocked: [],
@@ -1433,6 +1480,8 @@ export class GatewayCore implements ToolGatewayService {
   }
 
   dispose(): void {
+    // v1.8：02 §4.5 生命周期审计 —— 清理前记录 gateway_disposed
+    this.auditLog.push({ kind: 'gateway_disposed', actor: 'system' })
     for (const entry of this.sessions.list()) {
       this.workspace.releaseSession(entry.index)
       this.cleanupEntry(entry, 'disposed')

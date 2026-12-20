@@ -159,8 +159,21 @@ export function sendError(
   code: string,
   status?: number,
   extraHeaders?: Record<string, string>,
+  errors?: string[],
 ): void {
-  const body = JSON.stringify({ ok: false, code, message: fixedMessage(code) })
+  // v1.8：可选 errors 仅承载固定结构路径/短文案（如 GW-E-601 配置错误路径），不回显用户输入值
+  const safeErrors = Array.isArray(errors)
+    ? errors
+        .filter((e): e is string => typeof e === 'string')
+        .slice(0, 30)
+        .map((e) => e.slice(0, 120))
+    : []
+  const body = JSON.stringify({
+    ok: false,
+    code,
+    message: fixedMessage(code),
+    ...(safeErrors.length > 0 ? { errors: safeErrors } : {}),
+  })
   sendRaw(
     res,
     status ?? httpStatusOfCode(code, 500),
@@ -227,6 +240,18 @@ function peerAddress(req: IncomingMessage): string {
 }
 
 /** 仅接受本机回环连接（不新开端口、不暴露到局域网）。 */
+/** 小写化并去除默认端口（:80 / :443），用于同源 Host 比较。 */
+function normalizeHostPort(raw: string): string {
+  const low = raw.trim().toLowerCase()
+  if (low.startsWith('[')) {
+    const end = low.indexOf(']')
+    if (end < 0) return low
+    const rest = low.slice(end + 1)
+    return rest === ':80' || rest === ':443' ? low.slice(0, end + 1) : low
+  }
+  return low.replace(/:(80|443)$/, '')
+}
+
 export function isLoopback(req: IncomingMessage): boolean {
   const address = peerAddress(req)
   return address === '::1' || address === '127.0.0.1' || address.startsWith('127.')
@@ -270,7 +295,10 @@ export function isSameOrigin(req: IncomingMessage, requireOrigin: boolean): bool
   try {
     const parsed = new URL(origin)
     if (parsed.protocol === 'dsh-app:' && parsed.host === 'app') return true
-    return parsed.host === headerOf(req, 'host')
+    const hostHeader = headerOf(req, 'host')
+    if (!hostHeader) return false
+    // v1.8：Host 大小写与默认端口归一化，避免合法同源请求被误拒
+    return normalizeHostPort(parsed.host) === normalizeHostPort(hostHeader)
   } catch {
     return false
   }

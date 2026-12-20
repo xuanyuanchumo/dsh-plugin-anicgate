@@ -2,7 +2,7 @@
   "manifestVersion": "0.15",
   "id": "dsh-plugin-anicgate",
   "name": "dsh-plugin-anicgate",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "license": "MIT",
   "description": "Single-package DSH plugin: workspace-scoped minimal tool sets with progressive disclosure, dynamic filtering and cache-first visibility control, plus a bundled React operations panel.",
   "facets": {
@@ -119,6 +119,11 @@
             "path": "/api/tool-gateway/workspaces/:idx/suggestions",
             "method": "POST",
             "name": "tool-gateway.workspaces.suggestions"
+          },
+          {
+            "path": "/api/tool-gateway/workspaces/:idx/preview",
+            "method": "POST",
+            "name": "tool-gateway.workspaces.preview"
           }
         ]
       }
