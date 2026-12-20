@@ -330,8 +330,9 @@ export function isSameOrigin(req: IncomingMessage, requireOrigin: boolean): bool
     if (!hostHeader) return false
     const hostParsed = parseHostHeader(hostHeader)
     if (!hostParsed) return false
-    // Host 头未显式带端口时按本地 Web 服务默认 http:80 处理；显式端口必须与 Origin 有效端口一致
-    const hostPort = hostParsed.hasPort ? hostParsed.port : '80'
+    // v1.10：Host 未显式带端口时按传输层协议取默认端口（TLS socket → 443，明文 → 80）
+    const encrypted = (req.socket as unknown as { encrypted?: boolean } | null)?.encrypted === true
+    const hostPort = hostParsed.hasPort ? hostParsed.port : encrypted ? '443' : '80'
     return (
       stripBrackets(parsed.hostname) === hostParsed.hostname && effectivePort(parsed) === hostPort
     )
@@ -383,6 +384,13 @@ export function readJsonBody(
       done = true
       resolve(result)
     }
+    // v1.10：先挂错误/中止监听，避免超限提前返回后或读体期间的错误事件无人处理
+    req.on('error', () => finish({ ok: false, code: 'GW-E-601' }))
+    req.on('aborted', () => finish({ ok: false, code: 'GW-E-601' }))
+    req.on('close', () => {
+      if (!done && (req as { complete?: boolean }).complete !== true)
+        finish({ ok: false, code: 'GW-E-601' })
+    })
     const lengthHeader = headerOf(req, 'content-length')
     if (lengthHeader !== undefined) {
       const declared = Number(lengthHeader)
@@ -426,13 +434,6 @@ export function readJsonBody(
       } catch {
         finish({ ok: false, code: 'GW-E-601' })
       }
-    })
-    req.on('error', () => finish({ ok: false, code: 'GW-E-601' }))
-    req.on('aborted', () => finish({ ok: false, code: 'GW-E-601' }))
-    req.on('close', () => {
-      // 客户端未完成请求即断开（未触发 end）：避免超时前悬挂占用处理槽
-      if (!done && (req as { complete?: boolean }).complete !== true)
-        finish({ ok: false, code: 'GW-E-601' })
     })
   })
 }

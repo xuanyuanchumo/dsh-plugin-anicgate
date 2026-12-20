@@ -355,8 +355,9 @@ export class PoolRegistry {
         if (existing.manifestStatus === 'managed') {
           if (existing.manifest && !sameStrings(existing.tags, existing.manifest.tags))
             this.replaceRecord(existing, { tags: [...existing.manifest.tags] })
-        } else if (hostTags.length > 0 && !sameStrings(existing.tags, hostTags)) {
-          this.replaceRecord(existing, { tags: hostTags })
+        } else if (!sameStrings(existing.tags, hostTags)) {
+          // v1.10：宿主清空/修改标签时同步（旧实现 hostTags 为空会保留陈旧标签）
+          this.replaceRecord(existing, { tags: [...hostTags] })
         }
       } else {
         let manifest: ToolManifest | null = null
@@ -433,6 +434,13 @@ export class PoolRegistry {
         !seen.has(name)
       )
         this.pendingAvailability.delete(name)
+    }
+    // v1.10：回收已无归属对象（记录/挂起声明/可用性缓冲）的 tool:* 高水位键，防止长期运行无界增长
+    for (const key of this.highWater.keys()) {
+      if (!key.startsWith('tool:')) continue
+      const name = key.slice(5)
+      if (!this.records.has(name) && !this.pending.has(name) && !this.pendingAvailability.has(name))
+        this.highWater.delete(key)
     }
     return this.refresh()
   }
@@ -706,17 +714,36 @@ export class PoolRegistry {
     return this.snapshot
   }
 
+  /** 快照中的不可变 ToolRecord 副本：隔离内部可变记录，保证旧 PoolSnapshot 不被后续上报/重建改写。 */
+  private snapshotRecord(r: ToolRecord): ToolRecord {
+    const manifest = r.manifest
+      ? Object.freeze({
+          ...r.manifest,
+          tags: Object.freeze([...r.manifest.tags]) as unknown as string[],
+          ...(r.manifest.hints ? { hints: Object.freeze({ ...r.manifest.hints }) } : {}),
+        })
+      : null
+    const copy: ToolRecord = {
+      ...r,
+      keywords: Object.freeze([...r.keywords]) as unknown as string[],
+      tags: Object.freeze([...r.tags]) as unknown as string[],
+      availability: r.availability ? Object.freeze({ ...r.availability }) : null,
+      manifest,
+    }
+    return Object.freeze(copy) as ToolRecord
+  }
+
   private buildSnapshot(version: number): PoolSnapshot {
-    const ordered = [...this.records.values()].sort(
-      (a, b) => a.registrationOrder - b.registrationOrder || cmpStr(a.name, b.name),
-    )
+    const ordered = [...this.records.values()]
+      .sort((a, b) => a.registrationOrder - b.registrationOrder || cmpStr(a.name, b.name))
+      .map((r) => this.snapshotRecord(r))
     const names = ordered.map((r) => r.name)
     const byName = new Map<string, ToolRecord>(ordered.map((r) => [r.name, r]))
     const available = ordered.filter((r) => r.availability === null || r.availability.available)
     const availableNames = new Set(available.map((r) => r.name))
     let managed = 0
     let unmanaged = 0
-    for (const r of this.records.values()) {
+    for (const r of ordered) {
       if (r.manifestStatus === 'managed') managed += 1
       else unmanaged += 1
     }

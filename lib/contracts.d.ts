@@ -139,8 +139,17 @@ export interface WorkspaceDetailTool {
 }
 export interface WorkspaceDetail extends WorkspaceSummary {
     tools: WorkspaceDetailTool[];
-    /** v1.4：当前生效的 scope（inherit 时为默认 {restrict:false}），供面板回显与编辑。 */
+    /** v1.4：当前生效的 scope（inherit 时为默认 {restrict:false}），供面板回显与展示。 */
     scope?: WorkspaceScope;
+    /**
+     * v1.10：档案实际保存的配置（即使 mode=inherit 也返回保留的 scope/pinned/denied），
+     * 供面板精确回显与无丢失保存；未配置档案时省略。
+     */
+    saved?: {
+        scope: WorkspaceScope;
+        pinned: string[];
+        denied: string[];
+    };
     autoPull: {
         mode: AutoPullMode;
         effective: {
@@ -172,7 +181,7 @@ export interface ManualResult {
     code?: string;
     activeSetSize?: number;
 }
-export type BlockCode = 'NOT_REGISTERED' | 'UNAVAILABLE' | 'USER_DENIED' | 'SUSPENDED' | 'UNMANAGED' | 'WORKSPACE_DENIED' | 'WORKSPACE_SCOPE_BLOCKED' | 'MANUAL_ONLY' | 'STEP_CAP' | 'COOLDOWN' | 'BLOCKED_BY_MAX_ACTIVE' | 'BLOCKED_BY_TOKEN_BUDGET' | 'AUTO_UNLOCK_DISABLED' | 'FILTER_DISABLED';
+export type BlockCode = 'NOT_REGISTERED' | 'NOT_ACTIVE' | 'UNAVAILABLE' | 'USER_DENIED' | 'SUSPENDED' | 'UNMANAGED' | 'WORKSPACE_DENIED' | 'WORKSPACE_SCOPE_BLOCKED' | 'MANUAL_ONLY' | 'STEP_CAP' | 'COOLDOWN' | 'BLOCKED_BY_MAX_ACTIVE' | 'BLOCKED_BY_TOKEN_BUDGET' | 'AUTO_UNLOCK_DISABLED' | 'FILTER_DISABLED';
 export interface ToolExplain {
     tool: string;
     inPool: boolean;
@@ -295,6 +304,8 @@ export interface PoolEntry {
     tags: string[];
     baseCandidate: boolean;
     state: 'active' | 'suspended' | 'denied' | 'absent' | 'manual';
+    /** v1.10：state='denied' 时的来源（user=手动禁用，workspace=工作空间策略禁止）。 */
+    deniedBy?: 'user' | 'workspace';
     pluginId: string | null;
 }
 export interface AuditEvent {
@@ -333,6 +344,8 @@ export interface ToolGatewayService {
     status(agentId?: string): GatewayStatus;
     explain(agentId: string, toolName: string): ToolExplain | null;
     evaluate(agentId: string): ManualResult;
+    /** v1.10：等待工作空间存储完成加载（冷启动面板/桥路由预热，幂等）。 */
+    ready?(): Promise<void>;
     listWorkspaces(): WorkspaceSummary[];
     getWorkspace(index: string): WorkspaceDetail | null;
     putWorkspace(index: string, patch: WorkspacePatch, opts: {
@@ -359,5 +372,5 @@ export interface ToolGatewayService {
         ifMatch: number;
     }): ConfigUpdateResult;
 }
-export declare const API_VERSION = "1.9.0";
+export declare const API_VERSION = "1.10.0";
 export declare const CONTRACTS_SCHEMA_VERSION: 1;

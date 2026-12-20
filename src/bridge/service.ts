@@ -85,6 +85,8 @@ export interface GatewayStatusLike {
 /** 桥实际调用的最小服务面（全部方法按鸭子类型探测）。 */
 export interface GatewayServiceFace {
   readonly apiVersion?: string
+  /** v1.10：桥在分发前等待存储/工作空间初始化完成（缺失时按已就绪处理）。 */
+  ready?(): Promise<void>
   status(agentId?: string): GatewayStatusLike
   explain(agentId: string, toolName: string): unknown
   unlock?(agentId: string | undefined, toolName: string): ManualResultLike

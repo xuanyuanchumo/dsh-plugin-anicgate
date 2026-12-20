@@ -2,6 +2,42 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.10.0] - 2026-12-21
+
+审计加固与体验闭环版本（`feature/DSH-20-reliability-ux`）：结合 `docs/` 全部 25 篇文档、DSH 宿主 `working-directory`/生命周期/桥能力与社区插件分层实践，补齐冷启动就绪、自动拉取建议生命周期原子提交、未激活隐藏调用判定与反馈队列、工作空间原始配置回显与本地预览同构、存储符号链接防护、池快照不可变与高水位回收、dispose 静默等待及响应式/可访问性细节；保持 `engines.dsh: ">=0.2.3-alpha.2"` 不设上界与协议向后兼容，`API_VERSION` 升至 `1.10.0`（仅可选字段/枚举增量）。
+
+### Added
+
+- **契约增量**：`WorkspaceDetail.saved`（已保存原始 scope/pinned/denied，inherit 模式也回显保留配置）、`PoolEntry.deniedBy`（`user | workspace`）、`BlockCode.NOT_ACTIVE`、`ToolGatewayService.ready?()`、`GatewayHostContext.effect` 支持异步清理、`AutoPullOutcome.refreshed/pruned`（仅非空出现）。
+- **服务就绪预热**：`GatewayCore.ready()` 预加载工作空间存储与能力探测；桥 `work()` 在分发前 `await service.ready?.()`（失败吞错），解决冷启动 `/workspaces`、`/status`、`/preview` 读到空存储；插件入口 setup 预热并把清理改为 `async` 等待 `core.dispose()`。
+- **建议生命周期闭环（A15）**：`WorkspaceUsageTracker.evaluate` 先按当前窗口刷新已有建议 calls/sessions，剔除工具删除/范围收紧/denied/pinned/manual/suppressed/低于阈值项，再填充新建议至 32 上限；`withSuggestionChanges` 原子应用新增/刷新/剔除且不改 `revision`；`withDismissSuggestion` 清理过期抑制并限制 ≤128；manager 单次 `commitProfiles` 原子提交，失败不改内存、不虚报计数；新增审计 `auto_pull_suggestions_refreshed`/`auto_pull_suggestions_pruned`、指标 `workspace_init_failed_total`/`pre_step_error_total`/`agent_created_error_total`/`usage_flush_failed_total`、审计 `workspace_init_failed`。
+- **隐藏调用判定**：`hiddenCallVerdict` 对已注册但未激活的纳管工具返回 `NOT_ACTIVE`（入反馈队列并在 reason 中区分是否入队）；未注册/池溢出在 pass-through 下放行但手动/工作空间禁止与范围仍拦截；manual deny 清理反馈队列；`undeny` 对工作空间 denied 返回 `GW-E-307`，非禁用项幂等无审计；`poolEntries` 标注 `deniedBy`。
+- **远程项目发现**：`readWorkspaceFact` 读取 `workingDirectory.host(session)` 的 `{id,cwd}`，远程 host 项目以 `cwd` 为 key 并携带 `hostId`，回退 `get(session)` 与 session header。
+- **存储与池加固**：工作空间存储/用量文件 `lstat` 拒绝符号链接与非普通文件；`PoolRegistry` 快照克隆并冻结记录/关键词/标签/可用性/清单（旧快照不可变），未纳管宿主标签清空同步，回收无归属 `tool:*` 高水位桶；`storeDir` 首次解析冻结（热改需重启，保留告警）。
+- **测试与工程约束**：新增 `test/conventions.test.ts` 静态扫描浏览器侧 Node 内建/宿主私有包/危险 DOM sink、运行时未声明宿主包导入及 `shared/` 零依赖；补充 17 条单测覆盖就绪预热、Content-Type 后缀拒绝、加密 socket 默认端口、NOT_ACTIVE/反馈队列、工作空间 denied undeny、host.cwd、dispose 幂等、建议刷新/剔除/抑制上限、符号链接存储与池快照/高水位。
+
+### Changed
+
+- **工作空间面板**：`draftFromDetail` 优先使用 `detail.saved`，不丢失冲突/不可用/范围外条目及 inherit 保留配置；`computePreview` 对齐后端 `composeWorkspaceView`+`resolveBase`（denied 排除、显式 baseTools 顺序、hint 候选排序与手工/破坏性过滤、截断与 `allowEmptyBase=false` 兜底、预算与 eligible 计数）；scope chips 展示草稿中未匹配项并可移除，三列表受共享上限（64/128/64）约束；虚拟列表增加 `followFocus`，鼠标滚动不再被 `focusIdx=0` 锁死；保存/删除/建议操作使用同步 ref 锁防重复提交；`maxPinned`/`maxDenied` 上限对齐共享常量。
+- **工具池面板**：Explain 请求使用 AbortController 并在关闭/切换会话/卸载时失效；抽屉操作对 workspace denied 隐藏 unlock/undeny，行内按钮按 `deniedBy` 区分；`undeny` 确认文案补齐；操作按钮加同步防重入锁。
+- **配置与总览面板**：数字输入改为原始字符串草稿 + blur 归一化/校验（修复受控 number 无法输入小数/清空），`savingRef` 真正同步锁；基础工具上限 100 与计数提示；配置加载失败可重试；总览刷新失败显示错误与重试；样式注入按 `<style>` 引用计数且 cleanup 幂等，补充 `:focus-visible` 与小屏适配。
+- **桥与宿主健壮性**：无端口 Host 按 socket 加密状态取默认端口 443/80；`readJsonBody` 错误/中止监听前移避免提前返回后未处理事件；Content-Type 仅接受 `application/json`（可带参数）；`onAgentCreated` 监听异常隔离；dispose 幂等并等待在途任务静默与用量落盘。
+
+### Fixed
+
+- 修复冷启动首个桥请求读到空存储、插件卸载清理未等待异步落盘与在途任务的问题。
+- 修复已有自动拉取建议计数陈旧、前提失效后残留，以及 auto 模式因候选排序不完整而漏晋升的问题。
+- 修复未激活纳管工具被笼统报 `NOT_REGISTERED`、反馈队列混入禁止/不可用/范围外工具的问题。
+- 修复工作空间面板丢失原始配置、本地预览计数与后端不一致、滚动虚拟列表空白、保存/建议按钮同 tick 重复提交、scope 未匹配项不可见的问题。
+- 修复工具池抽屉关闭后迟到响应重新打开、workspace denied 仍展示 undeny、取消禁用确认文案错误的问题。
+- 修复多挂载点或重复卸载误删注入样式、符号链接存储文件可被读取/替换、池旧快照被后续上报原地修改的问题。
+
+### Security
+
+- 存储层 `lstat` 拒绝符号链接与特殊文件，避免本地链接把读取或原子替换引向工作区目录外；`suppressed`/scope/会话 denied 等集合使用共享硬上限防止档案超出校验边界。
+- 桥层加密默认端口感知与严格 JSON Content-Type 校验，减少反向代理/TLS 终止场景下的同源误判与宽松媒体类型解析。
+- 面板侧对 workspace denied 不再提供无效解锁/取消禁用入口，降低误操作与误导性提示；scope 与 number 表单在提交前统一归一化与范围校验。
+
 ## [1.9.0] - 2026-12-20
 
 可靠性与体验深化版本（`feature/DSH-19-reliability-ux`）：围绕并发写一致、存储与输入硬边界、池序与指纹稳定、自动常驻闲置回收、同源端口安全、状态工具热切换及配置/工作空间页面 UX 修复多项缺口；保持 `engines.dsh: ">=0.2.3-alpha.2"` 不设上界与协议向后兼容，`API_VERSION` 升至 `1.9.0`（仅可选字段/告警增量）。

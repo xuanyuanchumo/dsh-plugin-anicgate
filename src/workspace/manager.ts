@@ -91,6 +91,8 @@ export class WorkspaceManager {
   private observed = new Map<string, ObservedEntry>()
   readonly usage: WorkspaceUsageTracker
   private initPromise: Promise<void> | null = null
+  /** v1.10：首次解析后冻结存储目录，热改 storeDir 需重启才切换，避免内存态与磁盘目录分裂。 */
+  private resolvedDataDir: string | null = null
   /** v1.9：串行化所有写事务（PUT/DELETE/建议处理/自动拉取），避免并发 If-Match 双通过导致丢失更新。 */
   private mutationChain: Promise<unknown> = Promise.resolve()
 
@@ -108,7 +110,13 @@ export class WorkspaceManager {
   }
 
   dataDir(): string {
-    return resolveStoreDir(this.opts.getConfig().workspace.storeDir, this.opts.env)
+    if (this.resolvedDataDir === null) {
+      this.resolvedDataDir = resolveStoreDir(
+        this.opts.getConfig().workspace.storeDir,
+        this.opts.env,
+      )
+    }
+    return this.resolvedDataDir
   }
 
   /**
@@ -595,10 +603,16 @@ export class WorkspaceManager {
   async evaluateAutoPull(
     keyString: string,
     _sessionId?: string,
-  ): Promise<{ suggestions: number; promoted: string | null; demoted: string[] }> {
+  ): Promise<{
+    suggestions: number
+    promoted: string | null
+    demoted: string[]
+    refreshed?: number
+    pruned?: number
+  }> {
     return this.runExclusive(async () => {
       await this.init()
-      let prof = this.profileByKey(keyString)
+      const prof = this.profileByKey(keyString)
       let entry = this.entryByKey(keyString)
       if (!prof || !entry) return { suggestions: 0, promoted: null, demoted: [] }
       const cfg = this.opts.getConfig()
@@ -637,15 +651,29 @@ export class WorkspaceManager {
       }
       const view = this.viewFor(entry, current)
       const outcome = this.usage.evaluate(view, current, pool, cfg, now)
-      if (outcome.suggestions.length > 0) {
-        for (const s of outcome.suggestions) {
-          current = WorkspaceUsageTracker.withSuggestion(current, s.tool, s.calls, s.sessions, now)
-        }
+      const refreshed = outcome.refreshed ?? []
+      const pruned = outcome.pruned ?? []
+      let suggestionsSaved = 0
+      let refreshedSaved = 0
+      let prunedSaved = 0
+      const nextWithSugs = WorkspaceUsageTracker.withSuggestionChanges(
+        current,
+        outcome.suggestions,
+        refreshed,
+        pruned,
+        now,
+      )
+      if (nextWithSugs !== current) {
+        // v1.10：建议新增/刷新/剔除合并为一次原子提交；失败不修改内存 current，避免后续提升携带脏数据
         const saved = await this.commitProfiles(
-          this.store.profiles.map((p) => (p.key === keyString ? current : p)),
+          this.store.profiles.map((p) => (p.key === keyString ? nextWithSugs : p)),
           now,
         )
         if (saved.ok) {
+          current = nextWithSugs
+          suggestionsSaved = outcome.suggestions.length
+          refreshedSaved = refreshed.length
+          prunedSaved = pruned.length
           for (const s of outcome.suggestions) {
             this.opts.audit({
               kind: 'auto_pull_suggested',
@@ -655,7 +683,27 @@ export class WorkspaceManager {
               detail: { calls: s.calls, sessions: s.sessions },
             })
           }
+          if (refreshedSaved > 0) {
+            this.opts.audit({
+              kind: 'auto_pull_suggestions_refreshed',
+              actor: 'policy',
+              workspace: entry.index,
+              detail: { count: refreshedSaved },
+            })
+          }
+          if (prunedSaved > 0) {
+            this.opts.audit({
+              kind: 'auto_pull_suggestions_pruned',
+              actor: 'policy',
+              workspace: entry.index,
+              detail: { count: prunedSaved, tools: pruned.join(',').slice(0, 60) },
+            })
+          }
         }
+      }
+      const meta = {
+        ...(refreshedSaved > 0 ? { refreshed: refreshedSaved } : {}),
+        ...(prunedSaved > 0 ? { pruned: prunedSaved } : {}),
       }
       if (outcome.promote) {
         const tool = outcome.promote
@@ -692,12 +740,12 @@ export class WorkspaceManager {
             })
             const retention = cfg.workspace.autoPull.windowDays + 2
             await this.usage.flush(now, retention)
-            return { suggestions: outcome.suggestions.length, promoted: tool, demoted }
+            return { suggestions: suggestionsSaved, promoted: tool, demoted, ...meta }
           }
         }
       }
       await this.usage.flush(now, cfg.workspace.autoPull.windowDays + 2)
-      return { suggestions: outcome.suggestions.length, promoted: null, demoted }
+      return { suggestions: suggestionsSaved, promoted: null, demoted, ...meta }
     })
   }
 

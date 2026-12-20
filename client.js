@@ -185,6 +185,7 @@
         'gateway.pool.unlockConfirm':
           '确认手动解锁「{tool}」？该工具将被加入当前会话可见集，并计入 token 预算。',
         'gateway.pool.denyConfirm': '确认禁用「{tool}」？该工具将从可见集移除，且不会被自动解锁。',
+        'gateway.pool.undenyConfirm': '确认取消禁用「{tool}」？',
         'gateway.pool.unlock.done': '已解锁 {tool}',
         'gateway.pool.deny.done': '已禁用 {tool}',
         'gateway.pool.undeny.done': '已取消禁用 {tool}',
@@ -253,6 +254,18 @@
         'gateway.config.mode.dispatchProxyNote':
           'dispatch-proxy 为 v2.0 预留，当前按 scope-restrict 执行',
         'gateway.config.warning.restartRequired': '已保存；工作空间存储目录变更需重启宿主后生效',
+        'gateway.config.loadError': '配置刷新失败：{code}',
+        'gateway.config.retry': '重试',
+        'gateway.config.idleDemoteNote': '0 表示不启用；正数须在 14–90 之间',
+        'gateway.config.baseToolsLimit': '常驻候选最多 {max} 个',
+        'gateway.config.numberInvalid': '{field} 须为 {min}–{max} 的{kind}',
+        'gateway.config.numberKind.integer': '整数',
+        'gateway.config.numberKind.number': '数字',
+        'gateway.ws.scope.limit': '{kind} 已达上限（{max}）',
+        'gateway.ws.scope.kind.plugins': '允许的插件',
+        'gateway.ws.scope.kind.tools': '允许的工具',
+        'gateway.ws.scope.kind.tags': '允许的标签',
+        'gateway.ws.scope.unmatched': '未匹配',
         'gateway.common.none': '无',
         'gateway.common.on': '开启',
         'gateway.common.off': '关闭',
@@ -417,6 +430,7 @@
           'Unlock "{tool}" manually? It joins the active set and consumes token budget.',
         'gateway.pool.denyConfirm':
           'Deny "{tool}"? It is removed from the active set and will not auto-unlock.',
+        'gateway.pool.undenyConfirm': 'Lift the manual deny on "{tool}"?',
         'gateway.pool.unlock.done': 'Unlocked {tool}',
         'gateway.pool.deny.done': 'Denied {tool}',
         'gateway.pool.undeny.done': 'Undenied {tool}',
@@ -488,6 +502,18 @@
           'dispatch-proxy is reserved for v2.0 and currently executes as scope-restrict',
         'gateway.config.warning.restartRequired':
           'Saved; restart the host to apply the workspace store directory change',
+        'gateway.config.loadError': 'Config refresh failed: {code}',
+        'gateway.config.retry': 'Retry',
+        'gateway.config.idleDemoteNote': '0 disables; positive values must be 14–90',
+        'gateway.config.baseToolsLimit': 'At most {max} base candidates',
+        'gateway.config.numberInvalid': '{field} must be a {kind} between {min} and {max}',
+        'gateway.config.numberKind.integer': 'integer',
+        'gateway.config.numberKind.number': 'number',
+        'gateway.ws.scope.limit': '{kind} limit reached ({max})',
+        'gateway.ws.scope.kind.plugins': 'Allowed plugins',
+        'gateway.ws.scope.kind.tools': 'Allowed tools',
+        'gateway.ws.scope.kind.tags': 'Allowed tags',
+        'gateway.ws.scope.unmatched': 'unmatched',
         'gateway.common.none': 'None',
         'gateway.common.on': 'On',
         'gateway.common.off': 'Off',
@@ -1147,6 +1173,7 @@
 .tg-field-label { color: var(--dsw-text-2, #57606a); }
 .tg-diff-add { color: var(--dsw-color-success, #1a7f37); }
 .tg-diff-del { color: var(--dsw-color-danger, #cf222e); }
+.tg-btn:focus-visible, .tg-ws-pill:focus-visible, .tg-seg-btn:focus-visible, .tg-input:focus-visible, .tg-select:focus-visible, .tg-vrow:focus-visible, .tg-chip input:focus-visible { outline: 2px solid var(--dsw-color-accent, #0969da); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) { .tg-progress-fill, .tg-skeleton { transition: none; animation: none; } }
 @media (max-width: 720px) {
   .tg-root { padding: 12px 12px 96px; }
@@ -1159,11 +1186,15 @@
 @media (max-width: 480px) {
   .tg-header { gap: 6px; }
   .tg-session-select, .tg-select { max-width: 100%; }
+  .tg-vrow-tokens { display: none; }
+  .tg-modal { width: 96vw; }
   .tg-toast-host { left: 8px; right: 8px; bottom: 8px; }
   .tg-toast { max-width: none; }
 }
 `
-    /** 注入面板样式（幂等）；返回清理函数（宿主卸载时移除）。 */
+    /** v1.10：按 style 元素引用计数，多个挂载点或重复 cleanup 不会误删全局样式。 */
+    var styleRefs = /* @__PURE__ */ new WeakMap()
+    /** 注入面板样式（幂等）；返回幂等清理函数（宿主卸载时释放本引用）。 */
     function ensureStyles() {
       if (typeof document === 'undefined') return () => void 0
       let style = document.getElementById(STYLE_ID)
@@ -1173,9 +1204,20 @@
         style.textContent = CSS
         document.head.appendChild(style)
       }
+      const el = style
+      styleRefs.set(el, (styleRefs.get(el) ?? 0) + 1)
+      let released = false
       return () => {
+        if (released) return
+        released = true
+        const next = (styleRefs.get(el) ?? 1) - 1
+        if (next > 0) {
+          styleRefs.set(el, next)
+          return
+        }
+        styleRefs.delete(el)
         try {
-          style?.remove()
+          el.remove()
         } catch {}
       }
     }
@@ -1237,6 +1279,7 @@
       const [cfg, setCfg] = useS(null)
       const [cfgErr, setCfgErr] = useS(null)
       const [retryIn, setRetryIn] = useS(0)
+      const [localKey, setLocalKey] = useS(0)
       useE(() => {
         const ctrl = new AbortController()
         apiGet(API.config, { signal: ctrl.signal })
@@ -1248,7 +1291,7 @@
             if (!isAborted(err)) setCfgErr(errorText(err).code)
           })
         return () => ctrl.abort()
-      }, [refreshKey])
+      }, [refreshKey, localKey])
       useE(() => {
         const ms = status.gateway.degradedRetryInMs
         if (!ms || ms <= 0) {
@@ -1512,7 +1555,24 @@
                   },
                   t('gateway.overview.budget.noData'),
                 ),
-            cfgErr ? h(ErrorBox, { code: cfgErr }) : null,
+            cfgErr
+              ? h(
+                  'div',
+                  {
+                    key: 'cfgerr',
+                    className: 'tg-row-actions',
+                  },
+                  h(ErrorBox, { code: cfgErr }),
+                  h(
+                    Button,
+                    {
+                      variant: 'default',
+                      onClick: () => setLocalKey((k) => k + 1),
+                    },
+                    t('gateway.config.retry'),
+                  ),
+                )
+              : null,
           ),
           h(
             Card,
@@ -1588,6 +1648,10 @@
       NOT_REGISTERED: {
         zh: '工具未注册',
         en: 'Tool not registered',
+      },
+      NOT_ACTIVE: {
+        zh: '未在会话可见集（未解锁）',
+        en: 'Not active in this session',
       },
       UNAVAILABLE: {
         zh: '工具暂不可用',
@@ -1725,6 +1789,10 @@
         zh: '切换工作空间',
         en: 'Workspace switched',
       },
+      unmanaged_reconcile: {
+        zh: '未纳管工具收敛',
+        en: 'Unmanaged tool reconciled',
+      },
       'GW-E-301': {
         zh: '工具在当前作用域不可见',
         en: 'Tool not visible in current scope',
@@ -1848,6 +1916,112 @@
       if (!label) return code
       return `${getLocale() === 'en' ? label.en : label.zh}（${code}）`
     }
+    // src/shared/limits.ts
+    var CONFIG_LIMITS = {
+      baseToolsMax: 100,
+      maxPoolTools: {
+        min: 1,
+        max: 2e3,
+      },
+      maxBaseTools: {
+        min: 0,
+        max: 100,
+      },
+      maxActiveTools: {
+        min: 1,
+        max: 200,
+      },
+      maxActiveTokens: {
+        min: 500,
+        max: 1e5,
+      },
+      maxUnlockPerStep: {
+        min: 1,
+        max: 10,
+      },
+      tokenWarnRatio: {
+        min: 0.5,
+        max: 1,
+      },
+      autoUnlockThreshold: {
+        min: 0.5,
+        max: 1,
+      },
+      unlockCooldownSteps: {
+        min: 0,
+        max: 10,
+      },
+      debounceMs: {
+        min: 50,
+        max: 2e3,
+      },
+      maxSessions: {
+        min: 8,
+        max: 256,
+      },
+      audit: {
+        retentionDays: {
+          min: 1,
+          max: 90,
+        },
+        maxEntries: {
+          min: 100,
+          max: 1e4,
+        },
+      },
+      metrics: {
+        stepBufferSize: {
+          min: 100,
+          max: 1e4,
+        },
+        churnWarnPer20Steps: {
+          min: 1,
+          max: 20,
+        },
+      },
+      workspace: {
+        maxWorkspaces: {
+          min: 1,
+          max: 128,
+        },
+        maxPinnedTools: {
+          min: 1,
+          max: 64,
+        },
+        maxDeniedTools: {
+          min: 16,
+          max: 512,
+        },
+        autoPull: {
+          minCalls: {
+            min: 1,
+            max: 50,
+          },
+          minSessions: {
+            min: 2,
+            max: 20,
+          },
+          windowDays: {
+            min: 7,
+            max: 30,
+          },
+          cooldownDays: {
+            min: 1,
+            max: 30,
+          },
+          maxPerWeek: {
+            min: 0,
+            max: 10,
+          },
+          /** 0 表示不启用闲置降级；正数须落在 14..90。 */
+          idleDemoteDays: {
+            min: 0,
+            max: 90,
+            minPositive: 14,
+          },
+        },
+      },
+    }
     // src/client/pages/Workspaces.ts
     /**
      * 工作空间页（v1.3/v1.4）：选择器、继承/自定义、按插件分组三态矩阵（虚拟滚动 + 全键盘）、
@@ -1858,10 +2032,16 @@
       maxDenied: 256,
       maxActiveTools: 60,
       maxActiveTokens: 12e3,
+      maxBaseTools: 24,
+      allowEmptyBase: true,
+      baseTools: [],
       applyMode: 'next-session',
     }
     var ROW_H = 36
     var VIEWPORT_H = 480
+    function cmpStr(a, b) {
+      return a < b ? -1 : a > b ? 1 : 0
+    }
     function emptyScope() {
       return {
         restrict: false,
@@ -1885,19 +2065,25 @@
       }
     }
     function draftFromDetail(d) {
-      const scope = d.scope
+      const saved = d.saved
+      const scopeSrc = saved?.scope ?? d.scope
+      const scope = scopeSrc
         ? {
-            restrict: d.scope.restrict === true,
-            allowPlugins: [...(d.scope.allowPlugins ?? [])],
-            allowTools: [...(d.scope.allowTools ?? [])],
-            allowTags: [...(d.scope.allowTags ?? [])],
+            restrict: scopeSrc.restrict === true,
+            allowPlugins: [...(scopeSrc.allowPlugins ?? [])],
+            allowTools: [...(scopeSrc.allowTools ?? [])],
+            allowTags: [...(scopeSrc.allowTags ?? [])],
           }
         : emptyScope()
       return {
         mode: d.mode,
         scope,
-        pinned: d.tools.filter((x) => x.state === 'pinned').map((x) => x.name),
-        denied: d.tools.filter((x) => x.state === 'denied').map((x) => x.name),
+        pinned: saved
+          ? [...saved.pinned]
+          : d.tools.filter((x) => x.state === 'pinned').map((x) => x.name),
+        denied: saved
+          ? [...saved.denied]
+          : d.tools.filter((x) => x.state === 'denied').map((x) => x.name),
         autoPullMode: d.autoPull.mode,
       }
     }
@@ -1942,16 +2128,26 @@
       if (tool.pluginId !== null && scope.allowPlugins.includes(tool.pluginId)) return true
       return tool.tags.some((tag) => scope.allowTags.includes(tag))
     }
-    /** 与网关 workspace/view.ts 的 projectPreview 同构的本地预览（纯函数，不落盘）。 */
+    /**
+     * 与网关 workspace/view.ts + policy/base.ts 同构的本地预览（纯函数，不落盘）。
+     * v1.10：对齐 denied 排除、resolveBase（显式顺序 + hint 候选 + 截断 + allowEmptyBase 兜底）与预算语义。
+     */
     function computePreview(detail, draft, limits) {
       const tools = detail.tools
       const byName = new Map(tools.map((x) => [x.name, x]))
-      const inherit = draft.mode !== 'custom'
-      const effScope = inherit ? emptyScope() : draft.scope
-      const denied = new Set(inherit ? [] : draft.denied)
+      const active = draft.mode === 'custom'
+      const effScope = active ? draft.scope : emptyScope()
+      const denied = new Set(active ? draft.denied : [])
       const conflicts = []
+      const allowedNames = /* @__PURE__ */ new Set()
+      for (const tool of tools) {
+        if (!tool.available) continue
+        if (active && denied.has(tool.name)) continue
+        if (!inDraftScope(tool, effScope)) continue
+        allowedNames.add(tool.name)
+      }
       const pinnedEff = []
-      if (!inherit)
+      if (active)
         for (const name of draft.pinned) {
           const tool = byName.get(name)
           if (!tool) {
@@ -1984,17 +2180,42 @@
           }
           if (!pinnedEff.includes(name)) pinnedEff.push(name)
         }
+      const explicit = Array.from(new Set(limits.baseTools)).filter((n) => byName.has(n))
+      const explicitSet = new Set(explicit)
+      const hinted = tools
+        .filter(
+          (t) =>
+            !explicitSet.has(t.name) &&
+            t.managed &&
+            t.baseCandidate === true &&
+            !t.tags.includes('destructive'),
+        )
+        .sort((a, b) => cmpStr(a.pluginId ?? '', b.pluginId ?? '') || cmpStr(a.name, b.name))
+      const ordered = Array.from(
+        /* @__PURE__ */ new Set([...explicit, ...hinted.map((r) => r.name)]),
+      )
+      const baseSet = []
+      for (const name of ordered) {
+        const tool = byName.get(name)
+        if (!tool) continue
+        if (!tool.available) continue
+        if (baseSet.length >= limits.maxBaseTools) continue
+        baseSet.push(name)
+      }
+      if (baseSet.length === 0 && !limits.allowEmptyBase)
+        for (const tool of tools) {
+          if (baseSet.length >= limits.maxBaseTools) break
+          if (tool.available) baseSet.push(tool.name)
+        }
       const seen = new Set(pinnedEff)
       const seed = [...pinnedEff]
-      let baseCount = 0
-      for (const tool of tools) {
-        if (tool.baseCandidate !== true || !tool.available) continue
-        if (!inDraftScope(tool, effScope)) continue
-        if (seen.has(tool.name)) continue
-        seed.push(tool.name)
-        seen.add(tool.name)
-        baseCount += 1
+      for (const name of baseSet) {
+        if (seen.has(name)) continue
+        if (!allowedNames.has(name)) continue
+        seed.push(name)
+        seen.add(name)
       }
+      const baseCount = seed.length - pinnedEff.length
       const seedTokens = seed.reduce((sum, name) => sum + (byName.get(name)?.tokens ?? 0), 0)
       const allTokens = tools.reduce((sum, tool) => sum + (tool.tokens ?? 0), 0)
       if (seed.length > limits.maxActiveTools || seedTokens > limits.maxActiveTokens)
@@ -2002,33 +2223,32 @@
           tool: '*',
           code: 'WORKSPACE_PINNED_OVER_BUDGET',
         })
-      const allowedCount = tools.filter(
-        (tool) => tool.available && inDraftScope(tool, effScope),
-      ).length
-      const eligibleCount = Math.max(0, allowedCount - pinnedEff.length - baseCount)
+      const eligibleCount = Math.max(0, allowedNames.size - pinnedEff.length - baseCount)
       let unmatched = {
         plugins: [],
         tools: [],
         tags: [],
       }
-      if (!inherit && draft.scope.restrict) {
+      if (active && draft.scope.restrict) {
         const pluginIds = /* @__PURE__ */ new Set()
         const tags = /* @__PURE__ */ new Set()
         for (const tool of tools) {
           if (tool.pluginId) pluginIds.add(tool.pluginId)
           for (const tag of tool.tags) tags.add(tag)
         }
+        const uniq = (arr) => Array.from(new Set(arr))
         unmatched = {
-          plugins: draft.scope.allowPlugins.filter((p) => !pluginIds.has(p)),
-          tools: draft.scope.allowTools.filter((n) => !byName.has(n)),
-          tags: draft.scope.allowTags.filter((tag) => !tags.has(tag)),
+          plugins: uniq(draft.scope.allowPlugins).filter((p) => !pluginIds.has(p)),
+          tools: uniq(draft.scope.allowTools).filter((n) => !byName.has(n)),
+          tags: uniq(draft.scope.allowTags).filter((tag) => !tags.has(tag)),
         }
       }
+      const deniedCount = active
+        ? tools.filter((tool) => denied.has(tool.name) && tool.available).length
+        : 0
       return {
         pinnedCount: pinnedEff.length,
-        deniedCount: inherit
-          ? 0
-          : tools.filter((tool) => denied.has(tool.name) && tool.available).length,
+        deniedCount,
         eligibleCount,
         seedCount: seed.length,
         seedTokens,
@@ -2093,9 +2313,12 @@
       const [confirmDelete, setConfirmDelete] = useS(false)
       const [focusIdx, setFocusIdx] = useS(0)
       const [scrollTop, setScrollTop] = useS(0)
+      const [followFocus, setFollowFocus] = useS(true)
       const [serverPreview, setServerPreview] = useS(null)
       const listRef = useR(null)
       const loadedRef = useR(false)
+      const savingRef = useR(false)
+      const busySugRef = useR(false)
       const dirty = useM(
         () =>
           draft !== null && baseline !== null && JSON.stringify(draft) !== JSON.stringify(baseline),
@@ -2114,16 +2337,18 @@
             const w = typeof c.workspace === 'object' && c.workspace !== null ? c.workspace : {}
             const n = (v, fb) => (typeof v === 'number' && Number.isFinite(v) ? v : fb)
             setLimits({
-              maxPinned: Math.min(
-                n(w.maxPinnedTools, DEFAULT_LIMITS.maxPinned),
-                DEFAULT_LIMITS.maxPinned,
-              ),
-              maxDenied: Math.min(
-                n(w.maxDeniedTools, DEFAULT_LIMITS.maxDenied),
-                DEFAULT_LIMITS.maxDenied,
-              ),
+              maxPinned: Math.min(n(w.maxPinnedTools, DEFAULT_LIMITS.maxPinned), 64),
+              maxDenied: Math.min(n(w.maxDeniedTools, DEFAULT_LIMITS.maxDenied), 256),
               maxActiveTools: n(c.maxActiveTools, DEFAULT_LIMITS.maxActiveTools),
               maxActiveTokens: n(c.maxActiveTokens, DEFAULT_LIMITS.maxActiveTokens),
+              maxBaseTools: n(c.maxBaseTools, DEFAULT_LIMITS.maxBaseTools),
+              allowEmptyBase:
+                typeof c.allowEmptyBase === 'boolean'
+                  ? c.allowEmptyBase
+                  : DEFAULT_LIMITS.allowEmptyBase,
+              baseTools: Array.isArray(c.baseTools)
+                ? c.baseTools.filter((v) => typeof v === 'string')
+                : [],
               applyMode: w.applyMode === 'immediate' ? 'immediate' : 'next-session',
             })
           })
@@ -2193,6 +2418,8 @@
         setDraft(d.configured ? cloneDraft(base) : null)
         setConflict(null)
         setFocusIdx(0)
+        setScrollTop(0)
+        setFollowFocus(true)
       }
       const validateDraft = (d) => {
         if (d.mode !== 'custom') return true
@@ -2216,8 +2443,9 @@
         return true
       }
       const save = () => {
-        if (!draft || !detail || saving || conflict !== null) return
+        if (!draft || !detail || savingRef.current || conflict !== null) return
         if (!validateDraft(draft)) return
+        savingRef.current = true
         setSaving(true)
         const idx = detail.index
         const body = patchFromDraft(draft)
@@ -2247,7 +2475,10 @@
             }
             props.notify('error', `${t('gateway.ws.save.failed', { code })} · ${reasonLabel(code)}`)
           })
-          .finally(() => setSaving(false))
+          .finally(() => {
+            savingRef.current = false
+            setSaving(false)
+          })
       }
       const saveRef = useR(save)
       saveRef.current = save
@@ -2272,10 +2503,13 @@
         setDetail(null)
         setDraft(null)
         setBaseline(null)
+        setFocusIdx(0)
+        setScrollTop(0)
+        setFollowFocus(true)
         setSelected(idx)
       }
       const requestSwitch = (idx) => {
-        if (saving || idx === selected) return
+        if (savingRef.current || idx === selected) return
         if (dirty) setPendingSwitch(idx)
         else switchTo(idx)
       }
@@ -2290,8 +2524,10 @@
         })
       }
       const deleteWorkspace = () => {
-        if (!detail || saving) return
+        if (!detail || savingRef.current) return
         setConfirmDelete(false)
+        savingRef.current = true
+        setSaving(true)
         const idx = detail.index
         apiWrite('DELETE', workspacePath(idx), void 0, { ifMatch: baselineRev })
           .then(() => {
@@ -2305,6 +2541,10 @@
             setLocalKey((k) => k + 1)
           })
           .catch((err) => props.notify('error', reasonLabel(errorText(err).code)))
+          .finally(() => {
+            savingRef.current = false
+            setSaving(false)
+          })
       }
       const loadLatest = () => {
         if (!detail) return
@@ -2320,7 +2560,8 @@
             .catch((err) => props.notify('error', reasonLabel(errorText(err).code)))
       }
       const actSuggestion = (tool, action) => {
-        if (!detail || dirty) return
+        if (!detail || dirty || savingRef.current || busySugRef.current) return
+        busySugRef.current = true
         setBusySug(`${action}:${tool}`)
         apiWrite(
           'POST',
@@ -2342,7 +2583,10 @@
             setLocalKey((k) => k + 1)
           })
           .catch((err) => props.notify('error', reasonLabel(errorText(err).code)))
-          .finally(() => setBusySug(null))
+          .finally(() => {
+            busySugRef.current = false
+            setBusySug(null)
+          })
       }
       const setToolState = (name, target) => {
         setDraft((prev) => {
@@ -2386,10 +2630,10 @@
           else map.set(key, [tool])
         }
         return Array.from(map.entries())
-          .sort((a, b) => (a[0] === '' ? '￿' : a[0]).localeCompare(b[0] === '' ? '￿' : b[0]))
+          .sort((a, b) => cmpStr(a[0] === '' ? '￿' : a[0], b[0] === '' ? '￿' : b[0]))
           .map(([plugin, items]) => ({
             plugin,
-            tools: items.sort((a, b) => a.name.localeCompare(b.name)),
+            tools: items.sort((a, b) => cmpStr(a.name, b.name)),
           }))
       }, [tools])
       const pluginIds = useM(() => {
@@ -2428,10 +2672,33 @@
           }
         })
       }
+      const SCOPE_CAPS = {
+        allowPlugins: 64,
+        allowTools: 128,
+        allowTags: 64,
+      }
+      const SCOPE_KINDS = {
+        allowPlugins: 'plugins',
+        allowTools: 'tools',
+        allowTags: 'tags',
+      }
       const toggleScope = (field, value) => {
         setDraft((prev) => {
           if (!prev) return prev
           const cur = prev.scope[field]
+          if (!cur.includes(value)) {
+            const cap = SCOPE_CAPS[field]
+            if (cur.length >= cap) {
+              props.notify(
+                'error',
+                t('gateway.ws.scope.limit', {
+                  kind: t(`gateway.ws.scope.kind.${SCOPE_KINDS[field]}`),
+                  max: cap,
+                }),
+              )
+              return prev
+            }
+          }
           const next = cur.includes(value) ? cur.filter((x) => x !== value) : [...cur, value]
           return {
             ...prev,
@@ -2498,24 +2765,33 @@
           ? serverPreview.data
           : localPreview
       const visibleCount = Math.ceil(VIEWPORT_H / ROW_H) + 10
-      const baseStart = Math.max(0, Math.floor(scrollTop / ROW_H) - 5)
-      const start = Math.max(
-        0,
-        Math.min(baseStart, focusIdx - 3, Math.max(0, rows.length - visibleCount)),
-      )
+      const maxStart = Math.max(0, rows.length - visibleCount)
+      const baseStart = Math.max(0, Math.min(Math.floor(scrollTop / ROW_H) - 5, maxStart))
+      const start = followFocus ? Math.max(0, Math.min(focusIdx - 3, maxStart)) : baseStart
       const end = Math.min(rows.length, start + visibleCount)
       useE(() => {
+        if (!followFocus) return
         const el = listRef.current?.querySelector(`[data-row-index="${focusIdx}"]`)
-        if (el && typeof el.focus === 'function') el.focus()
         if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' })
-      }, [focusIdx])
+        if (
+          el &&
+          typeof document !== 'undefined' &&
+          document.activeElement !== el &&
+          typeof el.focus === 'function'
+        ) {
+          const list = listRef.current
+          if (list && list.contains(document.activeElement)) el.focus()
+        }
+      }, [focusIdx, followFocus])
       const onListKeyDown = (ev) => {
         if (rows.length === 0 || draft === null) return
         if (ev.key === 'ArrowDown') {
           ev.preventDefault()
+          setFollowFocus(true)
           setFocusIdx((i) => Math.min(rows.length - 1, i + 1))
         } else if (ev.key === 'ArrowUp') {
           ev.preventDefault()
+          setFollowFocus(true)
           setFocusIdx((i) => Math.max(0, i - 1))
         } else if (ev.key === ' ' || ev.key === 'Enter') {
           const row = rows[focusIdx]
@@ -2666,6 +2942,29 @@
               ),
             )
           : null
+        const scopePlugins = Array.from(
+          /* @__PURE__ */ new Set([...pluginIds, ...d.scope.allowPlugins]),
+        ).sort()
+        const scopeTools = Array.from(
+          /* @__PURE__ */ new Set([...allToolNames, ...d.scope.allowTools]),
+        ).sort()
+        const scopeTags = Array.from(
+          /* @__PURE__ */ new Set([...allTags, ...d.scope.allowTags]),
+        ).sort()
+        const pluginSet = new Set(pluginIds)
+        const toolSet = new Set(allToolNames)
+        const tagSet = new Set(allTags)
+        const scopeChip = (value, matched) => [
+          h('span', { key: 'v' }, value),
+          matched
+            ? null
+            : h(
+                'span',
+                { key: 'u' },
+                ' ',
+                h(Badge, { kind: 'warning' }, t('gateway.ws.scope.unmatched')),
+              ),
+        ]
         const scopeBlock = h(
           'details',
           {
@@ -2713,7 +3012,7 @@
             h(
               'div',
               { className: 'tg-chips' },
-              pluginIds.map((id) =>
+              scopePlugins.map((id) =>
                 h(
                   'label',
                   {
@@ -2725,7 +3024,7 @@
                     checked: d.scope.allowPlugins.includes(id),
                     onChange: () => toggleScope('allowPlugins', id),
                   }),
-                  id,
+                  ...scopeChip(id, pluginSet.has(id)),
                 ),
               ),
             ),
@@ -2743,7 +3042,7 @@
                   overflow: 'auto',
                 },
               },
-              allToolNames.map((n) =>
+              scopeTools.map((n) =>
                 h(
                   'label',
                   {
@@ -2755,7 +3054,7 @@
                     checked: d.scope.allowTools.includes(n),
                     onChange: () => toggleScope('allowTools', n),
                   }),
-                  n,
+                  ...scopeChip(n, toolSet.has(n)),
                 ),
               ),
             ),
@@ -2767,7 +3066,7 @@
             h(
               'div',
               { className: 'tg-chips' },
-              allTags.map((tag) =>
+              scopeTags.map((tag) =>
                 h(
                   'label',
                   {
@@ -2779,7 +3078,7 @@
                     checked: d.scope.allowTags.includes(tag),
                     onChange: () => toggleScope('allowTags', tag),
                   }),
-                  tag,
+                  ...scopeChip(tag, tagSet.has(tag)),
                 ),
               ),
             ),
@@ -2799,7 +3098,10 @@
                 role: 'row',
                 'data-row-index': i,
                 tabIndex: i === focusIdx ? 0 : -1,
-                onFocus: () => setFocusIdx(i),
+                onFocus: () => {
+                  setFocusIdx(i)
+                  setFollowFocus(true)
+                },
                 style,
               },
               h(
@@ -2850,6 +3152,7 @@
                 onClick: (ev) => {
                   ev.stopPropagation()
                   if (d.mode !== 'custom') return
+                  setFollowFocus(true)
                   setFocusIdx(i)
                   setToolState(tool.name, target)
                 },
@@ -2865,7 +3168,10 @@
               role: 'row',
               'data-row-index': i,
               tabIndex: i === focusIdx ? 0 : -1,
-              onFocus: () => setFocusIdx(i),
+              onFocus: () => {
+                setFocusIdx(i)
+                setFollowFocus(true)
+              },
               style,
             },
             h(
@@ -2929,7 +3235,7 @@
                       key: 'acc',
                       type: 'button',
                       className: 'tg-btn tg-btn--ghost',
-                      disabled: dirty || busySug !== null,
+                      disabled: dirty || saving || busySug !== null,
                       title: dirty ? t('gateway.ws.save.paused') : void 0,
                       onClick: (ev) => {
                         ev.stopPropagation()
@@ -2944,7 +3250,7 @@
                       key: 'dis',
                       type: 'button',
                       className: 'tg-btn tg-btn--ghost',
-                      disabled: dirty || busySug !== null,
+                      disabled: dirty || saving || busySug !== null,
                       title: dirty ? t('gateway.ws.save.paused') : void 0,
                       onClick: (ev) => {
                         ev.stopPropagation()
@@ -3160,7 +3466,10 @@
                     'aria-label': t('gateway.ws.col.name'),
                     'aria-rowcount': rows.length,
                     tabIndex: -1,
-                    onScroll: (ev) => setScrollTop(ev.currentTarget.scrollTop),
+                    onScroll: (ev) => {
+                      setScrollTop(ev.currentTarget.scrollTop)
+                      setFollowFocus(false)
+                    },
                     onKeyDown: onListKeyDown,
                   },
                   h(
@@ -3453,6 +3762,8 @@
       const [confirm, setConfirm] = useS(null)
       const [drawer, setDrawer] = useS(null)
       const requestSeq = useR(0)
+      const explainCtrlRef = useR(null)
+      const busyRef = useR(false)
       const rowRefs = useR(/* @__PURE__ */ new Map())
       useE(() => {
         const ctrl = new AbortController()
@@ -3484,11 +3795,28 @@
       }, [entries, q, stateFilter])
       const visible = filtered.slice(0, shown)
       const refresh = () => setLocalKey((k) => k + 1)
+      const closeDrawer = () => {
+        requestSeq.current += 1
+        explainCtrlRef.current?.abort()
+        explainCtrlRef.current = null
+        setDrawer(null)
+      }
+      useE(() => {
+        closeDrawer()
+        return () => {
+          requestSeq.current += 1
+          explainCtrlRef.current?.abort()
+          explainCtrlRef.current = null
+        }
+      }, [props.sessionIdx])
       const openExplain = (tool) => {
         if (props.sessionIdx === '') {
           props.notify('error', t('gateway.pool.needSession'))
           return
         }
+        explainCtrlRef.current?.abort()
+        const ctrl = new AbortController()
+        explainCtrlRef.current = ctrl
         const seq = requestSeq.current + 1
         requestSeq.current = seq
         setDrawer({
@@ -3499,9 +3827,10 @@
         })
         apiGet(
           `${API.explain}?session=${encodeURIComponent(props.sessionIdx)}&tool=${encodeURIComponent(tool)}`,
+          { signal: ctrl.signal },
         )
           .then((ex) => {
-            if (requestSeq.current === seq)
+            if (requestSeq.current === seq && !ctrl.signal.aborted)
               setDrawer({
                 tool,
                 loading: false,
@@ -3510,7 +3839,7 @@
               })
           })
           .catch((err) => {
-            if (requestSeq.current === seq)
+            if (requestSeq.current === seq && !ctrl.signal.aborted)
               setDrawer({
                 tool,
                 loading: false,
@@ -3520,10 +3849,12 @@
           })
       }
       const runAction = (kind, tool) => {
+        if (busyRef.current) return
         if (props.sessionIdx === '') {
           props.notify('error', t('gateway.pool.needSession'))
           return
         }
+        busyRef.current = true
         setBusy(`${kind}:${tool}`)
         apiWrite('POST', kind === 'unlock' ? API.unlock : kind === 'deny' ? API.deny : API.undeny, {
           session: props.sessionIdx,
@@ -3539,48 +3870,57 @@
                     : 'gateway.pool.undeny.done'
               props.notify('success', t(key, { tool }))
               refresh()
+              if (drawer !== null) closeDrawer()
             } else props.notify('error', reasonLabel(res.code ?? 'GW-E-501'))
           })
           .catch((err) => props.notify('error', reasonLabel(errorText(err).code)))
-          .finally(() => setBusy(null))
+          .finally(() => {
+            busyRef.current = false
+            setBusy(null)
+          })
       }
       const confirmText = confirm
         ? confirm.kind === 'unlock'
           ? t('gateway.pool.unlockConfirm', { tool: confirm.tool })
-          : t('gateway.pool.denyConfirm', { tool: confirm.tool })
+          : confirm.kind === 'deny'
+            ? t('gateway.pool.denyConfirm', { tool: confirm.tool })
+            : t('gateway.pool.undenyConfirm', { tool: confirm.tool })
         : ''
       const drawerActions = []
       if (drawer?.explain) {
         const ex = drawer.explain
-        if (ex.state !== 'active')
+        const entry = entries?.find((e) => e.name === ex.tool)
+        const wsDenied = ex.blocked?.code === 'WORKSPACE_DENIED' || entry?.deniedBy === 'workspace'
+        const wsBlocked = wsDenied || ex.blocked?.code === 'WORKSPACE_SCOPE_BLOCKED'
+        if (ex.state !== 'active' && ex.state !== 'denied' && !wsBlocked)
           drawerActions.push({
             label: t('gateway.action.unlock'),
             variant: 'primary',
             onClick: () => {
-              setDrawer(null)
+              closeDrawer()
               setConfirm({
                 kind: 'unlock',
                 tool: ex.tool,
               })
             },
           })
-        if (ex.state === 'denied')
+        if (ex.state === 'denied' && !wsDenied)
           drawerActions.push({
             label: t('gateway.action.undeny'),
             onClick: () => {
-              setDrawer(null)
+              closeDrawer()
               setConfirm({
                 kind: 'undeny',
                 tool: ex.tool,
               })
             },
           })
-        else
+        else if (ex.state !== 'denied')
           drawerActions.push({
             label: t('gateway.action.deny'),
             variant: 'danger',
             onClick: () => {
-              setDrawer(null)
+              closeDrawer()
               setConfirm({
                 kind: 'deny',
                 tool: ex.tool,
@@ -3729,7 +4069,13 @@
                             null,
                             h(
                               Badge,
-                              { kind: stateKind(e.state) },
+                              {
+                                kind: stateKind(e.state),
+                                title:
+                                  e.deniedBy === 'workspace'
+                                    ? reasonLabel('WORKSPACE_DENIED')
+                                    : void 0,
+                              },
                               t(`gateway.pool.state.${e.state}`),
                             ),
                           ),
@@ -3761,7 +4107,7 @@
                                 },
                                 t('gateway.action.why'),
                               ),
-                              e.state !== 'active'
+                              e.state !== 'active' && e.state !== 'denied'
                                 ? h(
                                     Button,
                                     {
@@ -3777,7 +4123,7 @@
                                     t('gateway.action.unlock'),
                                   )
                                 : null,
-                              e.state === 'denied'
+                              e.state === 'denied' && e.deniedBy !== 'workspace'
                                 ? h(
                                     Button,
                                     {
@@ -3792,7 +4138,9 @@
                                     },
                                     t('gateway.action.undeny'),
                                   )
-                                : h(
+                                : null,
+                              e.state !== 'denied'
+                                ? h(
                                     Button,
                                     {
                                       key: 'deny',
@@ -3805,7 +4153,8 @@
                                         }),
                                     },
                                     t('gateway.action.deny'),
-                                  ),
+                                  )
+                                : null,
                             ),
                           ),
                         ),
@@ -3853,7 +4202,7 @@
               error: drawer.error,
               explain: drawer.explain,
               actions: drawerActions,
-              onClose: () => setDrawer(null),
+              onClose: closeDrawer,
             })
           : null,
       )
@@ -4196,111 +4545,7 @@
     }
     // src/client/pages/Config.ts
     /** 配置页：分组展示 + 结构化编辑（数值范围 / 枚举 / 布尔 / 常驻集多选），If-Match 并发保存。 */
-    var L = {
-      baseToolsMax: 100,
-      maxPoolTools: {
-        min: 1,
-        max: 2e3,
-      },
-      maxBaseTools: {
-        min: 0,
-        max: 100,
-      },
-      maxActiveTools: {
-        min: 1,
-        max: 200,
-      },
-      maxActiveTokens: {
-        min: 500,
-        max: 1e5,
-      },
-      maxUnlockPerStep: {
-        min: 1,
-        max: 10,
-      },
-      tokenWarnRatio: {
-        min: 0.5,
-        max: 1,
-      },
-      autoUnlockThreshold: {
-        min: 0.5,
-        max: 1,
-      },
-      unlockCooldownSteps: {
-        min: 0,
-        max: 10,
-      },
-      debounceMs: {
-        min: 50,
-        max: 2e3,
-      },
-      maxSessions: {
-        min: 8,
-        max: 256,
-      },
-      audit: {
-        retentionDays: {
-          min: 1,
-          max: 90,
-        },
-        maxEntries: {
-          min: 100,
-          max: 1e4,
-        },
-      },
-      metrics: {
-        stepBufferSize: {
-          min: 100,
-          max: 1e4,
-        },
-        churnWarnPer20Steps: {
-          min: 1,
-          max: 20,
-        },
-      },
-      workspace: {
-        maxWorkspaces: {
-          min: 1,
-          max: 128,
-        },
-        maxPinnedTools: {
-          min: 1,
-          max: 64,
-        },
-        maxDeniedTools: {
-          min: 16,
-          max: 512,
-        },
-        autoPull: {
-          minCalls: {
-            min: 1,
-            max: 50,
-          },
-          minSessions: {
-            min: 2,
-            max: 20,
-          },
-          windowDays: {
-            min: 7,
-            max: 30,
-          },
-          cooldownDays: {
-            min: 1,
-            max: 30,
-          },
-          maxPerWeek: {
-            min: 0,
-            max: 10,
-          },
-          /** 0 表示不启用闲置降级；正数须落在 14..90。 */
-          idleDemoteDays: {
-            min: 0,
-            max: 90,
-            minPositive: 14,
-          },
-        },
-      },
-    }
+    var L = CONFIG_LIMITS
     function getPath(obj, path) {
       let cur = obj
       for (const key of path.split('.')) {
@@ -4326,6 +4571,215 @@
       cur[parts[parts.length - 1]] = value
       return next
     }
+    var NUM_SPECS = [
+      {
+        path: 'maxPoolTools',
+        min: L.maxPoolTools.min,
+        max: L.maxPoolTools.max,
+        integer: true,
+      },
+      {
+        path: 'maxBaseTools',
+        min: L.maxBaseTools.min,
+        max: L.maxBaseTools.max,
+        integer: true,
+      },
+      {
+        path: 'maxActiveTools',
+        min: L.maxActiveTools.min,
+        max: L.maxActiveTools.max,
+        integer: true,
+      },
+      {
+        path: 'maxActiveTokens',
+        min: L.maxActiveTokens.min,
+        max: L.maxActiveTokens.max,
+        integer: true,
+      },
+      {
+        path: 'maxUnlockPerStep',
+        min: L.maxUnlockPerStep.min,
+        max: L.maxUnlockPerStep.max,
+        integer: true,
+      },
+      {
+        path: 'tokenWarnRatio',
+        min: L.tokenWarnRatio.min,
+        max: L.tokenWarnRatio.max,
+        integer: false,
+      },
+      {
+        path: 'autoUnlockThreshold',
+        min: L.autoUnlockThreshold.min,
+        max: L.autoUnlockThreshold.max,
+        integer: false,
+      },
+      {
+        path: 'unlockCooldownSteps',
+        min: L.unlockCooldownSteps.min,
+        max: L.unlockCooldownSteps.max,
+        integer: true,
+      },
+      {
+        path: 'debounceMs',
+        min: L.debounceMs.min,
+        max: L.debounceMs.max,
+        integer: true,
+      },
+      {
+        path: 'maxSessions',
+        min: L.maxSessions.min,
+        max: L.maxSessions.max,
+        integer: true,
+      },
+      {
+        path: 'audit.retentionDays',
+        min: L.audit.retentionDays.min,
+        max: L.audit.retentionDays.max,
+        integer: true,
+      },
+      {
+        path: 'audit.maxEntries',
+        min: L.audit.maxEntries.min,
+        max: L.audit.maxEntries.max,
+        integer: true,
+      },
+      {
+        path: 'metrics.stepBufferSize',
+        min: L.metrics.stepBufferSize.min,
+        max: L.metrics.stepBufferSize.max,
+        integer: true,
+      },
+      {
+        path: 'metrics.churnWarnPer20Steps',
+        min: L.metrics.churnWarnPer20Steps.min,
+        max: L.metrics.churnWarnPer20Steps.max,
+        integer: true,
+      },
+      {
+        path: 'workspace.maxWorkspaces',
+        min: L.workspace.maxWorkspaces.min,
+        max: L.workspace.maxWorkspaces.max,
+        integer: true,
+      },
+      {
+        path: 'workspace.maxPinnedTools',
+        min: L.workspace.maxPinnedTools.min,
+        max: L.workspace.maxPinnedTools.max,
+        integer: true,
+      },
+      {
+        path: 'workspace.maxDeniedTools',
+        min: L.workspace.maxDeniedTools.min,
+        max: L.workspace.maxDeniedTools.max,
+        integer: true,
+      },
+      {
+        path: 'workspace.autoPull.minCalls',
+        min: L.workspace.autoPull.minCalls.min,
+        max: L.workspace.autoPull.minCalls.max,
+        integer: true,
+      },
+      {
+        path: 'workspace.autoPull.minSessions',
+        min: L.workspace.autoPull.minSessions.min,
+        max: L.workspace.autoPull.minSessions.max,
+        integer: true,
+      },
+      {
+        path: 'workspace.autoPull.windowDays',
+        min: L.workspace.autoPull.windowDays.min,
+        max: L.workspace.autoPull.windowDays.max,
+        integer: true,
+      },
+      {
+        path: 'workspace.autoPull.cooldownDays',
+        min: L.workspace.autoPull.cooldownDays.min,
+        max: L.workspace.autoPull.cooldownDays.max,
+        integer: true,
+      },
+      {
+        path: 'workspace.autoPull.maxPerWeek',
+        min: L.workspace.autoPull.maxPerWeek.min,
+        max: L.workspace.autoPull.maxPerWeek.max,
+        integer: true,
+      },
+      {
+        path: 'workspace.autoPull.idleDemoteDays',
+        min: L.workspace.autoPull.idleDemoteDays.min,
+        max: L.workspace.autoPull.idleDemoteDays.max,
+        integer: true,
+        positiveMin: L.workspace.autoPull.idleDemoteDays.minPositive,
+      },
+    ]
+    /**
+     * v1.10：输入期间允许数值字段承载原始字符串（修复受控 number 输入无法键入小数/清空的问题），
+     * 保存前统一解析为数字并做范围/整数/0-or-minPositive 校验；返回错误路径不拼接用户输入以外的内容。
+     */
+    function normalizeNumberDraft(draft) {
+      let next = draft
+      for (const spec of NUM_SPECS) {
+        const raw = getPath(draft, spec.path)
+        let n
+        if (typeof raw === 'number' && Number.isFinite(raw)) n = raw
+        else if (typeof raw === 'string' && raw.trim() !== '' && Number.isFinite(Number(raw)))
+          n = Number(raw)
+        else
+          return {
+            ok: false,
+            error: `${spec.path}: ${t('gateway.config.numberInvalid', {
+              field: spec.path,
+              min: spec.min,
+              max: spec.max,
+              kind: t(
+                spec.integer
+                  ? 'gateway.config.numberKind.integer'
+                  : 'gateway.config.numberKind.number',
+              ),
+            })}`,
+          }
+        if (spec.integer && !Number.isInteger(n))
+          return {
+            ok: false,
+            error: `${spec.path}: ${t('gateway.config.numberInvalid', {
+              field: spec.path,
+              min: spec.min,
+              max: spec.max,
+              kind: t('gateway.config.numberKind.integer'),
+            })}`,
+          }
+        if (n < spec.min || n > spec.max)
+          return {
+            ok: false,
+            error: `${spec.path}: ${t('gateway.config.numberInvalid', {
+              field: spec.path,
+              min: spec.min,
+              max: spec.max,
+              kind: t(
+                spec.integer
+                  ? 'gateway.config.numberKind.integer'
+                  : 'gateway.config.numberKind.number',
+              ),
+            })}`,
+          }
+        if (spec.positiveMin !== void 0 && n > 0 && n < spec.positiveMin)
+          return {
+            ok: false,
+            error: `${spec.path}: 0 ${t('gateway.common.off')} / ${spec.positiveMin}–${spec.max}`,
+          }
+        if (typeof raw !== 'number' || raw !== n) next = setPath(next, spec.path, n)
+      }
+      const baseTools = getPath(next, 'baseTools')
+      if (Array.isArray(baseTools) && baseTools.length > L.baseToolsMax)
+        return {
+          ok: false,
+          error: t('gateway.config.baseToolsLimit', { max: L.baseToolsMax }),
+        }
+      return {
+        ok: true,
+        value: next,
+      }
+    }
     function ConfigPage(props) {
       const [env, setEnv] = useS(null)
       const [draft, setDraft] = useS(null)
@@ -4346,7 +4800,6 @@
       const dirtyRef = useR(false)
       dirtyRef.current = dirty
       const savingRef = useR(false)
-      savingRef.current = saving
       const conflictRef = useR(false)
       conflictRef.current = conflict
       const overwriteRef = useR(false)
@@ -4395,9 +4848,16 @@
         setDraft((prev) => (prev === null ? prev : setPath(prev, path, value)))
       }
       const save = () => {
-        if (!env || !draft || saving) return
+        if (!env || !draft || savingRef.current) return
+        const checked = normalizeNumberDraft(draft)
+        if (!checked.ok) {
+          props.notify('error', t('gateway.config.invalid', { errors: checked.error }))
+          return
+        }
+        savingRef.current = true
         setSaving(true)
-        apiWrite('PUT', API.config, draft, { ifMatch: env.revision })
+        setDraft(checked.value)
+        apiWrite('PUT', API.config, checked.value, { ifMatch: env.revision })
           .then((res) => {
             const nextEnv = {
               revision: res.revision,
@@ -4407,6 +4867,7 @@
             setDraft(JSON.parse(JSON.stringify(res.config)))
             setConflict(false)
             setRemoteRevision(null)
+            setError(null)
             props.notify('success', t('gateway.config.saved', { revision: res.revision }))
             for (const w of res.warnings ?? [])
               props.notify(
@@ -4424,7 +4885,10 @@
               props.notify('error', t('gateway.config.invalid', { errors: detail }))
             }
           })
-          .finally(() => setSaving(false))
+          .finally(() => {
+            savingRef.current = false
+            setSaving(false)
+          })
       }
       const saveRef = useR(() => void 0)
       saveRef.current = save
@@ -4458,8 +4922,16 @@
             onChange: (ev) => update(path, ev.target.checked),
           }),
         )
-      const numField = (label, path, min, max, step = 1) =>
-        h(
+      const numField = (label, path, min, max, step = 1, hint = '') => {
+        const rawValue = getPath(draft, path)
+        const invalid =
+          typeof rawValue !== 'number' &&
+          !(
+            typeof rawValue === 'string' &&
+            rawValue.trim() !== '' &&
+            Number.isFinite(Number(rawValue))
+          )
+        return h(
           'label',
           {
             className: 'tg-field',
@@ -4467,18 +4939,27 @@
           },
           h('span', { className: 'tg-field-label' }, `${label}（${min}–${max}）`),
           h('input', {
-            className: 'tg-input',
+            className: invalid ? 'tg-input tg-input--invalid' : 'tg-input',
             type: 'number',
+            inputMode: step === 1 ? 'numeric' : 'decimal',
             min,
             max,
             step,
-            value: asText(getPath(draft, path)),
+            value: asText(rawValue),
+            'aria-invalid': invalid ? 'true' : void 0,
             onChange: (ev) => {
-              const n = Number(ev.target.value)
-              update(path, Number.isFinite(n) ? n : getPath(draft, path))
+              update(path, ev.target.value)
+            },
+            onBlur: (ev) => {
+              const text = ev.target.value.trim()
+              if (text === '') return
+              const n = Number(text)
+              if (Number.isFinite(n)) update(path, n)
             },
           }),
+          hint ? h('span', { className: 'tg-inline-note' }, hint) : null,
         )
+      }
       const selectField = (label, path, options) =>
         h(
           'label',
@@ -4532,6 +5013,10 @@
             baseQuery.trim() === '' || n.toLowerCase().includes(baseQuery.trim().toLowerCase()),
         )
       const toggleBase = (name) => {
+        if (!baseTools.includes(name) && baseTools.length >= L.baseToolsMax) {
+          props.notify('error', t('gateway.config.baseToolsLimit', { max: L.baseToolsMax }))
+          return
+        }
         const next = baseTools.includes(name)
           ? baseTools.filter((n) => n !== name)
           : [...baseTools, name]
@@ -4551,6 +5036,25 @@
       return h(
         'div',
         null,
+        error
+          ? h(
+              'div',
+              {
+                className: 'tg-banner',
+                role: 'alert',
+              },
+              h('span', null, t('gateway.config.loadError', { code: error })),
+              h(
+                Button,
+                {
+                  key: 'retry',
+                  variant: 'default',
+                  onClick: () => setLocalKey((k) => k + 1),
+                },
+                t('gateway.config.retry'),
+              ),
+            )
+          : null,
         conflict
           ? h(
               'div',
@@ -4628,7 +5132,11 @@
                   className: 'tg-field',
                   style: { gridColumn: '1 / -1' },
                 },
-                h('span', { className: 'tg-field-label' }, `baseTools（${baseTools.length}）`),
+                h(
+                  'span',
+                  { className: 'tg-field-label' },
+                  `baseTools（${baseTools.length}/${L.baseToolsMax}）`,
+                ),
                 h(
                   'div',
                   { className: 'tg-row-actions' },
@@ -4662,7 +5170,7 @@
                       marginTop: '4px',
                     },
                   },
-                  filteredNames.slice(0, 80).map((name) =>
+                  filteredNames.map((name) =>
                     h(
                       'label',
                       {
@@ -4841,6 +5349,8 @@
                 'workspace.autoPull.idleDemoteDays',
                 L.workspace.autoPull.idleDemoteDays.min,
                 L.workspace.autoPull.idleDemoteDays.max,
+                1,
+                t('gateway.config.idleDemoteNote'),
               ),
             ),
           ),
@@ -5298,13 +5808,19 @@
           setLocale('zh')
         }
         const mountStyles = () => {
+          if (disposeStyles) return
           disposeStyles = ensureStyles()
+        }
+        const releaseStyles = () => {
+          const dispose = disposeStyles
+          disposeStyles = void 0
+          if (dispose) dispose()
         }
         if (typeof ctx.effect === 'function')
           try {
             ctx.effect(() => {
               mountStyles()
-              return () => disposeStyles?.()
+              return releaseStyles
             }, 'dsh-plugin-anicgate: styles')
           } catch {
             mountStyles()
@@ -5350,7 +5866,7 @@
             } catch {}
           disposers.length = 0
           try {
-            disposeStyles?.()
+            releaseStyles()
           } catch {}
           setHostTranslator(null)
         }

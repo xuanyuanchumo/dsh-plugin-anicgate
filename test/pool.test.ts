@@ -376,4 +376,48 @@ describe('PoolRegistry', () => {
     expect(s.overflow).toBe(2)
     expect(s.overflowNames).toEqual(['c1', 'd1'])
   })
+
+  it('freezes snapshots, syncs host tag clearing and reclaims tool high-water buckets (v1.10)', () => {
+    const { pool } = setup({ maxPoolTools: 4 })
+    const d = (name: string, tags?: string[]) => ({ name, description: name, parameters: {}, tags })
+    pool.rebuild([d('u1', ['alpha']), d('a1')])
+    const snap1 = pool.current()
+    const rec1 = snap1.byName.get('u1')!
+    expect(Object.isFrozen(rec1)).toBe(true)
+    expect(rec1.tags).toEqual(['alpha'])
+    // 宿主清空标签必须同步到记录，旧快照保持不可变
+    pool.rebuild([d('u1', []), d('a1')])
+    expect(pool.current().byName.get('u1')?.tags).toEqual([])
+    expect(snap1.byName.get('u1')?.tags).toEqual(['alpha'])
+    // 上报可用性后旧快照仍为 null，且记录冻结
+    const dispose = pool.reportAvailability({
+      toolName: 'a1',
+      available: false,
+      revision: 3,
+      checkedAt: 't',
+    })
+    expect(snap1.byName.get('a1')?.availability).toBeNull()
+    expect(pool.current().byName.get('a1')?.availability?.available).toBe(false)
+    dispose()
+    // 工具被移除后回收 tool: 高水位桶，重新加入可用低 revision 上报
+    pool.rebuild([d('u1'), d('a1'), d('ghost_tool')])
+    const dispose2 = pool.reportAvailability({
+      toolName: 'ghost_tool',
+      available: false,
+      revision: 5,
+      checkedAt: 't',
+    })
+    expect(pool.current().byName.get('ghost_tool')?.availability?.revision).toBe(5)
+    pool.rebuild([d('u1'), d('a1')])
+    pool.rebuild([d('u1'), d('a1'), d('ghost_tool')])
+    const fresh = pool.reportAvailability({
+      toolName: 'ghost_tool',
+      available: false,
+      revision: 1,
+      checkedAt: 't',
+    })
+    expect(pool.current().byName.get('ghost_tool')?.availability?.revision).toBe(1)
+    fresh()
+    dispose2()
+  })
 })

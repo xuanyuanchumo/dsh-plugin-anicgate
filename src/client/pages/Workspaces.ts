@@ -35,6 +35,13 @@ import type {
   WorkspaceScope,
   WorkspaceSummary,
 } from '../types.js'
+import {
+  PROFILE_MAX_DENIED,
+  PROFILE_MAX_PINNED,
+  SCOPE_MAX_PLUGINS,
+  SCOPE_MAX_TAGS,
+  SCOPE_MAX_TOOLS,
+} from '../../shared/limits.js'
 
 interface Draft {
   mode: WorkspaceMode
@@ -49,18 +56,28 @@ interface Limits {
   maxDenied: number
   maxActiveTools: number
   maxActiveTokens: number
+  maxBaseTools: number
+  allowEmptyBase: boolean
+  baseTools: string[]
   applyMode: 'next-session' | 'immediate'
 }
 
 const DEFAULT_LIMITS: Limits = {
   maxPinned: 32,
-  maxDenied: 256,
+  maxDenied: PROFILE_MAX_DENIED,
   maxActiveTools: 60,
   maxActiveTokens: 12000,
+  maxBaseTools: 24,
+  allowEmptyBase: true,
+  baseTools: [],
   applyMode: 'next-session',
 }
 const ROW_H = 36
 const VIEWPORT_H = 480
+
+function cmpStr(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
 
 function emptyScope(): WorkspaceScope {
   return { restrict: false, allowPlugins: [], allowTools: [], allowTags: [] }
@@ -82,19 +99,26 @@ function cloneDraft(d: Draft): Draft {
 }
 
 function draftFromDetail(d: WorkspaceDetail): Draft {
-  const scope = d.scope
+  // v1.10：优先使用后端返回的已保存原始配置，避免丢失冲突/不可用/范围外条目以及 inherit 保留配置
+  const saved = d.saved
+  const scopeSrc = saved?.scope ?? d.scope
+  const scope = scopeSrc
     ? {
-        restrict: d.scope.restrict === true,
-        allowPlugins: [...(d.scope.allowPlugins ?? [])],
-        allowTools: [...(d.scope.allowTools ?? [])],
-        allowTags: [...(d.scope.allowTags ?? [])],
+        restrict: scopeSrc.restrict === true,
+        allowPlugins: [...(scopeSrc.allowPlugins ?? [])],
+        allowTools: [...(scopeSrc.allowTools ?? [])],
+        allowTags: [...(scopeSrc.allowTags ?? [])],
       }
     : emptyScope()
   return {
     mode: d.mode,
     scope,
-    pinned: d.tools.filter((x) => x.state === 'pinned').map((x) => x.name),
-    denied: d.tools.filter((x) => x.state === 'denied').map((x) => x.name),
+    pinned: saved
+      ? [...saved.pinned]
+      : d.tools.filter((x) => x.state === 'pinned').map((x) => x.name),
+    denied: saved
+      ? [...saved.denied]
+      : d.tools.filter((x) => x.state === 'denied').map((x) => x.name),
     autoPullMode: d.autoPull.mode,
   }
 }
@@ -151,17 +175,28 @@ function inDraftScope(tool: WorkspaceDetailTool, scope: WorkspaceScope): boolean
   return tool.tags.some((tag) => scope.allowTags.includes(tag))
 }
 
-/** 与网关 workspace/view.ts 的 projectPreview 同构的本地预览（纯函数，不落盘）。 */
+/**
+ * 与网关 workspace/view.ts + policy/base.ts 同构的本地预览（纯函数，不落盘）。
+ * v1.10：对齐 denied 排除、resolveBase（显式顺序 + hint 候选 + 截断 + allowEmptyBase 兜底）与预算语义。
+ */
 function computePreview(detail: WorkspaceDetail, draft: Draft, limits: Limits): WorkspacePreview {
   const tools = detail.tools
   const byName = new Map(tools.map((x) => [x.name, x]))
-  // 与网关相反：mode=inherit 时忽略 pinned/denied/scope/autoPull 编辑内容（后端 compose 同样处理）
-  const inherit = draft.mode !== 'custom'
-  const effScope = inherit ? emptyScope() : draft.scope
-  const denied = new Set(inherit ? [] : draft.denied)
+  const active = draft.mode === 'custom'
+  const effScope = active ? draft.scope : emptyScope()
+  const denied = new Set(active ? draft.denied : [])
   const conflicts: WorkspacePreview['conflicts'] = []
+
+  const allowedNames = new Set<string>()
+  for (const tool of tools) {
+    if (!tool.available) continue
+    if (active && denied.has(tool.name)) continue
+    if (!inDraftScope(tool, effScope)) continue
+    allowedNames.add(tool.name)
+  }
+
   const pinnedEff: string[] = []
-  if (!inherit)
+  if (active) {
     for (const name of draft.pinned) {
       const tool = byName.get(name)
       if (!tool) {
@@ -182,43 +217,72 @@ function computePreview(detail: WorkspaceDetail, draft: Draft, limits: Limits): 
       }
       if (!pinnedEff.includes(name)) pinnedEff.push(name)
     }
+  }
+
+  // resolveBase 本地同构：显式 baseTools 顺序 → hint 候选（pluginId→name）→ 可用性/截断 → 空集兜底
+  const explicit = Array.from(new Set(limits.baseTools)).filter((n) => byName.has(n))
+  const explicitSet = new Set(explicit)
+  const hinted = tools
+    .filter(
+      (t) =>
+        !explicitSet.has(t.name) &&
+        t.managed &&
+        t.baseCandidate === true &&
+        !t.tags.includes('destructive'),
+    )
+    .sort((a, b) => cmpStr(a.pluginId ?? '', b.pluginId ?? '') || cmpStr(a.name, b.name))
+  const ordered = Array.from(new Set([...explicit, ...hinted.map((r) => r.name)]))
+  const baseSet: string[] = []
+  for (const name of ordered) {
+    const tool = byName.get(name)
+    if (!tool) continue
+    if (!tool.available) continue
+    if (baseSet.length >= limits.maxBaseTools) continue
+    baseSet.push(name)
+  }
+  if (baseSet.length === 0 && !limits.allowEmptyBase) {
+    for (const tool of tools) {
+      if (baseSet.length >= limits.maxBaseTools) break
+      if (tool.available) baseSet.push(tool.name)
+    }
+  }
+
   const seen = new Set(pinnedEff)
   const seed = [...pinnedEff]
-  let baseCount = 0
-  for (const tool of tools) {
-    if (tool.baseCandidate !== true || !tool.available) continue
-    if (!inDraftScope(tool, effScope)) continue
-    if (seen.has(tool.name)) continue
-    seed.push(tool.name)
-    seen.add(tool.name)
-    baseCount += 1
+  for (const name of baseSet) {
+    if (seen.has(name)) continue
+    if (!allowedNames.has(name)) continue
+    seed.push(name)
+    seen.add(name)
   }
+  const baseCount = seed.length - pinnedEff.length
   const seedTokens = seed.reduce((sum, name) => sum + (byName.get(name)?.tokens ?? 0), 0)
   const allTokens = tools.reduce((sum, tool) => sum + (tool.tokens ?? 0), 0)
   if (seed.length > limits.maxActiveTools || seedTokens > limits.maxActiveTokens) {
     conflicts.push({ tool: '*', code: 'WORKSPACE_PINNED_OVER_BUDGET' })
   }
-  const allowedCount = tools.filter((tool) => tool.available && inDraftScope(tool, effScope)).length
-  const eligibleCount = Math.max(0, allowedCount - pinnedEff.length - baseCount)
+  const eligibleCount = Math.max(0, allowedNames.size - pinnedEff.length - baseCount)
   let unmatched = { plugins: [] as string[], tools: [] as string[], tags: [] as string[] }
-  if (!inherit && draft.scope.restrict) {
+  if (active && draft.scope.restrict) {
     const pluginIds = new Set<string>()
     const tags = new Set<string>()
     for (const tool of tools) {
       if (tool.pluginId) pluginIds.add(tool.pluginId)
       for (const tag of tool.tags) tags.add(tag)
     }
+    const uniq = (arr: string[]): string[] => Array.from(new Set(arr))
     unmatched = {
-      plugins: draft.scope.allowPlugins.filter((p) => !pluginIds.has(p)),
-      tools: draft.scope.allowTools.filter((n) => !byName.has(n)),
-      tags: draft.scope.allowTags.filter((tag) => !tags.has(tag)),
+      plugins: uniq(draft.scope.allowPlugins).filter((p) => !pluginIds.has(p)),
+      tools: uniq(draft.scope.allowTools).filter((n) => !byName.has(n)),
+      tags: uniq(draft.scope.allowTags).filter((tag) => !tags.has(tag)),
     }
   }
+  const deniedCount = active
+    ? tools.filter((tool) => denied.has(tool.name) && tool.available).length
+    : 0
   return {
     pinnedCount: pinnedEff.length,
-    deniedCount: inherit
-      ? 0
-      : tools.filter((tool) => denied.has(tool.name) && tool.available).length,
+    deniedCount,
     eligibleCount,
     seedCount: seed.length,
     seedTokens,
@@ -302,11 +366,14 @@ export function WorkspacesPage(props: {
   const [confirmDelete, setConfirmDelete] = useS(false)
   const [focusIdx, setFocusIdx] = useS(0)
   const [scrollTop, setScrollTop] = useS(0)
+  const [followFocus, setFollowFocus] = useS(true)
   const [serverPreview, setServerPreview] = useS<{ key: string; data: WorkspacePreview } | null>(
     null,
   )
   const listRef = useR<HTMLDivElement | null>(null)
   const loadedRef = useR(false)
+  const savingRef = useR(false)
+  const busySugRef = useR(false)
 
   const dirty = useM(
     () => draft !== null && baseline !== null && JSON.stringify(draft) !== JSON.stringify(baseline),
@@ -330,16 +397,18 @@ export function WorkspacesPage(props: {
         const n = (v: unknown, fb: number): number =>
           typeof v === 'number' && Number.isFinite(v) ? v : fb
         setLimits({
-          maxPinned: Math.min(
-            n(w.maxPinnedTools, DEFAULT_LIMITS.maxPinned),
-            DEFAULT_LIMITS.maxPinned,
-          ),
-          maxDenied: Math.min(
-            n(w.maxDeniedTools, DEFAULT_LIMITS.maxDenied),
-            DEFAULT_LIMITS.maxDenied,
-          ),
+          maxPinned: Math.min(n(w.maxPinnedTools, DEFAULT_LIMITS.maxPinned), PROFILE_MAX_PINNED),
+          maxDenied: Math.min(n(w.maxDeniedTools, DEFAULT_LIMITS.maxDenied), PROFILE_MAX_DENIED),
           maxActiveTools: n(c.maxActiveTools, DEFAULT_LIMITS.maxActiveTools),
           maxActiveTokens: n(c.maxActiveTokens, DEFAULT_LIMITS.maxActiveTokens),
+          maxBaseTools: n(c.maxBaseTools, DEFAULT_LIMITS.maxBaseTools),
+          allowEmptyBase:
+            typeof c.allowEmptyBase === 'boolean'
+              ? c.allowEmptyBase
+              : DEFAULT_LIMITS.allowEmptyBase,
+          baseTools: Array.isArray(c.baseTools)
+            ? c.baseTools.filter((v): v is string => typeof v === 'string')
+            : [],
           applyMode: w.applyMode === 'immediate' ? 'immediate' : 'next-session',
         })
       })
@@ -416,6 +485,8 @@ export function WorkspacesPage(props: {
     setDraft(d.configured ? cloneDraft(base) : null)
     setConflict(null)
     setFocusIdx(0)
+    setScrollTop(0)
+    setFollowFocus(true)
   }
 
   const validateDraft = (d: Draft): boolean => {
@@ -442,8 +513,9 @@ export function WorkspacesPage(props: {
   }
 
   const save = (): void => {
-    if (!draft || !detail || saving || conflict !== null) return
+    if (!draft || !detail || savingRef.current || conflict !== null) return
     if (!validateDraft(draft)) return
+    savingRef.current = true
     setSaving(true)
     const idx = detail.index
     const body = patchFromDraft(draft)
@@ -463,7 +535,10 @@ export function WorkspacesPage(props: {
         }
         props.notify('error', `${t('gateway.ws.save.failed', { code })} · ${reasonLabel(code)}`)
       })
-      .finally(() => setSaving(false))
+      .finally(() => {
+        savingRef.current = false
+        setSaving(false)
+      })
   }
 
   const saveRef = useR(save)
@@ -490,11 +565,14 @@ export function WorkspacesPage(props: {
     setDetail(null)
     setDraft(null)
     setBaseline(null)
+    setFocusIdx(0)
+    setScrollTop(0)
+    setFollowFocus(true)
     setSelected(idx)
   }
 
   const requestSwitch = (idx: string): void => {
-    if (saving || idx === selected) return
+    if (savingRef.current || idx === selected) return
     if (dirty) setPendingSwitch(idx)
     else switchTo(idx)
   }
@@ -508,8 +586,10 @@ export function WorkspacesPage(props: {
   }
 
   const deleteWorkspace = (): void => {
-    if (!detail || saving) return
+    if (!detail || savingRef.current) return
     setConfirmDelete(false)
+    savingRef.current = true
+    setSaving(true)
     const idx = detail.index
     apiWrite<WorkspaceSummary>('DELETE', workspacePath(idx), undefined, { ifMatch: baselineRev })
       .then(() => {
@@ -523,6 +603,10 @@ export function WorkspacesPage(props: {
         setLocalKey((k) => k + 1)
       })
       .catch((err) => props.notify('error', reasonLabel(errorText(err).code)))
+      .finally(() => {
+        savingRef.current = false
+        setSaving(false)
+      })
   }
 
   const loadLatest = (): void => {
@@ -540,7 +624,8 @@ export function WorkspacesPage(props: {
   }
 
   const actSuggestion = (tool: string, action: 'accept' | 'dismiss'): void => {
-    if (!detail || dirty) return
+    if (!detail || dirty || savingRef.current || busySugRef.current) return
+    busySugRef.current = true
     setBusySug(`${action}:${tool}`)
     apiWrite<WorkspaceDetail>(
       'POST',
@@ -559,7 +644,10 @@ export function WorkspacesPage(props: {
         setLocalKey((k) => k + 1)
       })
       .catch((err) => props.notify('error', reasonLabel(errorText(err).code)))
-      .finally(() => setBusySug(null))
+      .finally(() => {
+        busySugRef.current = false
+        setBusySug(null)
+      })
   }
 
   const setToolState = (name: string, target: 'eligible' | 'pinned' | 'denied'): void => {
@@ -606,10 +694,10 @@ export function WorkspacesPage(props: {
       else map.set(key, [tool])
     }
     return Array.from(map.entries())
-      .sort((a, b) => (a[0] === '' ? '\uffff' : a[0]).localeCompare(b[0] === '' ? '\uffff' : b[0]))
+      .sort((a, b) => cmpStr(a[0] === '' ? '\uffff' : a[0], b[0] === '' ? '\uffff' : b[0]))
       .map(([plugin, items]) => ({
         plugin,
-        tools: items.sort((a, b) => a.name.localeCompare(b.name)),
+        tools: items.sort((a, b) => cmpStr(a.name, b.name)),
       }))
   }, [tools])
 
@@ -648,10 +736,33 @@ export function WorkspacesPage(props: {
     })
   }
 
+  const SCOPE_CAPS: Record<'allowPlugins' | 'allowTools' | 'allowTags', number> = {
+    allowPlugins: SCOPE_MAX_PLUGINS,
+    allowTools: SCOPE_MAX_TOOLS,
+    allowTags: SCOPE_MAX_TAGS,
+  }
+  const SCOPE_KINDS: Record<'allowPlugins' | 'allowTools' | 'allowTags', string> = {
+    allowPlugins: 'plugins',
+    allowTools: 'tools',
+    allowTags: 'tags',
+  }
   const toggleScope = (field: 'allowPlugins' | 'allowTools' | 'allowTags', value: string): void => {
     setDraft((prev) => {
       if (!prev) return prev
       const cur = prev.scope[field]
+      if (!cur.includes(value)) {
+        const cap = SCOPE_CAPS[field]
+        if (cur.length >= cap) {
+          props.notify(
+            'error',
+            t('gateway.ws.scope.limit', {
+              kind: t(`gateway.ws.scope.kind.${SCOPE_KINDS[field]}`),
+              max: cap,
+            }),
+          )
+          return prev
+        }
+      }
       const next = cur.includes(value) ? cur.filter((x) => x !== value) : [...cur, value]
       return { ...prev, scope: { ...prev.scope, [field]: next } }
     })
@@ -703,22 +814,29 @@ export function WorkspacesPage(props: {
   const preview =
     serverPreview !== null && serverPreview.key === previewKey ? serverPreview.data : localPreview
 
-  // 虚拟窗口（focusIdx 始终包含在渲染窗口内）
+  // v1.10：虚拟窗口在键盘/焦点导航时跟随焦点，鼠标滚轮滚动时以滚动位置为准，避免 focusIdx=0 锁死窗口
   const visibleCount = Math.ceil(VIEWPORT_H / ROW_H) + 10
-  const baseStart = Math.max(0, Math.floor(scrollTop / ROW_H) - 5)
-  const start = Math.max(
-    0,
-    Math.min(baseStart, focusIdx - 3, Math.max(0, rows.length - visibleCount)),
-  )
+  const maxStart = Math.max(0, rows.length - visibleCount)
+  const baseStart = Math.max(0, Math.min(Math.floor(scrollTop / ROW_H) - 5, maxStart))
+  const start = followFocus ? Math.max(0, Math.min(focusIdx - 3, maxStart)) : baseStart
   const end = Math.min(rows.length, start + visibleCount)
 
   useE(() => {
+    if (!followFocus) return
     const el = listRef.current?.querySelector(
       `[data-row-index="${focusIdx}"]`,
     ) as HTMLElement | null
-    if (el && typeof el.focus === 'function') el.focus()
     if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' })
-  }, [focusIdx])
+    if (
+      el &&
+      typeof document !== 'undefined' &&
+      document.activeElement !== el &&
+      typeof el.focus === 'function'
+    ) {
+      const list = listRef.current
+      if (list && list.contains(document.activeElement)) el.focus()
+    }
+  }, [focusIdx, followFocus])
 
   const onListKeyDown = (ev: {
     key: string
@@ -728,9 +846,11 @@ export function WorkspacesPage(props: {
     if (rows.length === 0 || draft === null) return
     if (ev.key === 'ArrowDown') {
       ev.preventDefault()
+      setFollowFocus(true)
       setFocusIdx((i) => Math.min(rows.length - 1, i + 1))
     } else if (ev.key === 'ArrowUp') {
       ev.preventDefault()
+      setFollowFocus(true)
       setFocusIdx((i) => Math.max(0, i - 1))
     } else if (ev.key === ' ' || ev.key === 'Enter') {
       const row = rows[focusIdx]
@@ -854,6 +974,23 @@ export function WorkspacesPage(props: {
         )
       : null
 
+    const scopePlugins = Array.from(new Set([...pluginIds, ...d.scope.allowPlugins])).sort()
+    const scopeTools = Array.from(new Set([...allToolNames, ...d.scope.allowTools])).sort()
+    const scopeTags = Array.from(new Set([...allTags, ...d.scope.allowTags])).sort()
+    const pluginSet = new Set(pluginIds)
+    const toolSet = new Set(allToolNames)
+    const tagSet = new Set(allTags)
+    const scopeChip = (value: string, matched: boolean): Array<ReactElement | null> => [
+      h('span', { key: 'v' }, value),
+      matched
+        ? null
+        : h(
+            'span',
+            { key: 'u' },
+            ' ',
+            h(Badge, { kind: 'warning' }, t('gateway.ws.scope.unmatched')),
+          ),
+    ]
     const scopeBlock = h(
       'details',
       { key: 'scope', className: 'tg-scope', open: d.scope.restrict },
@@ -882,7 +1019,7 @@ export function WorkspacesPage(props: {
         h(
           'div',
           { className: 'tg-chips' },
-          pluginIds.map((id) =>
+          scopePlugins.map((id) =>
             h(
               'label',
               { key: id, className: 'tg-chip' },
@@ -891,7 +1028,7 @@ export function WorkspacesPage(props: {
                 checked: d.scope.allowPlugins.includes(id),
                 onChange: () => toggleScope('allowPlugins', id),
               }),
-              id,
+              ...scopeChip(id, pluginSet.has(id)),
             ),
           ),
         ),
@@ -903,7 +1040,7 @@ export function WorkspacesPage(props: {
         h(
           'div',
           { className: 'tg-chips', style: { maxHeight: '120px', overflow: 'auto' } },
-          allToolNames.map((n) =>
+          scopeTools.map((n) =>
             h(
               'label',
               { key: n, className: 'tg-chip' },
@@ -912,7 +1049,7 @@ export function WorkspacesPage(props: {
                 checked: d.scope.allowTools.includes(n),
                 onChange: () => toggleScope('allowTools', n),
               }),
-              n,
+              ...scopeChip(n, toolSet.has(n)),
             ),
           ),
         ),
@@ -924,7 +1061,7 @@ export function WorkspacesPage(props: {
         h(
           'div',
           { className: 'tg-chips' },
-          allTags.map((tag) =>
+          scopeTags.map((tag) =>
             h(
               'label',
               { key: tag, className: 'tg-chip' },
@@ -933,7 +1070,7 @@ export function WorkspacesPage(props: {
                 checked: d.scope.allowTags.includes(tag),
                 onChange: () => toggleScope('allowTags', tag),
               }),
-              tag,
+              ...scopeChip(tag, tagSet.has(tag)),
             ),
           ),
         ),
@@ -955,7 +1092,10 @@ export function WorkspacesPage(props: {
             role: 'row',
             'data-row-index': i,
             tabIndex: i === focusIdx ? 0 : -1,
-            onFocus: () => setFocusIdx(i),
+            onFocus: () => {
+              setFocusIdx(i)
+              setFollowFocus(true)
+            },
             style,
           },
           h(
@@ -1003,6 +1143,7 @@ export function WorkspacesPage(props: {
             onClick: (ev: { stopPropagation: () => void }) => {
               ev.stopPropagation()
               if (d.mode !== 'custom') return
+              setFollowFocus(true)
               setFocusIdx(i)
               setToolState(tool.name, target)
             },
@@ -1018,7 +1159,10 @@ export function WorkspacesPage(props: {
           role: 'row',
           'data-row-index': i,
           tabIndex: i === focusIdx ? 0 : -1,
-          onFocus: () => setFocusIdx(i),
+          onFocus: () => {
+            setFocusIdx(i)
+            setFollowFocus(true)
+          },
           style,
         },
         h(
@@ -1063,7 +1207,7 @@ export function WorkspacesPage(props: {
                   key: 'acc',
                   type: 'button',
                   className: 'tg-btn tg-btn--ghost',
-                  disabled: dirty || busySug !== null,
+                  disabled: dirty || saving || busySug !== null,
                   title: dirty ? t('gateway.ws.save.paused') : undefined,
                   onClick: (ev: { stopPropagation: () => void }) => {
                     ev.stopPropagation()
@@ -1078,7 +1222,7 @@ export function WorkspacesPage(props: {
                   key: 'dis',
                   type: 'button',
                   className: 'tg-btn tg-btn--ghost',
-                  disabled: dirty || busySug !== null,
+                  disabled: dirty || saving || busySug !== null,
                   title: dirty ? t('gateway.ws.save.paused') : undefined,
                   onClick: (ev: { stopPropagation: () => void }) => {
                     ev.stopPropagation()
@@ -1243,8 +1387,10 @@ export function WorkspacesPage(props: {
                 'aria-label': t('gateway.ws.col.name'),
                 'aria-rowcount': rows.length,
                 tabIndex: -1,
-                onScroll: (ev: { currentTarget: { scrollTop: number } }) =>
-                  setScrollTop(ev.currentTarget.scrollTop),
+                onScroll: (ev: { currentTarget: { scrollTop: number } }) => {
+                  setScrollTop(ev.currentTarget.scrollTop)
+                  setFollowFocus(false)
+                },
                 onKeyDown: onListKeyDown,
               },
               h(

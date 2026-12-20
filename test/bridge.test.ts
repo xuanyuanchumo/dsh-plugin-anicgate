@@ -23,7 +23,7 @@ class MockReq extends EventEmitter {
   method = 'GET'
   url = '/'
   headers: Record<string, string> = {}
-  socket: { remoteAddress?: string } = { remoteAddress: '127.0.0.1' }
+  socket: { remoteAddress?: string; encrypted?: boolean } = { remoteAddress: '127.0.0.1' }
   resumeCount = 0
   resume(): void {
     this.resumeCount += 1
@@ -111,11 +111,11 @@ function makeService(overrides: Partial<GatewayServiceFace> & Record<string, unk
     deleted: false,
   }
   const svc: GatewayServiceFace & Record<string, unknown> = {
-    apiVersion: '1.9.0',
+    apiVersion: '1.10.0',
     status(agentId?: string) {
       calls.push(`status:${agentId ?? ''}`)
       return {
-        gateway: { version: '1.9.0', apiVersion: '1.9.0' },
+        gateway: { version: '1.10.0', apiVersion: '1.10.0' },
         pool: { total: 6 },
         sessions: [{ index: 's1', startedAt: 1, steps: 2, activeCount: 1 }],
         session: agentId === 'agent-1' ? { index: 's1', activeSet: ['c1'] } : null,
@@ -247,6 +247,7 @@ async function call(
     rawBody?: string
     headers?: Record<string, string>
     remote?: string
+    encrypted?: boolean
   } = {},
 ): Promise<MockRes> {
   const req = new MockReq()
@@ -260,7 +261,10 @@ async function call(
       : {}),
     ...opts.headers,
   }
-  req.socket = { remoteAddress: opts.remote ?? '127.0.0.1' }
+  req.socket = {
+    remoteAddress: opts.remote ?? '127.0.0.1',
+    ...(opts.encrypted ? { encrypted: true } : {}),
+  }
   const raw = opts.rawBody ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined)
   if (raw !== undefined) {
     req.headers['content-length'] = String(Buffer.byteLength(raw))
@@ -375,7 +379,7 @@ describe('bridge read routes', () => {
     const res = await call(bridge, 'GET', `${API_BASE}/status`)
     expect(res.statusCode).toBe(200)
     expect(res.json().ok).toBe(true)
-    expect(res.json().data.gateway.version).toBe('1.9.0')
+    expect(res.json().data.gateway.version).toBe('1.10.0')
     expect(res.headers.etag).toBeTruthy()
     expect(res.headers['x-content-type-options']).toBe('nosniff')
     expect(res.headers['x-frame-options']).toBe('DENY')
@@ -583,6 +587,50 @@ describe('bridge security & write guards', () => {
 
     const empty = await call(bridge, 'POST', `${API_BASE}/unlock`, { rawBody: '' })
     expect(empty.statusCode).toBe(400)
+  })
+
+  it('waits for service.ready before dispatching and tolerates readiness failures (v1.10)', async () => {
+    const { svc, calls } = makeService({
+      async ready() {
+        calls.push('ready')
+        await new Promise((resolve) => setTimeout(resolve, 5))
+      },
+    })
+    const bridge = bridgeFor(svc)
+    const res = await call(bridge, 'GET', `${API_BASE}/status`)
+    expect(res.statusCode).toBe(200)
+    expect(calls[0]).toBe('ready')
+    expect(calls.some((c) => c.startsWith('status'))).toBe(true)
+    const failing = makeService({
+      async ready() {
+        throw new Error('init failed')
+      },
+    })
+    const res2 = await call(bridgeFor(failing.svc), 'GET', `${API_BASE}/status`)
+    expect(res2.statusCode).toBe(200)
+  })
+
+  it('rejects malformed JSON content-types with a media-type suffix (v1.10)', async () => {
+    const bridge = bridgeFor(makeService().svc)
+    const res = await call(bridge, 'POST', `${API_BASE}/unlock`, {
+      body: { tool: 'a1' },
+      headers: { 'content-type': 'application/jsonx' },
+    })
+    expect(res.statusCode).toBe(415)
+    expect(res.json().code).toBe('GW-E-608')
+  })
+
+  it('treats encrypted sockets as https default port for portless Host matching (v1.10)', async () => {
+    const bridge = bridgeFor(makeService().svc)
+    const tls = await call(bridge, 'GET', `${API_BASE}/status`, {
+      headers: { host: 'localhost', origin: 'https://localhost' },
+      encrypted: true,
+    })
+    expect(tls.statusCode).toBe(200)
+    const plain = await call(bridge, 'GET', `${API_BASE}/status`, {
+      headers: { host: 'localhost', origin: 'https://localhost' },
+    })
+    expect(plain.statusCode).toBe(403)
   })
 
   it('rate limits writes with token bucket + Retry-After', async () => {

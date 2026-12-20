@@ -467,6 +467,7 @@ const CSS = `
 .tg-field-label { color: var(--dsw-text-2, #57606a); }
 .tg-diff-add { color: var(--dsw-color-success, #1a7f37); }
 .tg-diff-del { color: var(--dsw-color-danger, #cf222e); }
+.tg-btn:focus-visible, .tg-ws-pill:focus-visible, .tg-seg-btn:focus-visible, .tg-input:focus-visible, .tg-select:focus-visible, .tg-vrow:focus-visible, .tg-chip input:focus-visible { outline: 2px solid var(--dsw-color-accent, #0969da); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) { .tg-progress-fill, .tg-skeleton { transition: none; animation: none; } }
 @media (max-width: 720px) {
   .tg-root { padding: 12px 12px 96px; }
@@ -479,12 +480,17 @@ const CSS = `
 @media (max-width: 480px) {
   .tg-header { gap: 6px; }
   .tg-session-select, .tg-select { max-width: 100%; }
+  .tg-vrow-tokens { display: none; }
+  .tg-modal { width: 96vw; }
   .tg-toast-host { left: 8px; right: 8px; bottom: 8px; }
   .tg-toast { max-width: none; }
 }
 `
 
-/** 注入面板样式（幂等）；返回清理函数（宿主卸载时移除）。 */
+/** v1.10：按 style 元素引用计数，多个挂载点或重复 cleanup 不会误删全局样式。 */
+const styleRefs = new WeakMap<HTMLStyleElement, number>()
+
+/** 注入面板样式（幂等）；返回幂等清理函数（宿主卸载时释放本引用）。 */
 export function ensureStyles(): () => void {
   if (typeof document === 'undefined') return () => undefined
   let style = document.getElementById(STYLE_ID) as HTMLStyleElement | null
@@ -494,9 +500,20 @@ export function ensureStyles(): () => void {
     style.textContent = CSS
     document.head.appendChild(style)
   }
+  const el = style
+  styleRefs.set(el, (styleRefs.get(el) ?? 0) + 1)
+  let released = false
   return () => {
+    if (released) return
+    released = true
+    const next = (styleRefs.get(el) ?? 1) - 1
+    if (next > 0) {
+      styleRefs.set(el, next)
+      return
+    }
+    styleRefs.delete(el)
     try {
-      style?.remove()
+      el.remove()
     } catch {
       // ignore
     }

@@ -107,6 +107,7 @@ export interface PoolEntry {
   tags: string[]
   baseCandidate: boolean
   state: 'active' | 'suspended' | 'denied' | 'absent' | 'manual'
+  deniedBy?: 'user' | 'workspace'
   pluginId: string | null
 }
 
@@ -193,6 +194,8 @@ export interface WorkspaceDetailTool {
 export interface WorkspaceDetail extends WorkspaceSummary {
   tools: WorkspaceDetailTool[]
   scope?: WorkspaceScope
+  /** v1.10：档案实际保存的 scope/pinned/denied（inherit 模式也保留），用于无丢失回显与保存。 */
+  saved?: { scope: WorkspaceScope; pinned: string[]; denied: string[] }
   autoPull: {
     mode: AutoPullMode
     effective: {

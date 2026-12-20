@@ -1386,3 +1386,121 @@ describe('workspace v1.9 hardening', () => {
     expect(WorkspaceUsageTracker.withIdleDemoted(autoProf, ['a1', 'd1'], now)).toBe(autoProf)
   })
 })
+
+describe('v1.10 suggestion lifecycle and store hardening', () => {
+  const now = Date.UTC(2026, 11, 21, 12)
+  const baseProf: WorkspaceProfile = {
+    schemaVersion: 1,
+    key: 'L:c:/proj/v110',
+    roots: ['c:/proj/v110'],
+    mode: 'custom',
+    scope: { restrict: false, allowPlugins: [], allowTools: [], allowTags: [] },
+    pinned: [],
+    denied: [],
+    suppressed: [],
+    suggestions: [],
+    autoPull: { mode: 'suggest' },
+    revision: 1,
+    updatedAt: 1,
+  }
+
+  it('refreshes existing suggestion counts and prunes stale suggestions atomically', () => {
+    const { pool, cfg } = makePoolAndCfg({
+      workspace: { autoPull: { minCalls: 3, minSessions: 2, windowDays: 14 } },
+    })
+    const tracker = new WorkspaceUsageTracker(() => tmpdir())
+    const wsHash = hashKey(baseProf.key)
+    for (let i = 0; i < 4; i += 1) tracker.recordUsage(wsHash, 's1', 'c1', now)
+    tracker.recordUsage(wsHash, 's2', 'c1', now)
+    const stale = WorkspaceUsageTracker.withSuggestion(baseProf, 'c1', 1, 1, now)
+    const view = composeWorkspaceView('w1', baseProf, 1, pool.current(), cfg)
+    const out = tracker.evaluate(view, stale, pool.current(), cfg, now)
+    expect(out.suggestions).toEqual([])
+    expect(out.refreshed).toEqual([{ tool: 'c1', calls: 5, sessions: 2 }])
+    expect(out.pruned).toBeUndefined()
+    const next = WorkspaceUsageTracker.withSuggestionChanges(
+      stale,
+      out.suggestions,
+      out.refreshed ?? [],
+      out.pruned ?? [],
+      now,
+    )
+    expect(next.suggestions[0]).toMatchObject({ tool: 'c1', calls: 5, sessions: 2 })
+    expect(next.revision).toBe(stale.revision)
+    // 工作空间禁止后建议被剔除
+    const deniedProf: WorkspaceProfile = {
+      ...stale,
+      denied: [{ tool: 'c1', source: 'manual', since: 1 }],
+    }
+    const dview = composeWorkspaceView('w1', deniedProf, 1, pool.current(), cfg)
+    const out2 = tracker.evaluate(dview, stale, pool.current(), cfg, now)
+    expect(out2.pruned).toEqual(['c1'])
+    expect(out2.refreshed).toBeUndefined()
+    const pruned = WorkspaceUsageTracker.withSuggestionChanges(
+      stale,
+      out2.suggestions,
+      out2.refreshed ?? [],
+      out2.pruned ?? [],
+      now,
+    )
+    expect(pruned.suggestions).toEqual([])
+    // 工具已不在池中的建议同样剔除
+    const missing = tracker.evaluate(
+      view,
+      WorkspaceUsageTracker.withSuggestion(baseProf, 'ghost', 5, 2, now),
+      pool.current(),
+      cfg,
+      now,
+    )
+    expect(missing.pruned).toEqual(['ghost'])
+  })
+
+  it('caps suppressed entries and drops expired suppressions on dismiss', () => {
+    const expired = Array.from({ length: 130 }, (_, i) => ({
+      tool: `t${i}`,
+      until: now - 1,
+      strikes: 1,
+    }))
+    const prof: WorkspaceProfile = {
+      ...baseProf,
+      suggestions: [{ tool: 'c1', calls: 4, sessions: 2, at: now }],
+      suppressed: [...expired, { tool: 'c1', until: now + 1, strikes: 1 }],
+    }
+    const dismissed = WorkspaceUsageTracker.withDismissSuggestion(prof, 'c1', now, 7)
+    expect(dismissed.suppressed).toHaveLength(1)
+    expect(dismissed.suppressed[0]).toMatchObject({ tool: 'c1', strikes: 2 })
+    expect(dismissed.suggestions).toEqual([])
+    const active = Array.from({ length: 140 }, (_, i) => ({
+      tool: `a${i}`,
+      until: now + 1000,
+      strikes: 1,
+    }))
+    const capped = WorkspaceUsageTracker.withDismissSuggestion(
+      { ...baseProf, suppressed: active },
+      'zz',
+      now,
+      7,
+    )
+    expect(capped.suppressed.length).toBe(128)
+    expect(capped.suppressed.at(-1)?.tool).toBe('zz')
+  })
+
+  it('rejects symlinked workspace store files', async () => {
+    const dir = await fs.mkdtemp(join(tmpdir(), 'tg-store-link-'))
+    const outside = await fs.mkdtemp(join(tmpdir(), 'tg-store-outside-'))
+    try {
+      const w = await persistWorkspaceStore(outside, [baseProf], 100)
+      expect(w.ok).toBe(true)
+      try {
+        await fs.symlink(join(outside, STORE_FILE), join(dir, STORE_FILE), 'file')
+      } catch {
+        return // Windows 无符号链接权限时跳过
+      }
+      const loaded = await loadWorkspaceStore(dir)
+      expect(loaded).toEqual({ profiles: [], degraded: 'reset', existed: true })
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true })
+      await fs.rm(outside, { recursive: true, force: true })
+    }
+  })
+})

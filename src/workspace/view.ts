@@ -15,7 +15,13 @@ import type { Config } from '../config.js'
 import type { PoolSnapshot, ToolRecord } from '../model/types.js'
 import { canonicalize } from '../util/canonical.js'
 import { sha256Hex } from '../cache/sha256.js'
-import { PROFILE_MAX_DENIED, PROFILE_MAX_PINNED } from '../shared/limits.js'
+import {
+  PROFILE_MAX_DENIED,
+  PROFILE_MAX_PINNED,
+  SCOPE_MAX_PLUGINS,
+  SCOPE_MAX_TAGS,
+  SCOPE_MAX_TOOLS,
+} from '../shared/limits.js'
 import { resolveBase } from '../policy/base.js'
 import { cmpStr, dedupe } from '../util/text.js'
 import { INHERIT_SCOPE, type WorkspaceIndexEntry, type WorkspaceView } from './types.js'
@@ -269,10 +275,19 @@ export function projectDetail(
     if (sg) row.suggestion = { calls: sg.calls, sessions: sg.sessions }
     return row
   })
+  const saved: WorkspaceDetail['saved'] =
+    prof !== null
+      ? {
+          scope: cloneScope(prof.scope),
+          pinned: dedupe(prof.pinned.map((p) => p.tool)),
+          denied: dedupe(prof.denied.map((d) => d.tool)),
+        }
+      : undefined
   return {
     ...summary,
     tools,
     scope: cloneScope(scope),
+    ...(saved ? { saved } : {}),
     autoPull: {
       mode: (prof?.autoPull.mode ?? cfg.workspace.autoPull.mode) as AutoPullMode,
       effective: {
@@ -360,7 +375,7 @@ export function validatePatch(input: unknown, cfg: Config): PatchValidation {
     const plugins = validateStringList(
       input.scope.allowPlugins ?? [],
       'patch.scope.allowPlugins',
-      64,
+      SCOPE_MAX_PLUGINS,
       64,
       PLUGIN_ID_RE,
       'patch.scope.allowPlugins: invalid plugin id',
@@ -368,7 +383,7 @@ export function validatePatch(input: unknown, cfg: Config): PatchValidation {
     const tools = validateStringList(
       input.scope.allowTools ?? [],
       'patch.scope.allowTools',
-      128,
+      SCOPE_MAX_TOOLS,
       64,
       TOOL_NAME_RE,
       'patch.scope.allowTools: invalid tool name',
@@ -376,7 +391,7 @@ export function validatePatch(input: unknown, cfg: Config): PatchValidation {
     const tags = validateStringList(
       input.scope.allowTags ?? [],
       'patch.scope.allowTags',
-      64,
+      SCOPE_MAX_TAGS,
       32,
       TAG_RE,
       'patch.scope.allowTags: invalid tag',

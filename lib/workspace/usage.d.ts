@@ -17,13 +17,19 @@ export interface AutoPullEligibility {
 }
 /** 自动拉取资格判定（11 §7.4 elig()）。 */
 export declare function eligibilityForAutoPull(name: string, view: WorkspaceView, prof: WorkspaceProfile, pool: PoolSnapshot, cfg: Config, now: number): AutoPullEligibility;
+export interface SuggestionUpdate {
+    tool: string;
+    calls: number;
+    sessions: number;
+}
 export interface AutoPullOutcome {
-    suggestions: Array<{
-        tool: string;
-        calls: number;
-        sessions: number;
-    }>;
+    /** 新增建议（仅 suggest 模式）；auto 模式恒为空数组。 */
+    suggestions: SuggestionUpdate[];
     promote: string | null;
+    /** v1.10：已有建议的窗口计数刷新（仅在非空时出现，保持旧返回值深比较兼容）。 */
+    refreshed?: SuggestionUpdate[];
+    /** v1.10：前提失效（工具删除/范围收紧/denied/pinned/manual/suppressed/低于阈值）被移除的建议。 */
+    pruned?: string[];
 }
 /**
  * 使用统计与自动拉取（12 A15）：
@@ -60,6 +66,11 @@ export declare class WorkspaceUsageTracker {
     recordPromotion(prof: WorkspaceProfile, tool: string, now: number): void;
     /** 追加建议（上限 32，去重；返回新 profile 对象）。 */
     static withSuggestion(prof: WorkspaceProfile, tool: string, calls: number, sessions: number, now: number): WorkspaceProfile;
+    /**
+     * v1.10：一次性应用建议生命周期变化（新增 + 计数刷新 + 失效剔除），供 evaluateAutoPull 原子提交；
+     * 不改变 profile.revision（建议为系统元数据，用户草稿 If-Match 不被后台评估打断）。
+     */
+    static withSuggestionChanges(prof: WorkspaceProfile, additions: readonly SuggestionUpdate[], refreshed: readonly SuggestionUpdate[], pruned: readonly string[], now: number): WorkspaceProfile;
     static withAcceptedSuggestion(prof: WorkspaceProfile, tool: string, now: number): WorkspaceProfile;
     static withDismissSuggestion(prof: WorkspaceProfile, tool: string, now: number, cooldownDays: number): WorkspaceProfile;
     /** best-effort 落盘（不影响策略返回）。retentionDays 默认窗口 14+2=16 天，最大 30 天。 */

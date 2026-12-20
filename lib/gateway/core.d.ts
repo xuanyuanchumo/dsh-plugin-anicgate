@@ -54,7 +54,7 @@ export declare function extractMessageText(messages: unknown): {
  * 不依赖 Cordis 运行时（index.ts 负责事件接入），可脱离宿主在测试中驱动。
  */
 export declare class GatewayCore implements ToolGatewayService {
-    readonly apiVersion = "1.9.0";
+    readonly apiVersion = "1.10.0";
     private cfg;
     readonly auditLog: AuditLog;
     readonly metrics: Metrics;
@@ -83,8 +83,15 @@ export declare class GatewayCore implements ToolGatewayService {
     private degradedReason;
     private nextProbeAt;
     private probeAttempt;
+    /** v1.10：生命周期静默门禁 —— dispose 后拒绝新任务，并等待在途任务/写盘收敛。 */
+    private disposed;
+    private disposePromise;
+    private readonly pendingTasks;
     constructor(opts?: GatewayCoreOptions);
     init(): Promise<void>;
+    /** v1.10：冷启动预热/面板桥等待存储加载完成（幂等，不抛错）。 */
+    ready(): Promise<void>;
+    private track;
     config(): Config;
     configRevisionNumber(): number;
     /** 启动/热更新配置（内部：已校验）。 */
@@ -110,9 +117,11 @@ export declare class GatewayCore implements ToolGatewayService {
     private observeHostDefs;
     private sweepPending;
     onPreStep(agent: AgentLike, payload?: Record<string, unknown>): Promise<void>;
+    private runPreStep;
     /** 由 index.ts 在 agent/created 时调用（可选：提前挂 hook）。 */
     onAgentCreated(agent: AgentLike): void;
     onAgentDisposed(agent: AgentLike): Promise<void>;
+    private runAgentDisposed;
     /**
      * 配置热更新：清空视图缓存、标记 base 重算、重挂 hook，并对 enabled=false / observe-only 立即恢复宿主约束。
      * @param workspaceChanged 工作空间配置变化时解除快照冻结，下一步按新策略重算
@@ -193,7 +202,7 @@ export declare class GatewayCore implements ToolGatewayService {
     sessionIndexes(): string[];
     /** 持久化使用统计（dispose 时）。 */
     flushUsage(): Promise<void>;
-    dispose(): void;
+    dispose(): Promise<void>;
     /** 测试辅助：当前会话内部状态（只读）。 */
     sessionState(agentId: string): SessionState | undefined;
     /** 测试辅助：最近一次决策。 */

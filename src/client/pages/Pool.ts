@@ -50,6 +50,8 @@ export function PoolPage(props: {
     explain: ToolExplain | null
   } | null>(null)
   const requestSeq = useR(0)
+  const explainCtrlRef = useR<AbortController | null>(null)
+  const busyRef = useR(false)
   const rowRefs = useR<Map<number, HTMLTableRowElement>>(new Map())
 
   useE(() => {
@@ -84,32 +86,55 @@ export function PoolPage(props: {
   const visible = filtered.slice(0, shown)
   const refresh = (): void => setLocalKey((k) => k + 1)
 
+  const closeDrawer = (): void => {
+    // v1.10：关闭/切换会话时使在途 explain 请求失效，防止迟到响应重新打开抽屉
+    requestSeq.current += 1
+    explainCtrlRef.current?.abort()
+    explainCtrlRef.current = null
+    setDrawer(null)
+  }
+
+  useE(() => {
+    closeDrawer()
+    return () => {
+      requestSeq.current += 1
+      explainCtrlRef.current?.abort()
+      explainCtrlRef.current = null
+    }
+  }, [props.sessionIdx])
+
   const openExplain = (tool: string): void => {
     if (props.sessionIdx === '') {
       props.notify('error', t('gateway.pool.needSession'))
       return
     }
+    explainCtrlRef.current?.abort()
+    const ctrl = new AbortController()
+    explainCtrlRef.current = ctrl
     const seq = requestSeq.current + 1
     requestSeq.current = seq
     setDrawer({ tool, loading: true, error: null, explain: null })
     apiGet<ToolExplain>(
       `${API.explain}?session=${encodeURIComponent(props.sessionIdx)}&tool=${encodeURIComponent(tool)}`,
+      { signal: ctrl.signal },
     )
       .then((ex) => {
-        if (requestSeq.current === seq)
+        if (requestSeq.current === seq && !ctrl.signal.aborted)
           setDrawer({ tool, loading: false, error: null, explain: ex })
       })
       .catch((err) => {
-        if (requestSeq.current === seq)
+        if (requestSeq.current === seq && !ctrl.signal.aborted)
           setDrawer({ tool, loading: false, error: errorText(err).code, explain: null })
       })
   }
 
   const runAction = (kind: ActionKind, tool: string): void => {
+    if (busyRef.current) return
     if (props.sessionIdx === '') {
       props.notify('error', t('gateway.pool.needSession'))
       return
     }
+    busyRef.current = true
     setBusy(`${kind}:${tool}`)
     const path = kind === 'unlock' ? API.unlock : kind === 'deny' ? API.deny : API.undeny
     apiWrite<ManualResult>('POST', path, { session: props.sessionIdx, tool })
@@ -123,46 +148,55 @@ export function PoolPage(props: {
                 : 'gateway.pool.undeny.done'
           props.notify('success', t(key, { tool }))
           refresh()
+          if (drawer !== null) closeDrawer()
         } else {
           props.notify('error', reasonLabel(res.code ?? 'GW-E-501'))
         }
       })
       .catch((err) => props.notify('error', reasonLabel(errorText(err).code)))
-      .finally(() => setBusy(null))
+      .finally(() => {
+        busyRef.current = false
+        setBusy(null)
+      })
   }
 
   const confirmText = confirm
     ? confirm.kind === 'unlock'
       ? t('gateway.pool.unlockConfirm', { tool: confirm.tool })
-      : t('gateway.pool.denyConfirm', { tool: confirm.tool })
+      : confirm.kind === 'deny'
+        ? t('gateway.pool.denyConfirm', { tool: confirm.tool })
+        : t('gateway.pool.undenyConfirm', { tool: confirm.tool })
     : ''
 
   const drawerActions: ExplainAction[] = []
   if (drawer?.explain) {
     const ex = drawer.explain
-    if (ex.state !== 'active')
+    const entry = entries?.find((e) => e.name === ex.tool)
+    const wsDenied = ex.blocked?.code === 'WORKSPACE_DENIED' || entry?.deniedBy === 'workspace'
+    const wsBlocked = wsDenied || ex.blocked?.code === 'WORKSPACE_SCOPE_BLOCKED'
+    if (ex.state !== 'active' && ex.state !== 'denied' && !wsBlocked)
       drawerActions.push({
         label: t('gateway.action.unlock'),
         variant: 'primary',
         onClick: () => {
-          setDrawer(null)
+          closeDrawer()
           setConfirm({ kind: 'unlock', tool: ex.tool })
         },
       })
-    if (ex.state === 'denied')
+    if (ex.state === 'denied' && !wsDenied)
       drawerActions.push({
         label: t('gateway.action.undeny'),
         onClick: () => {
-          setDrawer(null)
+          closeDrawer()
           setConfirm({ kind: 'undeny', tool: ex.tool })
         },
       })
-    else
+    else if (ex.state !== 'denied')
       drawerActions.push({
         label: t('gateway.action.deny'),
         variant: 'danger',
         onClick: () => {
-          setDrawer(null)
+          closeDrawer()
           setConfirm({ kind: 'deny', tool: ex.tool })
         },
       })
@@ -286,7 +320,17 @@ export function PoolPage(props: {
                       h(
                         'td',
                         null,
-                        h(Badge, { kind: stateKind(e.state) }, t(`gateway.pool.state.${e.state}`)),
+                        h(
+                          Badge,
+                          {
+                            kind: stateKind(e.state),
+                            title:
+                              e.deniedBy === 'workspace'
+                                ? reasonLabel('WORKSPACE_DENIED')
+                                : undefined,
+                          },
+                          t(`gateway.pool.state.${e.state}`),
+                        ),
                       ),
                       h('td', null, e.tags.length > 0 ? e.tags.join(', ') : '—'),
                       h('td', null, e.tokens === null ? '—' : String(e.tokens)),
@@ -312,7 +356,7 @@ export function PoolPage(props: {
                             { key: 'why', variant: 'ghost', onClick: () => openExplain(e.name) },
                             t('gateway.action.why'),
                           ),
-                          e.state !== 'active'
+                          e.state !== 'active' && e.state !== 'denied'
                             ? h(
                                 Button,
                                 {
@@ -324,7 +368,7 @@ export function PoolPage(props: {
                                 t('gateway.action.unlock'),
                               )
                             : null,
-                          e.state === 'denied'
+                          e.state === 'denied' && e.deniedBy !== 'workspace'
                             ? h(
                                 Button,
                                 {
@@ -335,7 +379,9 @@ export function PoolPage(props: {
                                 },
                                 t('gateway.action.undeny'),
                               )
-                            : h(
+                            : null,
+                          e.state !== 'denied'
+                            ? h(
                                 Button,
                                 {
                                   key: 'deny',
@@ -344,7 +390,8 @@ export function PoolPage(props: {
                                   onClick: () => setConfirm({ kind: 'deny', tool: e.name }),
                                 },
                                 t('gateway.action.deny'),
-                              ),
+                              )
+                            : null,
                         ),
                       ),
                     ),
@@ -389,7 +436,7 @@ export function PoolPage(props: {
           error: drawer.error,
           explain: drawer.explain,
           actions: drawerActions,
-          onClose: () => setDrawer(null),
+          onClose: closeDrawer,
         })
       : null,
   )

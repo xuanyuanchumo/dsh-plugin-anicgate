@@ -511,7 +511,7 @@ export function createBridge(deps: BridgeDeps): Bridge {
     }
     if (write && (methodRaw === 'POST' || methodRaw === 'PUT')) {
       const contentType = (headerOf(req, 'content-type') ?? '').toLowerCase()
-      if (!contentType.startsWith('application/json')) {
+      if (!/^application\/json(?:\s*;|$)/.test(contentType)) {
         sendError(res, 'GW-E-608', 415)
         return
       }
@@ -535,6 +535,14 @@ export function createBridge(deps: BridgeDeps): Bridge {
     }
 
     const work = (async (): Promise<Reply> => {
+      // v1.10：冷启动先等待服务就绪，避免首帧 /workspaces、/status、/preview 读到空存储
+      if (typeof (service as GatewayServiceFace).ready === 'function') {
+        try {
+          await (service as GatewayServiceFace).ready!()
+        } catch {
+          // ready 失败不阻断只读/兜底；后续接口按当前内存状态响应
+        }
+      }
       let body: unknown
       if (write && (methodRaw === 'POST' || methodRaw === 'PUT')) {
         const parsed = await readJsonBody(req, cfg.maxBodyBytes, false)

@@ -12,6 +12,7 @@ interface Label {
 export const REASON_LABELS: Record<string, Label> = {
   // —— BlockCode ——
   NOT_REGISTERED: { zh: '工具未注册', en: 'Tool not registered' },
+  NOT_ACTIVE: { zh: '未在会话可见集（未解锁）', en: 'Not active in this session' },
   UNAVAILABLE: { zh: '工具暂不可用', en: 'Tool unavailable' },
   USER_DENIED: { zh: '被用户禁用', en: 'Denied by user' },
   SUSPENDED: { zh: '挂起中', en: 'Suspended' },
@@ -51,6 +52,7 @@ export const REASON_LABELS: Record<string, Label> = {
   workspace_seed: { zh: '工作空间 seed', en: 'Workspace seed' },
   workspace_reconcile: { zh: '按工作空间策略收敛', en: 'Reconciled to workspace policy' },
   workspace_switch: { zh: '切换工作空间', en: 'Workspace switched' },
+  unmanaged_reconcile: { zh: '未纳管工具收敛', en: 'Unmanaged tool reconciled' },
   // —— GW-E-xxx（面板可见的常见错误） ——
   'GW-E-301': { zh: '工具在当前作用域不可见', en: 'Tool not visible in current scope' },
   'GW-E-302': { zh: '工具暂不可用', en: 'Tool unavailable' },

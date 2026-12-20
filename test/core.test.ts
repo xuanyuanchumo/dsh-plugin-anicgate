@@ -199,8 +199,8 @@ describe('pre-step / workspace scenario A,B with a,b,c,d plugins', () => {
 
     // 状态 / 解释
     const status = core.status('A2')
-    expect(status.gateway.version).toBe('1.9.0')
-    expect(status.gateway.apiVersion).toBe('1.9.0')
+    expect(status.gateway.version).toBe('1.10.0')
+    expect(status.gateway.apiVersion).toBe('1.10.0')
     expect(status.pool.total).toBe(6)
     expect(status.pool.managed).toBe(6)
     expect(status.session?.workspace).toMatchObject({
@@ -449,7 +449,7 @@ describe('workspace scope guards', () => {
     expect(core.unlock('S2', 'a2')).toEqual({ ok: true, activeSetSize: 2 })
     expect(core.deny('S2', 'a2').ok).toBe(true)
     expect(core.undeny('S2', 'a2').ok).toBe(true)
-    core.dispose()
+    void core.dispose()
     expect(core.auditLog.list(50, 'gateway_disposed')).toHaveLength(1)
   })
 })
@@ -727,5 +727,119 @@ describe('v1.9 reliability & compatibility', () => {
     expect(core.metrics.counter('auto_pull_demoted_total')).toBe(1)
     expect(core.getWorkspace(idx)!.tools.find((t) => t.name === 'c1')?.state).not.toBe('pinned')
     expect(core.getWorkspace(idx)!.tools.find((t) => t.name === 'a1')?.state).toBe('pinned')
+  })
+})
+
+describe('v1.10 reliability, host discovery and protocol hardening', () => {
+  it('classifies registered but inactive managed tools as NOT_ACTIVE, enqueues feedback and clears it on deny', async () => {
+    const core = makeCore({
+      baseTools: [],
+      allowEmptyBase: true,
+      workspace: { autoPull: { mode: 'off' } },
+    })
+    await core.init()
+    const ag = makeAgent('N1', 'C:\\W\\NotActive')
+    await core.onPreStep(ag, { messages: [], stepKey: 'n1' })
+    const guard = ag.log.guards[0]!
+    const verdict = guard({ name: 'a1', agent: ag })
+    expect(verdict).toContain('NOT_ACTIVE')
+    expect(core.sessionState('N1')!.feedbackQueue).toContain('a1')
+    expect(core.deny('N1', 'a1').ok).toBe(true)
+    expect(core.sessionState('N1')!.feedbackQueue).not.toContain('a1')
+    const deniedVerdict = guard({ name: 'a1', agent: ag })
+    expect(deniedVerdict).toContain('USER_DENIED')
+    // 未纳管工具在 pass-through 下放行，deny 策略下给出 UNMANAGED
+    core.refreshPoolFromTools()
+    const extraDef = [...DEFS, { name: 'u1', description: 'unmanaged tool', parameters: {} }]
+    const home = mkdtempSync(join(tmpdir(), 'tg-core-pass-'))
+    tmpDirs.push(home)
+    const core2 = new GatewayCore({
+      config: {
+        baseTools: [],
+        allowEmptyBase: true,
+        unmanagedPolicy: 'pass-through',
+        workspace: { autoPull: { mode: 'off' } },
+      },
+      env: { DSH_HOME: home } as NodeJS.ProcessEnv,
+      capabilities: CAPS,
+      toolsSource: () => extraDef,
+    })
+    core2.refreshPoolFromTools()
+    for (const m of MANIFESTS) core2.declare(m as never)
+    await core2.init()
+    const ag2 = makeAgent('N2', 'C:\\W\\Pass')
+    await core2.onPreStep(ag2, { messages: [], stepKey: 'n2' })
+    expect(ag2.log.guards[0]!({ name: 'u1', agent: ag2 })).toBeUndefined()
+    expect(core2.patchConfig({ unmanagedPolicy: 'deny' }).ok).toBe(true)
+    expect(ag2.log.guards[0]!({ name: 'u1', agent: ag2 })).toContain('UNMANAGED')
+  })
+
+  it('rejects undeny for workspace-denied tools and keeps non-denied undeny idempotent without audit', async () => {
+    const core = makeCore({
+      baseTools: ['a1'],
+      allowEmptyBase: false,
+      workspace: { autoPull: { mode: 'off' } },
+    })
+    await core.init()
+    const ag = makeAgent('U1', 'C:\\W\\Undeny')
+    await core.onPreStep(ag, { messages: [], stepKey: 'u1' })
+    const idx = core.listWorkspaces()[0]!.index!
+    const put = await core.putWorkspace(
+      idx,
+      { mode: 'custom', denied: ['c1'] },
+      { ifMatch: core.getWorkspace(idx)!.revision },
+    )
+    expect(put.ok).toBe(true)
+    await core.onPreStep(ag, { messages: [], stepKey: 'u2' })
+    expect(core.undeny('U1', 'c1')).toMatchObject({ ok: false, code: 'GW-E-307' })
+    expect(core.undeny('U1', 'c2').ok).toBe(true)
+    expect(core.auditLog.list(100, 'manual_undeny')).toHaveLength(0)
+    const entries = core.poolEntries('U1')
+    expect(entries.find((e) => e.name === 'c1')).toMatchObject({
+      state: 'denied',
+      deniedBy: 'workspace',
+    })
+    expect(core.deny('U1', 'a1').ok).toBe(true)
+    expect(core.poolEntries('U1').find((e) => e.name === 'a1')?.deniedBy).toBe('user')
+  })
+
+  it('uses workingDirectory.host(session).cwd and hostId for remote project discovery', async () => {
+    const core = makeCore({
+      baseTools: ['a1'],
+      workspace: { autoPull: { mode: 'off' } },
+    })
+    await core.init()
+    const ag = makeAgent('R1', 'C:\\Local\\Fallback')
+    ;(ag.ctx as unknown as { get: (key: string, req: boolean) => unknown }).get = () => ({
+      get: () => 'C:\\Local\\LocalOnly',
+      host: () => ({ id: 'host-remote-1', cwd: '/remote/team/repo' }),
+    })
+    await core.onPreStep(ag, { messages: [], stepKey: 'r1' })
+    const ws = core.listWorkspaces().find((w) => w.pathTail.includes('repo'))!
+    expect(ws).toBeDefined()
+    expect(ws.hostId).toBe('host-remote-1')
+    expect(ws.pathTail).not.toContain('Fallback')
+  })
+
+  it('disposes idempotently, awaits quiescence and blocks late lifecycle calls', async () => {
+    const core = makeCore({
+      baseTools: ['a1'],
+      allowEmptyBase: false,
+      workspace: { autoPull: { mode: 'off' } },
+    })
+    await core.init()
+    const ag = makeAgent('D1', 'C:\\W\\Dispose')
+    await core.onPreStep(ag, { messages: [], stepKey: 'd1' })
+    const deniesBefore = ag.log.deny.length
+    await core.dispose()
+    await core.dispose()
+    expect(core.auditLog.list(50, 'gateway_disposed')).toHaveLength(1)
+    expect(core.evaluate('D1')).toMatchObject({ ok: false, code: 'GW-E-504' })
+    await core.onPreStep(ag, { ...msg('使用 c1'), stepKey: 'd2' })
+    expect(ag.log.deny.length).toBe(deniesBefore)
+    core.onAgentCreated(ag)
+    expect(core.sessionState('D1')).toBeUndefined()
+    await expect(core.onAgentDisposed(ag)).resolves.toBeUndefined()
+    await core.ready()
   })
 })

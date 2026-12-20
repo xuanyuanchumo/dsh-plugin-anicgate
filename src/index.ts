@@ -69,7 +69,7 @@ interface GatewayHostContext {
   tools?: ToolsScopeFace
   on?: (event: string, listener: (...args: never[]) => unknown) => (() => void) | void
   get?: (name: string, strict?: boolean) => unknown
-  effect?: (fn: () => (() => void) | void, label?: string) => unknown
+  effect?: (fn: () => (() => void | Promise<void>) | void, label?: string) => unknown
   provide?: (name: string, value: unknown) => (() => void) | void
   webServer?: unknown
   logger?: { info?: (msg: string) => void; warn?: (msg: string) => void }
@@ -178,8 +178,10 @@ export function apply(ctx: Context, config: Config): void {
   }
   const core = new GatewayCore(opts)
 
-  const setup = (): (() => void) => {
+  const setup = (): (() => void | Promise<void>) => {
     const disposers: Array<() => void> = []
+    // v1.10：预热工作空间存储加载，冷启动后首个面板/状态请求即可见已落盘档案
+    void core.ready()
     try {
       core.refreshPoolFromTools()
     } catch {
@@ -212,7 +214,12 @@ export function apply(ctx: Context, config: Config): void {
       }) as never)
       onSafe('agent/created', ((payload: unknown) => {
         const agent = extractAgent(payload)
-        if (agent) core.onAgentCreated(agent)
+        if (!agent) return
+        try {
+          core.onAgentCreated(agent)
+        } catch {
+          core.metrics.inc('agent_created_error_total')
+        }
       }) as never)
       onSafe('agent/disposed', ((payload: unknown) => {
         const agent = extractAgent(payload)
@@ -326,7 +333,7 @@ export function apply(ctx: Context, config: Config): void {
         // 日志失败忽略
       }
     }
-    return () => {
+    return async () => {
       if (debounce) clearTimeout(debounce)
       if (statusToolDisposer) {
         try {
@@ -343,7 +350,8 @@ export function apply(ctx: Context, config: Config): void {
           // ignore
         }
       }
-      core.dispose()
+      // v1.10：等待核心在途任务与使用统计落盘收敛（Cordis effect 支持 awaitable disposer）
+      await core.dispose()
     }
   }
 

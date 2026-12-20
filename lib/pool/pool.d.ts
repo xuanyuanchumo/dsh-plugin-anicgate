@@ -75,6 +75,8 @@ export declare class PoolRegistry {
     private rebindKeywords;
     private replaceRecord;
     private refresh;
+    /** 快照中的不可变 ToolRecord 副本：隔离内部可变记录，保证旧 PoolSnapshot 不被后续上报/重建改写。 */
+    private snapshotRecord;
     private buildSnapshot;
 }
 export type { PoolSnapshot };

@@ -2,7 +2,7 @@
 import { h, useE, useS, type ReactElement } from '../react.js'
 import { t } from '../i18n/dict.js'
 import { API, apiGet, isAborted, errorText } from '../api.js'
-import { Badge, Card, ErrorBox, ProgressBar } from '../ui.js'
+import { Badge, Button, Card, ErrorBox, ProgressBar } from '../ui.js'
 import type { ConfigEnvelope, GatewayStatus } from '../types.js'
 
 const CAP_KEYS: Array<keyof GatewayStatus['gateway']['capabilities']> = [
@@ -29,6 +29,7 @@ export function OverviewPage(props: { status: GatewayStatus; refreshKey: number 
   const [cfg, setCfg] = useS<ConfigEnvelope | null>(null)
   const [cfgErr, setCfgErr] = useS<string | null>(null)
   const [retryIn, setRetryIn] = useS<number>(0)
+  const [localKey, setLocalKey] = useS(0)
 
   useE(() => {
     const ctrl = new AbortController()
@@ -41,7 +42,7 @@ export function OverviewPage(props: { status: GatewayStatus; refreshKey: number 
         if (!isAborted(err)) setCfgErr(errorText(err).code)
       })
     return () => ctrl.abort()
-  }, [refreshKey])
+  }, [refreshKey, localKey])
 
   useE(() => {
     const ms = status.gateway.degradedRetryInMs
@@ -264,7 +265,18 @@ export function OverviewPage(props: { status: GatewayStatus; refreshKey: number 
                 : null,
             ]
           : h('p', { key: 'empty', className: 'tg-muted' }, t('gateway.overview.budget.noData')),
-        cfgErr ? h(ErrorBox, { code: cfgErr }) : null,
+        cfgErr
+          ? h(
+              'div',
+              { key: 'cfgerr', className: 'tg-row-actions' },
+              h(ErrorBox, { code: cfgErr }),
+              h(
+                Button,
+                { variant: 'default', onClick: () => setLocalKey((k) => k + 1) },
+                t('gateway.config.retry'),
+              ),
+            )
+          : null,
       ),
       h(
         Card,

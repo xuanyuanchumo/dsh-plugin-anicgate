@@ -3,7 +3,16 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import type { WorkspaceProfile } from '../contracts.js'
 import { sha256Hex } from '../cache/sha256.js'
-import { PROFILE_MAX_DENIED, PROFILE_MAX_PINNED } from '../shared/limits.js'
+import {
+  PROFILE_MAX_DENIED,
+  PROFILE_MAX_PINNED,
+  PROFILE_MAX_STRIKES,
+  PROFILE_MAX_SUGGESTIONS,
+  PROFILE_MAX_SUPPRESSED,
+  SCOPE_MAX_PLUGINS,
+  SCOPE_MAX_TAGS,
+  SCOPE_MAX_TOOLS,
+} from '../shared/limits.js'
 import { canonicalize } from '../util/canonical.js'
 
 export const STORE_FILE = 'workspaces.json'
@@ -14,8 +23,6 @@ export const USAGE_FILE = 'workspace-usage.json'
 export const MAX_STORE_BYTES = 1024 * 1024
 /** 工作空间档案硬上限（与 config.workspace.maxWorkspaces 最大 128 对齐）。 */
 export const MAX_PROFILES = 128
-const MAX_SUPPRESSED = 128
-const MAX_SUGGESTIONS = 32
 const TOOL_NAME_RE = /^[a-z][a-z0-9_.-]{0,63}$/
 const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/
 const TAG_RE = /^[a-z][a-z0-9-]{0,31}$/
@@ -65,9 +72,9 @@ export function isValidProfile(v: unknown): v is WorkspaceProfile {
   )
     return false
   if (
-    v.scope.allowPlugins.length > 64 ||
-    v.scope.allowTools.length > 128 ||
-    v.scope.allowTags.length > 64
+    v.scope.allowPlugins.length > SCOPE_MAX_PLUGINS ||
+    v.scope.allowTools.length > SCOPE_MAX_TOOLS ||
+    v.scope.allowTags.length > SCOPE_MAX_TAGS
   )
     return false
   if (
@@ -108,7 +115,7 @@ export function isValidProfile(v: unknown): v is WorkspaceProfile {
     )
   )
     return false
-  if (!Array.isArray(v.suppressed) || v.suppressed.length > MAX_SUPPRESSED) return false
+  if (!Array.isArray(v.suppressed) || v.suppressed.length > PROFILE_MAX_SUPPRESSED) return false
   if (
     !v.suppressed.every(
       (p) =>
@@ -121,11 +128,11 @@ export function isValidProfile(v: unknown): v is WorkspaceProfile {
           (typeof p.strikes === 'number' &&
             Number.isInteger(p.strikes) &&
             p.strikes >= 0 &&
-            p.strikes <= 8)),
+            p.strikes <= PROFILE_MAX_STRIKES)),
     )
   )
     return false
-  if (!Array.isArray(v.suggestions) || v.suggestions.length > MAX_SUGGESTIONS) return false
+  if (!Array.isArray(v.suggestions) || v.suggestions.length > PROFILE_MAX_SUGGESTIONS) return false
   if (
     !v.suggestions.every(
       (p) =>
@@ -208,8 +215,10 @@ export function resolveStoreDir(configured: string, env: NodeJS.ProcessEnv = pro
 
 async function readCandidate(path: string): Promise<{ text: string | null; bad: boolean }> {
   try {
-    const st = await fs.stat(path)
-    if (!st.isFile() || st.size > MAX_STORE_BYTES) return { text: null, bad: true }
+    // v1.10：lstat 拒绝符号链接/非普通文件，防止本地链接把读取或原子替换引向目录外
+    const st = await fs.lstat(path)
+    if (!st.isFile() || st.isSymbolicLink() || st.size > MAX_STORE_BYTES)
+      return { text: null, bad: true }
     return { text: await fs.readFile(path, 'utf8'), bad: false }
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { text: null, bad: false }

@@ -5,6 +5,11 @@ import type { Config } from '../config.js'
 import { sha256Hex } from '../cache/sha256.js'
 import type { PoolSnapshot } from '../model/types.js'
 import { cmpStr, dedupe } from '../util/text.js'
+import {
+  PROFILE_MAX_STRIKES,
+  PROFILE_MAX_SUGGESTIONS,
+  PROFILE_MAX_SUPPRESSED,
+} from '../shared/limits.js'
 import { USAGE_FILE } from './store.js'
 import type { WorkspaceView } from './types.js'
 import type { UsageWindowRow } from './view.js'
@@ -13,8 +18,8 @@ const DAY_MS = 86_400_000
 const MAX_SESSIONS_PER_DAY = 64
 const MAX_TOOLS_PER_WORKSPACE_DAY = 500
 const MAX_WORKSPACES_PER_DAY = 256
-const MAX_SUGGESTIONS = 32
-const MAX_STRIKES = 8
+const MAX_SUGGESTIONS = PROFILE_MAX_SUGGESTIONS
+const MAX_STRIKES = PROFILE_MAX_STRIKES
 
 export function dayKey(now: number): string {
   return new Date(now).toISOString().slice(0, 10)
@@ -81,9 +86,20 @@ export function eligibilityForAutoPull(
   return { eligible: true }
 }
 
+export interface SuggestionUpdate {
+  tool: string
+  calls: number
+  sessions: number
+}
+
 export interface AutoPullOutcome {
-  suggestions: Array<{ tool: string; calls: number; sessions: number }>
+  /** 新增建议（仅 suggest 模式）；auto 模式恒为空数组。 */
+  suggestions: SuggestionUpdate[]
   promote: string | null
+  /** v1.10：已有建议的窗口计数刷新（仅在非空时出现，保持旧返回值深比较兼容）。 */
+  refreshed?: SuggestionUpdate[]
+  /** v1.10：前提失效（工具删除/范围收紧/denied/pinned/manual/suppressed/低于阈值）被移除的建议。 */
+  pruned?: string[]
 }
 
 interface UsageRow {
@@ -126,8 +142,9 @@ export class WorkspaceUsageTracker {
   async load(): Promise<void> {
     try {
       const file = join(this.dataDir(), USAGE_FILE)
-      const st = await fs.stat(file)
-      if (!st.isFile() || st.size > 4 * 1024 * 1024) throw new Error('usage file invalid')
+      const st = await fs.lstat(file)
+      if (!st.isFile() || st.isSymbolicLink() || st.size > 4 * 1024 * 1024)
+        throw new Error('usage file invalid')
       const text = await fs.readFile(file, 'utf8')
       const raw = JSON.parse(text) as {
         schemaVersion?: unknown
@@ -254,39 +271,69 @@ export class WorkspaceUsageTracker {
     const mode = prof.autoPull?.mode ?? cfg.workspace.autoPull.mode
     if (mode === 'off' || cfg.workspace.autoPull.mode === 'off') return empty
     const win = this.window(now, cfg.workspace.autoPull.windowDays, hashKey(prof.key))
-    const cands = [...win.entries()]
-      .filter(
-        ([name, u]) =>
-          u.calls >= cfg.workspace.autoPull.minCalls &&
-          u.sessions >= cfg.workspace.autoPull.minSessions &&
-          eligibilityForAutoPull(name, view, prof, pool, cfg, now).eligible,
+    const eligible = new Map<string, UsageWindowRow>()
+    for (const [name, u] of win) {
+      if (
+        u.calls < cfg.workspace.autoPull.minCalls ||
+        u.sessions < cfg.workspace.autoPull.minSessions
       )
-      .sort(
-        (a, b) => b[1].calls - a[1].calls || b[1].sessions - a[1].sessions || cmpStr(a[0], b[0]),
-      )
-      .slice(0, 32)
-    const existing = new Set(prof.suggestions.map((s) => s.tool))
-    const suggestions = cands
-      .filter(([name]) => !existing.has(name))
-      .map(([tool, u]) => ({ tool, calls: u.calls, sessions: u.sessions }))
-    if (mode === 'suggest') return { suggestions, promote: null }
+        continue
+      if (!eligibilityForAutoPull(name, view, prof, pool, cfg, now).eligible) continue
+      eligible.set(name, u)
+    }
+    const sortedCands = [...eligible.entries()].sort(
+      (a, b) => b[1].calls - a[1].calls || b[1].sessions - a[1].sessions || cmpStr(a[0], b[0]),
+    )
+    // v1.10：已有建议先按当前窗口/资格刷新或剔除，避免陈旧的 calls/sessions 与失效前提长期残留
+    const existingTools = new Set<string>()
+    const refreshed: SuggestionUpdate[] = []
+    const pruned: string[] = []
+    for (const s of prof.suggestions) {
+      if (existingTools.has(s.tool)) {
+        pruned.push(s.tool)
+        continue
+      }
+      const u = eligible.get(s.tool)
+      if (!u) {
+        pruned.push(s.tool)
+        continue
+      }
+      existingTools.add(s.tool)
+      if (s.calls !== u.calls || s.sessions !== u.sessions)
+        refreshed.push({ tool: s.tool, calls: u.calls, sessions: u.sessions })
+    }
+    const additions: SuggestionUpdate[] =
+      mode === 'suggest'
+        ? sortedCands
+            .filter(([name]) => !existingTools.has(name))
+            .slice(0, Math.max(0, MAX_SUGGESTIONS - existingTools.size))
+            .map(([tool, u]) => ({ tool, calls: u.calls, sessions: u.sessions }))
+        : []
+    if (mode === 'suggest') {
+      return {
+        suggestions: additions,
+        promote: null,
+        ...(refreshed.length > 0 ? { refreshed } : {}),
+        ...(pruned.length > 0 ? { pruned } : {}),
+      }
+    }
     // auto：每周限频 + maxPinnedTools 限制；每次只提升一个
     let promote: string | null = null
     if (
       this.promotions7d(hashKey(prof.key), now) < cfg.workspace.autoPull.maxPerWeek &&
       prof.pinned.length < cfg.workspace.maxPinnedTools
     ) {
-      const candidates = [
-        ...cands
-          .filter(([name]) => !prof.pinned.some((p) => p.tool === name))
-          .map(([name]) => name),
-        ...suggestions.map((s) => s.tool),
-      ]
       promote =
-        candidates.find((n) => eligibilityForAutoPull(n, view, prof, pool, cfg, now).eligible) ??
-        null
+        sortedCands.find(
+          ([name]) => eligibilityForAutoPull(name, view, prof, pool, cfg, now).eligible,
+        )?.[0] ?? null
     }
-    return { suggestions: [], promote }
+    return {
+      suggestions: [],
+      promote,
+      ...(refreshed.length > 0 ? { refreshed } : {}),
+      ...(pruned.length > 0 ? { pruned } : {}),
+    }
   }
 
   promotions7d(keyHash: string, now: number): number {
@@ -347,6 +394,37 @@ export class WorkspaceUsageTracker {
     return { ...prof, suggestions }
   }
 
+  /**
+   * v1.10：一次性应用建议生命周期变化（新增 + 计数刷新 + 失效剔除），供 evaluateAutoPull 原子提交；
+   * 不改变 profile.revision（建议为系统元数据，用户草稿 If-Match 不被后台评估打断）。
+   */
+  static withSuggestionChanges(
+    prof: WorkspaceProfile,
+    additions: readonly SuggestionUpdate[],
+    refreshed: readonly SuggestionUpdate[],
+    pruned: readonly string[],
+    now: number,
+  ): WorkspaceProfile {
+    const refreshMap = new Map(refreshed.map((s) => [s.tool, s]))
+    const pruneSet = new Set(pruned)
+    const out: WorkspaceProfile['suggestions'] = []
+    const seen = new Set<string>()
+    for (const s of prof.suggestions) {
+      if (pruneSet.has(s.tool) || seen.has(s.tool)) continue
+      seen.add(s.tool)
+      const rf = refreshMap.get(s.tool)
+      out.push(rf ? { ...s, calls: rf.calls, sessions: rf.sessions } : s)
+    }
+    for (const a of additions) {
+      if (seen.has(a.tool)) continue
+      seen.add(a.tool)
+      out.push({ tool: a.tool, calls: a.calls, sessions: a.sessions, at: now })
+    }
+    const trimmed = out.slice(-MAX_SUGGESTIONS)
+    if (JSON.stringify(trimmed) === JSON.stringify(prof.suggestions)) return prof
+    return { ...prof, suggestions: trimmed }
+  }
+
   static withAcceptedSuggestion(
     prof: WorkspaceProfile,
     tool: string,
@@ -372,13 +450,10 @@ export class WorkspaceUsageTracker {
   ): WorkspaceProfile {
     const prev = prof.suppressed.find((s) => s.tool === tool)
     const next = nextSuppress(prev?.strikes ?? 0, now, cooldownDays)
-    const suppressed = dedupe([
-      ...prof.suppressed.map((s) => s.tool).filter((t) => t !== tool),
-      tool,
-    ]).map((t) =>
-      t === tool
-        ? { tool, until: next.until, strikes: next.strikes }
-        : prof.suppressed.find((s) => s.tool === t)!,
+    // v1.10：清理过期项并限制总量 ≤128，保证 profile 始终通过持久化校验
+    const kept = prof.suppressed.filter((s) => s.tool !== tool && s.until >= now)
+    const suppressed = [...kept, { tool, until: next.until, strikes: next.strikes }].slice(
+      -PROFILE_MAX_SUPPRESSED,
     )
     return {
       ...prof,

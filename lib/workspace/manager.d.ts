@@ -45,6 +45,8 @@ export declare class WorkspaceManager {
     private observed;
     readonly usage: WorkspaceUsageTracker;
     private initPromise;
+    /** v1.10：首次解析后冻结存储目录，热改 storeDir 需重启才切换，避免内存态与磁盘目录分裂。 */
+    private resolvedDataDir;
     /** v1.9：串行化所有写事务（PUT/DELETE/建议处理/自动拉取），避免并发 If-Match 双通过导致丢失更新。 */
     private mutationChain;
     constructor(opts: WorkspaceManagerOptions);
@@ -95,6 +97,8 @@ export declare class WorkspaceManager {
         suggestions: number;
         promoted: string | null;
         demoted: string[];
+        refreshed?: number;
+        pruned?: number;
     }>;
     /** 当前状态下某工具的自动拉取资格（面板/explain 用）。 */
     autoPullModeOf(prof: WorkspaceProfile | null, cfg: Config): AutoPullMode;

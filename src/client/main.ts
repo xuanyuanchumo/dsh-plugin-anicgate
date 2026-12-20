@@ -109,13 +109,19 @@ export function createClient(React: typeof ReactNS): {
     }
 
     const mountStyles = (): void => {
+      if (disposeStyles) return
       disposeStyles = ensureStyles()
+    }
+    const releaseStyles = (): void => {
+      const dispose = disposeStyles
+      disposeStyles = undefined
+      if (dispose) dispose()
     }
     if (typeof ctx.effect === 'function') {
       try {
         ctx.effect(() => {
           mountStyles()
-          return () => disposeStyles?.()
+          return releaseStyles
         }, 'dsh-plugin-anicgate: styles')
       } catch {
         mountStyles()
@@ -163,7 +169,7 @@ export function createClient(React: typeof ReactNS): {
       }
       disposers.length = 0
       try {
-        disposeStyles?.()
+        releaseStyles()
       } catch {
         // ignore
       }

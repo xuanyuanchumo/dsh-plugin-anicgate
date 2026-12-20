@@ -5,6 +5,15 @@
  */
 export declare const PROFILE_MAX_PINNED = 64;
 export declare const PROFILE_MAX_DENIED = 256;
+/** v1.10：档案内部数组与 scope 列表硬上限（服务端校验、存储校验、客户端草稿限制共用）。 */
+export declare const PROFILE_MAX_SUPPRESSED = 128;
+export declare const PROFILE_MAX_SUGGESTIONS = 32;
+export declare const PROFILE_MAX_STRIKES = 8;
+export declare const SCOPE_MAX_PLUGINS = 64;
+export declare const SCOPE_MAX_TOOLS = 128;
+export declare const SCOPE_MAX_TAGS = 64;
+/** v1.10：手动禁用集合硬上限（与会话状态及 docs 04 一致）。 */
+export declare const SESSION_MAX_DENIED = 64;
 export declare const CONFIG_LIMITS: {
     readonly baseToolsMax: 100;
     readonly maxPoolTools: {

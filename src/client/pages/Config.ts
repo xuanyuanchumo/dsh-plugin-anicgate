@@ -37,6 +37,196 @@ function setPath(obj: Obj, path: string, value: unknown): Obj {
   return next
 }
 
+interface NumSpec {
+  path: string
+  min: number
+  max: number
+  integer: boolean
+  /** v1.10：0 或 [positiveMin, max]（idleDemoteDays 语义）。 */
+  positiveMin?: number
+}
+
+const NUM_SPECS: readonly NumSpec[] = [
+  { path: 'maxPoolTools', min: L.maxPoolTools.min, max: L.maxPoolTools.max, integer: true },
+  { path: 'maxBaseTools', min: L.maxBaseTools.min, max: L.maxBaseTools.max, integer: true },
+  { path: 'maxActiveTools', min: L.maxActiveTools.min, max: L.maxActiveTools.max, integer: true },
+  {
+    path: 'maxActiveTokens',
+    min: L.maxActiveTokens.min,
+    max: L.maxActiveTokens.max,
+    integer: true,
+  },
+  {
+    path: 'maxUnlockPerStep',
+    min: L.maxUnlockPerStep.min,
+    max: L.maxUnlockPerStep.max,
+    integer: true,
+  },
+  {
+    path: 'tokenWarnRatio',
+    min: L.tokenWarnRatio.min,
+    max: L.tokenWarnRatio.max,
+    integer: false,
+  },
+  {
+    path: 'autoUnlockThreshold',
+    min: L.autoUnlockThreshold.min,
+    max: L.autoUnlockThreshold.max,
+    integer: false,
+  },
+  {
+    path: 'unlockCooldownSteps',
+    min: L.unlockCooldownSteps.min,
+    max: L.unlockCooldownSteps.max,
+    integer: true,
+  },
+  { path: 'debounceMs', min: L.debounceMs.min, max: L.debounceMs.max, integer: true },
+  { path: 'maxSessions', min: L.maxSessions.min, max: L.maxSessions.max, integer: true },
+  {
+    path: 'audit.retentionDays',
+    min: L.audit.retentionDays.min,
+    max: L.audit.retentionDays.max,
+    integer: true,
+  },
+  {
+    path: 'audit.maxEntries',
+    min: L.audit.maxEntries.min,
+    max: L.audit.maxEntries.max,
+    integer: true,
+  },
+  {
+    path: 'metrics.stepBufferSize',
+    min: L.metrics.stepBufferSize.min,
+    max: L.metrics.stepBufferSize.max,
+    integer: true,
+  },
+  {
+    path: 'metrics.churnWarnPer20Steps',
+    min: L.metrics.churnWarnPer20Steps.min,
+    max: L.metrics.churnWarnPer20Steps.max,
+    integer: true,
+  },
+  {
+    path: 'workspace.maxWorkspaces',
+    min: L.workspace.maxWorkspaces.min,
+    max: L.workspace.maxWorkspaces.max,
+    integer: true,
+  },
+  {
+    path: 'workspace.maxPinnedTools',
+    min: L.workspace.maxPinnedTools.min,
+    max: L.workspace.maxPinnedTools.max,
+    integer: true,
+  },
+  {
+    path: 'workspace.maxDeniedTools',
+    min: L.workspace.maxDeniedTools.min,
+    max: L.workspace.maxDeniedTools.max,
+    integer: true,
+  },
+  {
+    path: 'workspace.autoPull.minCalls',
+    min: L.workspace.autoPull.minCalls.min,
+    max: L.workspace.autoPull.minCalls.max,
+    integer: true,
+  },
+  {
+    path: 'workspace.autoPull.minSessions',
+    min: L.workspace.autoPull.minSessions.min,
+    max: L.workspace.autoPull.minSessions.max,
+    integer: true,
+  },
+  {
+    path: 'workspace.autoPull.windowDays',
+    min: L.workspace.autoPull.windowDays.min,
+    max: L.workspace.autoPull.windowDays.max,
+    integer: true,
+  },
+  {
+    path: 'workspace.autoPull.cooldownDays',
+    min: L.workspace.autoPull.cooldownDays.min,
+    max: L.workspace.autoPull.cooldownDays.max,
+    integer: true,
+  },
+  {
+    path: 'workspace.autoPull.maxPerWeek',
+    min: L.workspace.autoPull.maxPerWeek.min,
+    max: L.workspace.autoPull.maxPerWeek.max,
+    integer: true,
+  },
+  {
+    path: 'workspace.autoPull.idleDemoteDays',
+    min: L.workspace.autoPull.idleDemoteDays.min,
+    max: L.workspace.autoPull.idleDemoteDays.max,
+    integer: true,
+    positiveMin: L.workspace.autoPull.idleDemoteDays.minPositive,
+  },
+]
+
+/**
+ * v1.10：输入期间允许数值字段承载原始字符串（修复受控 number 输入无法键入小数/清空的问题），
+ * 保存前统一解析为数字并做范围/整数/0-or-minPositive 校验；返回错误路径不拼接用户输入以外的内容。
+ */
+function normalizeNumberDraft(draft: Obj): { ok: true; value: Obj } | { ok: false; error: string } {
+  let next = draft
+  for (const spec of NUM_SPECS) {
+    const raw = getPath(draft, spec.path)
+    let n: number
+    if (typeof raw === 'number' && Number.isFinite(raw)) n = raw
+    else if (typeof raw === 'string' && raw.trim() !== '' && Number.isFinite(Number(raw)))
+      n = Number(raw)
+    else {
+      return {
+        ok: false,
+        error: `${spec.path}: ${t('gateway.config.numberInvalid', {
+          field: spec.path,
+          min: spec.min,
+          max: spec.max,
+          kind: t(
+            spec.integer ? 'gateway.config.numberKind.integer' : 'gateway.config.numberKind.number',
+          ),
+        })}`,
+      }
+    }
+    if (spec.integer && !Number.isInteger(n)) {
+      return {
+        ok: false,
+        error: `${spec.path}: ${t('gateway.config.numberInvalid', {
+          field: spec.path,
+          min: spec.min,
+          max: spec.max,
+          kind: t('gateway.config.numberKind.integer'),
+        })}`,
+      }
+    }
+    if (n < spec.min || n > spec.max) {
+      return {
+        ok: false,
+        error: `${spec.path}: ${t('gateway.config.numberInvalid', {
+          field: spec.path,
+          min: spec.min,
+          max: spec.max,
+          kind: t(
+            spec.integer ? 'gateway.config.numberKind.integer' : 'gateway.config.numberKind.number',
+          ),
+        })}`,
+      }
+    }
+    if (spec.positiveMin !== undefined && n > 0 && n < spec.positiveMin) {
+      return {
+        ok: false,
+        error: `${spec.path}: 0 ${t('gateway.common.off')} / ${spec.positiveMin}–${spec.max}`,
+      }
+    }
+    if (typeof raw !== 'number' || raw !== n) next = setPath(next, spec.path, n)
+  }
+  const baseTools = getPath(next, 'baseTools')
+  if (Array.isArray(baseTools) && baseTools.length > L.baseToolsMax) {
+    return { ok: false, error: t('gateway.config.baseToolsLimit', { max: L.baseToolsMax }) }
+  }
+  return { ok: true, value: next }
+}
+
 export function ConfigPage(props: {
   refreshKey: number
   notify: (kind: ToastMessage['kind'], text: string) => void
@@ -60,7 +250,6 @@ export function ConfigPage(props: {
   const dirtyRef = useR(false)
   dirtyRef.current = dirty
   const savingRef = useR(false)
-  savingRef.current = saving
   const conflictRef = useR(false)
   conflictRef.current = conflict
   const overwriteRef = useR(false)
@@ -113,15 +302,23 @@ export function ConfigPage(props: {
   }
 
   const save = (): void => {
-    if (!env || !draft || saving) return
+    if (!env || !draft || savingRef.current) return
+    const checked = normalizeNumberDraft(draft)
+    if (!checked.ok) {
+      props.notify('error', t('gateway.config.invalid', { errors: checked.error }))
+      return
+    }
+    savingRef.current = true
     setSaving(true)
-    apiWrite<ConfigUpdateResult>('PUT', API.config, draft, { ifMatch: env.revision })
+    setDraft(checked.value)
+    apiWrite<ConfigUpdateResult>('PUT', API.config, checked.value, { ifMatch: env.revision })
       .then((res) => {
         const nextEnv: ConfigEnvelope = { revision: res.revision, config: res.config }
         setEnv(nextEnv)
         setDraft(JSON.parse(JSON.stringify(res.config)) as Obj)
         setConflict(false)
         setRemoteRevision(null)
+        setError(null)
         props.notify('success', t('gateway.config.saved', { revision: res.revision }))
         for (const w of res.warnings ?? []) {
           props.notify(
@@ -140,7 +337,10 @@ export function ConfigPage(props: {
           props.notify('error', t('gateway.config.invalid', { errors: detail }))
         }
       })
-      .finally(() => setSaving(false))
+      .finally(() => {
+        savingRef.current = false
+        setSaving(false)
+      })
   }
   const saveRef = useR<() => void>(() => undefined)
   saveRef.current = save
@@ -177,24 +377,39 @@ export function ConfigPage(props: {
     min: number,
     max: number,
     step = 1,
-  ): ReactElement =>
-    h(
+    hint = '',
+  ): ReactElement => {
+    const rawValue = getPath(draft, path)
+    const invalid =
+      typeof rawValue !== 'number' &&
+      !(typeof rawValue === 'string' && rawValue.trim() !== '' && Number.isFinite(Number(rawValue)))
+    return h(
       'label',
       { className: 'tg-field', key: path },
       h('span', { className: 'tg-field-label' }, `${label}（${min}–${max}）`),
       h('input', {
-        className: 'tg-input',
+        className: invalid ? 'tg-input tg-input--invalid' : 'tg-input',
         type: 'number',
+        inputMode: step === 1 ? 'numeric' : 'decimal',
         min,
         max,
         step,
-        value: asText(getPath(draft, path)),
+        value: asText(rawValue),
+        'aria-invalid': invalid ? 'true' : undefined,
         onChange: (ev: { target: { value: string } }) => {
-          const n = Number(ev.target.value)
-          update(path, Number.isFinite(n) ? n : getPath(draft, path))
+          // v1.10：保留原始输入字符串（允许小数输入、清空与负号中间态），保存前统一解析校验
+          update(path, ev.target.value)
+        },
+        onBlur: (ev: { target: { value: string } }) => {
+          const text = ev.target.value.trim()
+          if (text === '') return
+          const n = Number(text)
+          if (Number.isFinite(n)) update(path, n)
         },
       }),
+      hint ? h('span', { className: 'tg-inline-note' }, hint) : null,
     )
+  }
 
   const selectField = (label: string, path: string, options: string[]): ReactElement =>
     h(
@@ -233,6 +448,10 @@ export function ConfigPage(props: {
     (n) => baseQuery.trim() === '' || n.toLowerCase().includes(baseQuery.trim().toLowerCase()),
   )
   const toggleBase = (name: string): void => {
+    if (!baseTools.includes(name) && baseTools.length >= L.baseToolsMax) {
+      props.notify('error', t('gateway.config.baseToolsLimit', { max: L.baseToolsMax }))
+      return
+    }
     const next = baseTools.includes(name)
       ? baseTools.filter((n) => n !== name)
       : [...baseTools, name]
@@ -249,6 +468,18 @@ export function ConfigPage(props: {
   return h(
     'div',
     null,
+    error
+      ? h(
+          'div',
+          { className: 'tg-banner', role: 'alert' },
+          h('span', null, t('gateway.config.loadError', { code: error })),
+          h(
+            Button,
+            { key: 'retry', variant: 'default', onClick: () => setLocalKey((k) => k + 1) },
+            t('gateway.config.retry'),
+          ),
+        )
+      : null,
     conflict
       ? h(
           'div',
@@ -305,7 +536,11 @@ export function ConfigPage(props: {
           h(
             'div',
             { className: 'tg-field', style: { gridColumn: '1 / -1' } },
-            h('span', { className: 'tg-field-label' }, `baseTools（${baseTools.length}）`),
+            h(
+              'span',
+              { className: 'tg-field-label' },
+              `baseTools（${baseTools.length}/${L.baseToolsMax}）`,
+            ),
             h(
               'div',
               { className: 'tg-row-actions' },
@@ -335,7 +570,7 @@ export function ConfigPage(props: {
                 className: 'tg-chips',
                 style: { maxHeight: '120px', overflow: 'auto', marginTop: '4px' },
               },
-              filteredNames.slice(0, 80).map((name) =>
+              filteredNames.map((name) =>
                 h(
                   'label',
                   { key: name, className: 'tg-chip' },
@@ -500,6 +735,8 @@ export function ConfigPage(props: {
             'workspace.autoPull.idleDemoteDays',
             L.workspace.autoPull.idleDemoteDays.min,
             L.workspace.autoPull.idleDemoteDays.max,
+            1,
+            t('gateway.config.idleDemoteNote'),
           ),
         ),
       ),

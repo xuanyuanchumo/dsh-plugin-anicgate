@@ -36,7 +36,7 @@ import { WorkspaceManager, type ResolvedWorkspace } from '../workspace/manager.j
 import { hashKey, sessionHash } from '../workspace/usage.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.9.0'
+const VERSION = '1.10.0'
 const HINT_CAP = 16
 const PROBE_BASE_MS = 60_000
 const PROBE_MAX_MS = 600_000
@@ -188,6 +188,10 @@ export class GatewayCore implements ToolGatewayService {
   private degradedReason: string | undefined
   private nextProbeAt = 0
   private probeAttempt = 0
+  /** v1.10：生命周期静默门禁 —— dispose 后拒绝新任务，并等待在途任务/写盘收敛。 */
+  private disposed = false
+  private disposePromise: Promise<void> | null = null
+  private readonly pendingTasks = new Set<Promise<unknown>>()
 
   constructor(opts: GatewayCoreOptions = {}) {
     this.now = opts.now ?? (() => Date.now())
@@ -237,8 +241,30 @@ export class GatewayCore implements ToolGatewayService {
   }
 
   init(): Promise<void> {
-    if (!this.inited) this.inited = this.workspace.init().catch(() => undefined)
+    if (!this.inited)
+      this.inited = this.workspace.init().catch((err: unknown) => {
+        this.metrics.inc('workspace_init_failed_total')
+        this.auditLog.push({
+          kind: 'workspace_init_failed',
+          actor: 'system',
+          detail: { error: String((err as Error)?.message ?? err).slice(0, 60) },
+        })
+      })
     return this.inited
+  }
+
+  /** v1.10：冷启动预热/面板桥等待存储加载完成（幂等，不抛错）。 */
+  ready(): Promise<void> {
+    return this.init()
+  }
+
+  private track<T>(task: Promise<T>): Promise<T> {
+    this.pendingTasks.add(task)
+    const remove = (): void => {
+      this.pendingTasks.delete(task)
+    }
+    task.then(remove, remove)
+    return task
   }
 
   config(): Config {
@@ -389,10 +415,16 @@ export class GatewayCore implements ToolGatewayService {
 
   // —— 宿主事件接入（index.ts 调用） ——
 
-  async onPreStep(agent: AgentLike, payload?: Record<string, unknown>): Promise<void> {
-    if (!this.cfg.enabled) return
+  onPreStep(agent: AgentLike, payload?: Record<string, unknown>): Promise<void> {
+    if (this.disposed) return Promise.resolve()
+    return this.track(this.runPreStep(agent, payload))
+  }
+
+  private async runPreStep(agent: AgentLike, payload?: Record<string, unknown>): Promise<void> {
+    if (this.disposed || !this.cfg.enabled) return
     const started = performance.now()
     await this.init()
+    if (this.disposed) return
     const key = agentKeyOf(agent)
     const entry = this.sessions.ensure(key)
     this.agentRefs.set(key, agent)
@@ -569,14 +601,19 @@ export class GatewayCore implements ToolGatewayService {
 
   /** 由 index.ts 在 agent/created 时调用（可选：提前挂 hook）。 */
   onAgentCreated(agent: AgentLike): void {
-    if (!this.cfg.enabled) return
+    if (this.disposed || !this.cfg.enabled) return
     const key = agentKeyOf(agent)
     const entry = this.sessions.ensure(key)
     this.agentRefs.set(key, agent)
     this.attachAgent(entry, agent)
   }
 
-  async onAgentDisposed(agent: AgentLike): Promise<void> {
+  onAgentDisposed(agent: AgentLike): Promise<void> {
+    if (this.disposed) return Promise.resolve()
+    return this.track(this.runAgentDisposed(agent))
+  }
+
+  private async runAgentDisposed(agent: AgentLike): Promise<void> {
     const key = agentKeyOf(agent)
     const entry = this.sessions.get(key)
     if (!entry) return
@@ -724,6 +761,7 @@ export class GatewayCore implements ToolGatewayService {
     agentId: string,
     name: string,
   ): { allow: boolean; reason?: string; code?: BlockCode } {
+    if (this.disposed) return { allow: true }
     if (!this.cfg.enabled) return { allow: true }
     const entry = this.sessions.get(agentId)
     if (!entry) return { allow: true }
@@ -732,45 +770,46 @@ export class GatewayCore implements ToolGatewayService {
     const view = this.views.get(agentId) ?? null
     const custom = view !== null && view.mode === 'custom'
     const rec = pool.byName.get(name)
+    const passThrough = this.cfg.unmanagedPolicy === 'pass-through'
 
-    // 放行：活跃；未纳管 pass-through；observe-only
+    // 放行：活跃；observe-only
     if (state.activeSet.has(name)) return { allow: true }
     if (this.effectiveMode() === 'observe-only') return { allow: true }
-    if (this.cfg.unmanagedPolicy === 'pass-through' && (!rec || rec.manifestStatus !== 'managed')) {
-      if (custom && view && (view.denied.has(name) || !view.allowed.has(name))) {
-        // 工作空间禁止/范围外对未纳管工具同样生效
-      } else {
-        return { allow: true }
-      }
-    }
 
     let code: BlockCode
-    // 原因优先级严格遵循 03 §3.1：NOT_REGISTERED → UNAVAILABLE → USER_DENIED → WORKSPACE_DENIED → SCOPE → SUSPENDED → UNMANAGED → MANUAL_ONLY
-    if (!rec || !rec.registered) code = 'NOT_REGISTERED'
-    else if (rec.availability !== null && !rec.availability.available) code = 'UNAVAILABLE'
-    else if (state.denied.has(name)) code = 'USER_DENIED'
-    else if (custom && view && view.denied.has(name)) code = 'WORKSPACE_DENIED'
-    else if (custom && view && !view.allowed.has(name)) code = 'WORKSPACE_SCOPE_BLOCKED'
-    else if (state.suspended.has(name)) code = 'SUSPENDED'
-    else if (this.cfg.unmanagedPolicy === 'deny' && rec.manifestStatus !== 'managed')
-      code = 'UNMANAGED'
-    else if (rec.manifest?.hints?.unlockPolicy === 'manual') code = 'MANUAL_ONLY'
-    else code = 'NOT_REGISTERED'
-    // 反馈队列只收「纳管、可用、非 manual、非用户/工作空间禁止、非范围外」的候选（12 表 feedbackQueue；防队列污染）
+    // 原因优先级严格遵循 03 §3.1：NOT_REGISTERED → UNAVAILABLE → USER_DENIED → WORKSPACE_DENIED → SCOPE → SUSPENDED → UNMANAGED → MANUAL_ONLY → NOT_ACTIVE
+    if (rec && rec.registered) {
+      if (rec.availability !== null && !rec.availability.available) code = 'UNAVAILABLE'
+      else if (state.denied.has(name)) code = 'USER_DENIED'
+      else if (custom && view && view.denied.has(name)) code = 'WORKSPACE_DENIED'
+      else if (custom && view && !view.allowed.has(name)) code = 'WORKSPACE_SCOPE_BLOCKED'
+      else if (passThrough && rec.manifestStatus !== 'managed') return { allow: true }
+      else if (state.suspended.has(name)) code = 'SUSPENDED'
+      else if (this.cfg.unmanagedPolicy === 'deny' && rec.manifestStatus !== 'managed')
+        code = 'UNMANAGED'
+      else if (rec.manifest?.hints?.unlockPolicy === 'manual') code = 'MANUAL_ONLY'
+      else code = 'NOT_ACTIVE'
+    } else {
+      // 未注册或池溢出被忽略：pass-through 下按未纳管放行，但手动/工作空间禁止与范围仍生效
+      if (state.denied.has(name)) code = 'USER_DENIED'
+      else if (custom && view && view.denied.has(name)) code = 'WORKSPACE_DENIED'
+      else if (custom && view && !view.allowed.has(name)) code = 'WORKSPACE_SCOPE_BLOCKED'
+      else if (passThrough && !rec) return { allow: true }
+      else if (state.suspended.has(name)) code = 'SUSPENDED'
+      else code = 'NOT_REGISTERED'
+    }
+    // 反馈队列只收「纳管、可用、非 suspended、非 manual、非用户/工作空间禁止、非范围外」的候选（12 表 feedbackQueue；防队列污染）
     const enqueueable =
-      code !== 'NOT_REGISTERED' &&
-      code !== 'UNAVAILABLE' &&
-      code !== 'USER_DENIED' &&
-      code !== 'WORKSPACE_DENIED' &&
-      code !== 'WORKSPACE_SCOPE_BLOCKED' &&
-      code !== 'MANUAL_ONLY' &&
+      code === 'NOT_ACTIVE' &&
       rec !== undefined &&
       rec.manifestStatus === 'managed' &&
       rec.manifest?.hints?.unlockPolicy !== 'manual' &&
       rec.manifest?.hints?.autoUnlock !== false &&
+      !state.suspended.has(name) &&
       this.cfg.autoUnlock
-    if (enqueueable && !state.feedbackQueue.includes(name) && state.feedbackQueue.length < 8)
-      state.feedbackQueue.push(name)
+    const queued =
+      enqueueable && !state.feedbackQueue.includes(name) && state.feedbackQueue.length < 8
+    if (queued) state.feedbackQueue.push(name)
     this.metrics.inc('hidden_calls_blocked_total', { code })
     this.auditLog.push({
       kind: 'hidden_call_blocked',
@@ -779,10 +818,14 @@ export class GatewayCore implements ToolGatewayService {
       reasonCode: code,
       workspace: view?.index ?? undefined,
     })
+    const tail =
+      queued || (enqueueable && state.feedbackQueue.includes(name))
+        ? '已记录为解锁候选；如为禁止项请调整工作空间策略。'
+        : '未加入自动解锁候选；如为禁止项请调整工作空间策略，或手动解锁。'
     return {
       allow: false,
       code,
-      reason: `工具「${name}」当前不在本会话可见工具集中（${code}）。已记录为解锁候选；如为禁止项请调整工作空间策略。`,
+      reason: `工具「${name}」当前不在本会话可见工具集中（${code}）。${tail}`,
     }
   }
 
@@ -797,8 +840,10 @@ export class GatewayCore implements ToolGatewayService {
     }
     this.metrics.inc('tool_calls_total')
     this.usageCounter += 1
-    if (this.usageCounter % 20 === 0)
-      void this.workspace.usage.flush(this.now(), this.cfg.workspace.autoPull.windowDays + 2)
+    if (this.usageCounter % 20 === 0) {
+      const flushing = this.flushUsage()
+      void this.track(flushing)
+    }
   }
 
   private visibleSetOf(
@@ -1023,31 +1068,34 @@ export class GatewayCore implements ToolGatewayService {
       const svc = (agent.ctx?.get?.('workingDirectory', false) ?? undefined) as
         | { get?: (s: unknown) => unknown; host?: (s: unknown) => unknown }
         | undefined
-      if (svc && typeof svc.get === 'function' && session) {
-        const got = svc.get(session)
-        let raw: string | null = null
-        if (typeof got === 'string') raw = got
-        else if (got && typeof got === 'object') {
-          const g = got as Record<string, unknown>
-          if (typeof g.path === 'string') raw = g.path
-          else if (typeof g.cwd === 'string') raw = g.cwd
-          else if (typeof g.uri === 'string') raw = g.uri
-          else if (typeof g.href === 'string') raw = g.href
+      if (svc && session) {
+        let hostId: string | undefined
+        let remoteCwd: string | null = null
+        // v1.10（KB working-directory）：host(session) 返回 { id, cwd }，远程主机时项目发现应以 host.cwd 为准
+        try {
+          const host = typeof svc.host === 'function' ? svc.host(session) : undefined
+          if (typeof host === 'string' && host.length > 0) hostId = host
+          else if (host && typeof host === 'object') {
+            const h = host as { id?: unknown; cwd?: unknown }
+            if (typeof h.id === 'string' && h.id.length > 0) hostId = h.id
+            if (typeof h.cwd === 'string' && h.cwd.length > 0) remoteCwd = h.cwd
+          }
+        } catch {
+          // host 读取失败按本地处理
+        }
+        let raw: string | null = remoteCwd
+        if (raw === null && typeof svc.get === 'function') {
+          const got = svc.get(session)
+          if (typeof got === 'string') raw = got
+          else if (got && typeof got === 'object') {
+            const g = got as Record<string, unknown>
+            if (typeof g.path === 'string') raw = g.path
+            else if (typeof g.cwd === 'string') raw = g.cwd
+            else if (typeof g.uri === 'string') raw = g.uri
+            else if (typeof g.href === 'string') raw = g.href
+          }
         }
         if (raw) {
-          let hostId: string | undefined
-          try {
-            const host = typeof svc.host === 'function' ? svc.host(session) : undefined
-            if (typeof host === 'string' && host.length > 0) hostId = host
-            else if (
-              host &&
-              typeof host === 'object' &&
-              typeof (host as { id?: unknown }).id === 'string'
-            )
-              hostId = (host as { id: string }).id
-          } catch {
-            // host 读取失败按本地处理
-          }
           return { raw, source: 'workingDirectory', ...(hostId ? { hostId } : {}) }
         }
       }
@@ -1137,6 +1185,7 @@ export class GatewayCore implements ToolGatewayService {
     entry.state.denied.add(toolName)
     entry.state.activeSet.delete(toolName)
     entry.state.suspended.delete(toolName)
+    entry.state.feedbackQueue = entry.state.feedbackQueue.filter((n) => n !== toolName)
     this.reapplyAfterManual(entry)
     this.auditLog.push({ kind: 'manual_deny', actor: 'user', tool: toolName })
     return { ok: true, activeSetSize: entry.state.activeSet.size }
@@ -1145,6 +1194,14 @@ export class GatewayCore implements ToolGatewayService {
   undeny(agentId: string | undefined, toolName: string): ManualResult {
     const { entry, error } = this.entryOrError(agentId)
     if (!entry) return error!
+    if (!entry.state.denied.has(toolName)) {
+      const view = this.views.get(entry.agentId) ?? null
+      if (view !== null && view.mode === 'custom' && view.denied.has(toolName)) {
+        return { ok: false, code: 'GW-E-307', activeSetSize: entry.state.activeSet.size }
+      }
+      // 未手动禁用的解除请求为幂等空操作，不写审计
+      return { ok: true, activeSetSize: entry.state.activeSet.size }
+    }
     entry.state.denied.delete(toolName)
     entry.state.needBaseResolve = true
     this.reapplyAfterManual(entry)
@@ -1186,11 +1243,14 @@ export class GatewayCore implements ToolGatewayService {
   }
 
   evaluate(agentId: string): ManualResult {
+    if (this.disposed) return { ok: false, code: 'GW-E-504' }
     const entry = this.sessions.get(agentId)
     if (!entry) return { ok: false, code: 'GW-E-504' }
     const agent = this.agentRefs.get(agentId)
     if (!agent) return { ok: false, code: 'GW-E-504' }
-    void this.onPreStep(agent, { stepKey: null, messages: [] })
+    void this.onPreStep(agent, { stepKey: null, messages: [] }).catch(() => {
+      this.metrics.inc('pre_step_error_total')
+    })
     return { ok: true, activeSetSize: entry.state.activeSet.size }
   }
 
@@ -1456,13 +1516,22 @@ export class GatewayCore implements ToolGatewayService {
   poolEntries(agentId?: string): PoolEntry[] {
     const pool = this.pool.current()
     const entry = agentId ? this.sessions.get(agentId) : undefined
+    const view = agentId ? (this.views.get(agentId) ?? null) : null
+    const wsDenied = (name: string): boolean =>
+      view !== null && view.mode === 'custom' && view.denied.has(name)
     return pool.all.map((rec) => {
       let stateLabel: PoolEntry['state']
+      let deniedBy: PoolEntry['deniedBy']
       if (entry) {
         if (entry.state.activeSet.has(rec.name)) stateLabel = 'active'
         else if (entry.state.suspended.has(rec.name)) stateLabel = 'suspended'
-        else if (entry.state.denied.has(rec.name)) stateLabel = 'denied'
-        else if (rec.manifest?.hints?.unlockPolicy === 'manual') stateLabel = 'manual'
+        else if (wsDenied(rec.name)) {
+          stateLabel = 'denied'
+          deniedBy = 'workspace'
+        } else if (entry.state.denied.has(rec.name)) {
+          stateLabel = 'denied'
+          deniedBy = 'user'
+        } else if (rec.manifest?.hints?.unlockPolicy === 'manual') stateLabel = 'manual'
         else stateLabel = 'absent'
       } else {
         stateLabel = rec.manifest?.hints?.unlockPolicy === 'manual' ? 'manual' : 'absent'
@@ -1478,6 +1547,7 @@ export class GatewayCore implements ToolGatewayService {
         state: stateLabel,
         pluginId: rec.pluginId,
       }
+      if (deniedBy) item.deniedBy = deniedBy
       if (rec.availability?.reasonCode) item.reasonCode = rec.availability.reasonCode
       return item
     })
@@ -1538,8 +1608,10 @@ export class GatewayCore implements ToolGatewayService {
     return this.workspace.usage.flush(this.now(), this.cfg.workspace.autoPull.windowDays + 2)
   }
 
-  dispose(): void {
-    // v1.8：02 §4.5 生命周期审计 —— 清理前记录 gateway_disposed
+  dispose(): Promise<void> {
+    if (this.disposePromise) return this.disposePromise
+    this.disposed = true
+    // v1.8：02 §4.5 生命周期审计 —— 清理前记录 gateway_disposed（旧测试同步断言该审计仍立即可见）
     this.auditLog.push({ kind: 'gateway_disposed', actor: 'system' })
     for (const entry of this.sessions.list()) {
       this.workspace.releaseSession(entry.index)
@@ -1547,7 +1619,18 @@ export class GatewayCore implements ToolGatewayService {
     }
     this.adapterDegraded = false
     this.degradedReason = undefined
-    void this.flushUsage()
+    // v1.10：等待在途 pre-step / agent-disposed 自动拉取 / 使用统计写盘全部收敛后再完成 dispose
+    this.disposePromise = (async (): Promise<void> => {
+      while (this.pendingTasks.size > 0) {
+        await Promise.allSettled(this.pendingTasks)
+      }
+      try {
+        await this.flushUsage()
+      } catch {
+        this.metrics.inc('usage_flush_failed_total')
+      }
+    })()
+    return this.disposePromise
   }
 
   /** 测试辅助：当前会话内部状态（只读）。 */
