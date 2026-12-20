@@ -1,0 +1,287 @@
+/** 总览页：网关状态与能力、池统计、工作空间概况、预算仪表、稳定度。 */
+import { h, useE, useS, type ReactElement } from '../react.js'
+import { t } from '../i18n/dict.js'
+import { API, apiGet, isAborted, errorText } from '../api.js'
+import { Badge, Card, ErrorBox, ProgressBar } from '../ui.js'
+import type { ConfigEnvelope, GatewayStatus } from '../types.js'
+
+const CAP_KEYS: Array<keyof GatewayStatus['gateway']['capabilities']> = [
+  'restrict',
+  'guard',
+  'preExecute',
+  'toolsChange',
+  'preStep',
+  'getAll',
+  'schemas',
+  'rootRead',
+  'deferLoading',
+  'tokenCounter',
+  'webServer',
+  'workingDirectory',
+]
+
+function num(v: unknown, fallback: number): number {
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback
+}
+
+export function OverviewPage(props: { status: GatewayStatus; refreshKey: number }): ReactElement {
+  const { status, refreshKey } = props
+  const [cfg, setCfg] = useS<ConfigEnvelope | null>(null)
+  const [cfgErr, setCfgErr] = useS<string | null>(null)
+  const [retryIn, setRetryIn] = useS<number>(0)
+
+  useE(() => {
+    const ctrl = new AbortController()
+    apiGet<ConfigEnvelope>(API.config, { signal: ctrl.signal })
+      .then((env) => {
+        setCfg(env)
+        setCfgErr(null)
+      })
+      .catch((err) => {
+        if (!isAborted(err)) setCfgErr(errorText(err).code)
+      })
+    return () => ctrl.abort()
+  }, [refreshKey])
+
+  useE(() => {
+    const ms = status.gateway.degradedRetryInMs
+    if (!ms || ms <= 0) {
+      setRetryIn(0)
+      return
+    }
+    setRetryIn(Math.ceil(ms / 1000))
+    const timer = setInterval(() => setRetryIn((s) => (s > 0 ? s - 1 : 0)), 1000)
+    return () => clearInterval(timer)
+  }, [status.gateway.degradedRetryInMs, status.gateway.degraded])
+
+  const gw = status.gateway
+  const pool = status.pool
+  const ws = gw.workspaces
+  const session = status.session
+  const rawCfg = (cfg?.config ?? {}) as Record<string, unknown>
+  const maxActiveTokens = num(rawCfg.maxActiveTokens, 12000)
+  const maxActiveTools = num(rawCfg.maxActiveTools, 60)
+  const tokenWarnRatio = num(rawCfg.tokenWarnRatio, 0.8)
+  const tokenUsed = session?.tokenEstimate ?? 0
+  const tokenWarn = tokenUsed >= maxActiveTokens * tokenWarnRatio
+  const capItems = CAP_KEYS.map((key) =>
+    h(
+      'span',
+      {
+        key,
+        className: 'tg-chip',
+        title: `${key}: ${gw.capabilities[key] ? t('gateway.overview.capOn') : t('gateway.overview.capOff')}`,
+      },
+      h(
+        Badge,
+        { kind: gw.capabilities[key] ? 'success' : 'muted' },
+        `${key} · ${gw.capabilities[key] ? t('gateway.overview.capOn') : t('gateway.overview.capOff')}`,
+      ),
+    ),
+  )
+
+  return h(
+    'div',
+    null,
+    gw.degraded
+      ? h(
+          'div',
+          { className: 'tg-banner', role: 'status' },
+          h('span', null, t('gateway.degraded.title', { reason: gw.degradedReason ?? 'UNKNOWN' })),
+          retryIn > 0
+            ? h('span', null, `· ${t('gateway.degraded.retry', { sec: retryIn })}`)
+            : null,
+        )
+      : null,
+    h(
+      'div',
+      { className: 'tg-grid' },
+      h(
+        Card,
+        { title: t('gateway.overview.caps') },
+        h(
+          'div',
+          { className: 'tg-kv' },
+          h(
+            'span',
+            { className: 'tg-kv-k' },
+            t('gateway.overview.version', { version: gw.version, api: gw.apiVersion }),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'tg-row-actions', style: { margin: '6px 0' } },
+          h(
+            Badge,
+            { key: 'en', kind: gw.enabled ? 'success' : 'muted' },
+            gw.enabled ? t('gateway.state.enabled') : t('gateway.state.disabled'),
+          ),
+          h(
+            Badge,
+            { key: 'mode', kind: gw.mode === 'scope-restrict' ? 'info' : 'warning' },
+            t(`gateway.mode.${gw.mode}`),
+          ),
+          h(
+            Badge,
+            { key: 'deg', kind: gw.degraded ? 'danger' : 'success' },
+            gw.degraded ? 'degraded' : 'ok',
+          ),
+        ),
+        h('div', { className: 'tg-chips', style: { marginTop: '8px' } }, capItems),
+      ),
+      h(
+        Card,
+        { title: t('gateway.overview.pool') },
+        h(
+          'div',
+          { className: 'tg-kv' },
+          h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.total')),
+          h('span', { className: 'tg-kv-v' }, String(pool.total)),
+        ),
+        h(
+          'div',
+          { className: 'tg-kv' },
+          h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.available')),
+          h('span', { className: 'tg-kv-v' }, String(pool.available)),
+        ),
+        h(
+          'div',
+          { className: 'tg-kv' },
+          h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.managed')),
+          h('span', { className: 'tg-kv-v' }, String(pool.managed)),
+        ),
+        h(
+          'div',
+          { className: 'tg-kv' },
+          h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.unmanaged')),
+          h('span', { className: 'tg-kv-v' }, String(pool.unmanaged)),
+        ),
+        h(
+          'div',
+          { className: 'tg-kv' },
+          h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.pending')),
+          h('span', { className: 'tg-kv-v' }, String(pool.pending)),
+        ),
+        h(
+          'div',
+          { className: 'tg-kv' },
+          h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.overflow')),
+          h('span', { className: 'tg-kv-v' }, String(pool.overflow)),
+        ),
+        h(
+          'div',
+          { className: 'tg-kv' },
+          h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.tokens')),
+          h('span', { className: 'tg-kv-v' }, String(pool.tokenEstimateTotal)),
+        ),
+        h(ProgressBar, {
+          value: pool.managed,
+          max: Math.max(1, pool.total),
+          label: t('gateway.overview.pool.managed'),
+        }),
+      ),
+      h(
+        Card,
+        { title: t('gateway.overview.workspaces') },
+        h(
+          'div',
+          { className: 'tg-kv' },
+          h('span', { className: 'tg-kv-k' }, t('gateway.overview.ws.total')),
+          h('span', { className: 'tg-kv-v' }, String(ws?.total ?? 0)),
+        ),
+        h(
+          'div',
+          { className: 'tg-kv' },
+          h('span', { className: 'tg-kv-k' }, t('gateway.overview.ws.configured')),
+          h('span', { className: 'tg-kv-v' }, String(ws?.configured ?? 0)),
+        ),
+        h(
+          'div',
+          { className: 'tg-kv' },
+          h('span', { className: 'tg-kv-k' }, t('gateway.overview.ws.degraded')),
+          h(
+            'span',
+            { className: 'tg-kv-v' },
+            ws?.degraded
+              ? h(Badge, { kind: 'danger' }, ws.degraded)
+              : t('gateway.overview.ws.normal'),
+          ),
+        ),
+      ),
+      h(
+        Card,
+        { title: t('gateway.overview.budget') },
+        session
+          ? [
+              h(
+                'p',
+                { key: 'line' },
+                t('gateway.overview.budget.used', { used: tokenUsed, max: maxActiveTokens }),
+              ),
+              h(ProgressBar, {
+                key: 'bar',
+                value: tokenUsed,
+                max: maxActiveTokens,
+                warn: tokenWarn,
+                label: 'tokens',
+              }),
+              h(
+                'div',
+                { key: 'meta', className: 'tg-kv', style: { marginTop: '6px' } },
+                h('span', { className: 'tg-kv-k' }, 'activeSet'),
+                h(
+                  'span',
+                  { className: 'tg-kv-v' },
+                  `${session.activeSet.length} / ${maxActiveTools}`,
+                ),
+              ),
+              session.overBudget
+                ? h(
+                    'div',
+                    { key: 'over', className: 'tg-banner tg-banner--danger', role: 'status' },
+                    t('gateway.overview.budget.over'),
+                  )
+                : null,
+            ]
+          : h('p', { key: 'empty', className: 'tg-muted' }, t('gateway.overview.budget.noData')),
+        cfgErr ? h(ErrorBox, { code: cfgErr }) : null,
+      ),
+      h(
+        Card,
+        { title: t('gateway.overview.stability') },
+        session
+          ? [
+              h(
+                'div',
+                { key: 'fp', className: 'tg-kv' },
+                h('span', { className: 'tg-kv-k' }, t('gateway.overview.stability.fingerprint')),
+                h(
+                  'span',
+                  { className: 'tg-kv-v', title: session.fingerprint },
+                  session.fingerprint ? session.fingerprint.slice(0, 12) : '—',
+                ),
+              ),
+              h(
+                'div',
+                { key: 'st', className: 'tg-kv' },
+                h('span', { className: 'tg-kv-k' }, t('gateway.overview.stability.streak')),
+                h('span', { className: 'tg-kv-v' }, String(session.cacheHitStreak)),
+              ),
+              h(
+                'div',
+                { key: 'ch', className: 'tg-kv' },
+                h('span', { className: 'tg-kv-k' }, t('gateway.overview.stability.changes')),
+                h('span', { className: 'tg-kv-v' }, String(session.fingerprintChanges)),
+              ),
+              h(
+                'div',
+                { key: 'cd', className: 'tg-kv' },
+                h('span', { className: 'tg-kv-k' }, t('gateway.overview.stability.cooldown')),
+                h('span', { className: 'tg-kv-v' }, String(session.cooldownRemaining)),
+              ),
+            ]
+          : h('p', { key: 'none', className: 'tg-muted' }, t('gateway.overview.stability.none')),
+      ),
+    ),
+  )
+}

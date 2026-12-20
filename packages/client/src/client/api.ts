@@ -1,0 +1,165 @@
+/**
+ * 面板 HTTP 客户端：同源相对路径、桌面端标记头、GET 10s / 写 15s 超时、
+ * 内存 ETag 缓存（If-None-Match → 304 复用）、AbortController 取消、统一错误码。
+ */
+const GET_TIMEOUT_MS = 10000
+const WRITE_TIMEOUT_MS = 15000
+const DESKTOP_MARKER = 'x-dsh-tg-desktop'
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message?: string,
+  ) {
+    super(message ?? code)
+    this.name = 'ApiError'
+  }
+}
+
+interface CacheEntry {
+  etag: string
+  data: unknown
+}
+
+const getCache = new Map<string, CacheEntry>()
+
+export function clearApiCache(): void {
+  getCache.clear()
+}
+
+export function isAborted(err: unknown): boolean {
+  return err instanceof ApiError && err.code === 'ABORTED'
+}
+
+function makeAbort(
+  external: AbortSignal | undefined,
+  ms: number,
+): { signal: AbortSignal; done: () => void; timedOut: () => boolean } {
+  const controller = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, ms)
+  const onAbort = (): void => controller.abort()
+  if (external) {
+    if (external.aborted) controller.abort()
+    else external.addEventListener('abort', onAbort, { once: true })
+  }
+  return {
+    signal: controller.signal,
+    done: () => {
+      clearTimeout(timer)
+      external?.removeEventListener('abort', onAbort)
+    },
+    timedOut: () => timedOut,
+  }
+}
+
+interface Envelope<T> {
+  ok?: boolean
+  data?: T
+  code?: string
+  message?: string
+}
+
+async function readEnvelope<T>(res: Response): Promise<Envelope<T> | null> {
+  try {
+    return (await res.json()) as Envelope<T>
+  } catch {
+    return null
+  }
+}
+
+/** GET 请求：成功缓存 ETag；命中 304 复用缓存数据。 */
+export async function apiGet<T>(
+  path: string,
+  opts: { signal?: AbortSignal; force?: boolean } = {},
+): Promise<T> {
+  const cached = getCache.get(path)
+  const headers: Record<string, string> = { accept: 'application/json', [DESKTOP_MARKER]: '1' }
+  if (cached && !opts.force) headers['if-none-match'] = cached.etag
+  const guard = makeAbort(opts.signal, GET_TIMEOUT_MS)
+  try {
+    const res = await fetch(path, {
+      method: 'GET',
+      headers,
+      signal: guard.signal,
+      credentials: 'same-origin',
+      cache: 'no-store',
+    })
+    if (res.status === 304 && cached) return cached.data as T
+    const payload = await readEnvelope<T>(res)
+    if (!res.ok || !payload || payload.ok !== true) {
+      throw new ApiError(res.status, payload?.code ?? 'GW-E-604', payload?.message)
+    }
+    const etag = res.headers.get('etag') ?? ''
+    if (etag) getCache.set(path, { etag, data: payload.data })
+    else getCache.delete(path)
+    return payload.data as T
+  } catch (err) {
+    if (err instanceof ApiError) throw err
+    if (opts.signal?.aborted) throw new ApiError(0, 'ABORTED')
+    throw new ApiError(0, guard.timedOut() ? 'GW-E-604' : 'GW-E-604')
+  } finally {
+    guard.done()
+  }
+}
+
+/** 写请求（POST/PUT/DELETE）：不自动重放；成功后清空读缓存。 */
+export async function apiWrite<T>(
+  method: 'POST' | 'PUT' | 'DELETE',
+  path: string,
+  body?: unknown,
+  opts: { ifMatch?: number; signal?: AbortSignal } = {},
+): Promise<T> {
+  const headers: Record<string, string> = { accept: 'application/json', [DESKTOP_MARKER]: '1' }
+  if (method !== 'DELETE' || body !== undefined) headers['content-type'] = 'application/json'
+  if (opts.ifMatch !== undefined) headers['if-match'] = String(opts.ifMatch)
+  const guard = makeAbort(opts.signal, WRITE_TIMEOUT_MS)
+  try {
+    const res = await fetch(path, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: guard.signal,
+      credentials: 'same-origin',
+      cache: 'no-store',
+    })
+    const payload = await readEnvelope<T>(res)
+    if (!res.ok || !payload || payload.ok !== true) {
+      throw new ApiError(res.status, payload?.code ?? 'GW-E-604', payload?.message)
+    }
+    getCache.clear()
+    return payload.data as T
+  } catch (err) {
+    if (err instanceof ApiError) throw err
+    if (opts.signal?.aborted) throw new ApiError(0, 'ABORTED')
+    throw new ApiError(0, guard.timedOut() ? 'GW-E-604' : 'GW-E-604')
+  } finally {
+    guard.done()
+  }
+}
+
+export const API = {
+  status: '/api/tool-gateway/status',
+  sessions: '/api/tool-gateway/sessions',
+  pool: '/api/tool-gateway/pool',
+  explain: '/api/tool-gateway/explain',
+  unlock: '/api/tool-gateway/unlock',
+  deny: '/api/tool-gateway/deny',
+  undeny: '/api/tool-gateway/undeny',
+  audit: '/api/tool-gateway/audit',
+  config: '/api/tool-gateway/config',
+  workspaces: '/api/tool-gateway/workspaces',
+} as const
+
+export function workspacePath(idx: string): string {
+  return `${API.workspaces}/${encodeURIComponent(idx)}`
+}
+
+export function errorText(err: unknown): { code: string; status: number } {
+  if (err instanceof ApiError) return { code: err.code, status: err.status }
+  return { code: 'GW-E-604', status: 0 }
+}

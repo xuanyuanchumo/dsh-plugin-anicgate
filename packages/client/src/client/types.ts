@@ -1,0 +1,225 @@
+/** 浏览器面板使用的 DTO（与 docs/网关端规范/04 契约保持一致；字段只增不减）。 */
+
+export type AdapterMode = 'scope-restrict' | 'dispatch-proxy' | 'observe-only'
+export type WorkspaceMode = 'inherit' | 'custom'
+export type AutoPullMode = 'off' | 'suggest' | 'auto'
+export type ToolState = 'pinned' | 'eligible' | 'denied'
+
+export interface GatewayCapabilities {
+  restrict: boolean
+  guard: boolean
+  preExecute: boolean
+  toolsChange: boolean
+  preStep: boolean
+  getAll: boolean
+  schemas: boolean
+  rootRead: boolean
+  deferLoading: boolean
+  tokenCounter: boolean
+  webServer: boolean
+  workingDirectory: boolean
+}
+
+export interface BlockedItem {
+  name: string
+  code: string
+}
+
+export interface ReasonItem {
+  type: string
+  tool?: string
+  score?: number
+  detail?: string
+}
+
+export interface SessionSummary {
+  index: string
+  startedAt: number
+  steps: number
+  activeCount: number
+  workspaceIndex?: string
+}
+
+export interface SessionView {
+  index: string
+  baseSet: string[]
+  pinnedSnapshot?: string[]
+  activeSet: string[]
+  suspended: string[]
+  denied: string[]
+  workspace?: null | {
+    index: string
+    mode: WorkspaceMode
+    source: string
+    pinnedCount: number
+    deniedCount: number
+    reconciledRevision: number | null
+  }
+  overBudget: boolean
+  candidateHint?: string[]
+  fingerprint: string
+  cacheHitStreak: number
+  fingerprintChanges: number
+  cooldownRemaining: number
+  tokenEstimate: number
+  steps: number
+  lastChange: null | { step: number; reasons: ReasonItem[]; blocked: BlockedItem[]; at: number }
+}
+
+export interface GatewayStatus {
+  gateway: {
+    version: string
+    apiVersion: string
+    enabled: boolean
+    mode: AdapterMode
+    degraded: boolean
+    degradedReason?: string
+    degradedRetryInMs?: number
+    configRevision: number
+    workspaces?: {
+      total: number
+      configured: number
+      degraded: null | 'backup' | 'reset'
+    }
+    capabilities: GatewayCapabilities
+  }
+  pool: {
+    total: number
+    available: number
+    managed: number
+    unmanaged: number
+    pending: number
+    overflow: number
+    tokenEstimateTotal: number
+  }
+  sessions: SessionSummary[]
+  session: SessionView | null
+}
+
+export interface PoolEntry {
+  name: string
+  managed: boolean
+  available: boolean
+  reasonCode?: string
+  tokens: number | null
+  tags: string[]
+  baseCandidate: boolean
+  state: 'active' | 'suspended' | 'denied' | 'absent' | 'manual'
+  pluginId: string | null
+}
+
+export interface ToolExplain {
+  tool: string
+  inPool: boolean
+  managed: boolean
+  baseCandidate: boolean
+  state: 'active' | 'suspended' | 'denied' | 'absent' | 'unknown'
+  unlock?: { triggerRank: number; score: number; signals: { kind: string; weight: number }[] }
+  blocked?: { code: string; hint: string }
+  nextStepHint: string
+}
+
+export interface ManualResult {
+  ok: boolean
+  code?: string
+  activeSetSize?: number
+}
+
+export interface AuditEvent {
+  ts: number
+  kind: string
+  actor: 'policy' | 'user' | 'guard' | 'system'
+  tool?: string
+  reasonCode?: string
+  workspace?: string
+  detail?: Record<string, string | number | boolean>
+}
+
+export interface WorkspaceScope {
+  restrict: boolean
+  allowPlugins: string[]
+  allowTools: string[]
+  allowTags: string[]
+}
+
+export interface WorkspaceConflict {
+  tool: string
+  code: string
+}
+
+export interface WorkspacePreview {
+  pinnedCount: number
+  deniedCount: number
+  eligibleCount: number
+  seedCount?: number
+  seedTokens: number
+  allTokens: number
+  savedRatio: number
+  conflicts: WorkspaceConflict[]
+  unmatched?: { plugins: string[]; tools: string[]; tags: string[] }
+}
+
+export interface WorkspaceSummary {
+  index: string
+  displayName: string
+  pathTail: string
+  hostId?: string
+  configured: boolean
+  mode: WorkspaceMode
+  revision: number
+  sessionCount: number
+  pinnedCount: number
+  deniedCount: number
+  pendingSuggestions: number
+}
+
+export interface WorkspaceDetailTool {
+  name: string
+  pluginId: string | null
+  managed: boolean
+  available: boolean
+  tokens: number | null
+  tags: string[]
+  state: ToolState
+  eligibleByScope: boolean
+  baseCandidate?: boolean
+  callsInWindow: number
+  sessionsInWindow: number
+  suggestion?: { calls: number; sessions: number }
+}
+
+export interface WorkspaceDetail extends WorkspaceSummary {
+  tools: WorkspaceDetailTool[]
+  scope?: WorkspaceScope
+  autoPull: {
+    mode: AutoPullMode
+    effective: {
+      minCalls: number
+      minSessions: number
+      windowDays: number
+      cooldownDays: number
+      maxPerWeek: number
+    }
+  }
+  preview: WorkspacePreview
+}
+
+export interface WorkspacePatch {
+  displayName?: string
+  mode?: WorkspaceMode
+  scope?: WorkspaceScope
+  pinned?: string[]
+  denied?: string[]
+  autoPull?: { mode?: AutoPullMode }
+  clearSuppressed?: boolean
+}
+
+export interface ConfigEnvelope {
+  revision: number
+  config: Record<string, unknown>
+}
+
+export interface ConfigUpdateResult {
+  revision: number
+  config: Record<string, unknown>
+}
