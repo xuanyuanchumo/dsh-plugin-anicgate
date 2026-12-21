@@ -1,5 +1,5 @@
 /** 工具池页：搜索 / 状态筛选 / 按插件分组收纳 / 分页 / 行操作（解锁、禁用、取消禁用、为什么、审计联动）。 */
-import { h, useE, useM, useR, useS, type ReactElement } from '../react.js'
+import { h, memo, useE, useM, useR, useS, type ReactElement } from '../react.js'
 import { t } from '../i18n/dict.js'
 import { reasonLabel } from '../i18n/reasons.js'
 import { API, apiGet, apiWrite, errorText, isAborted } from '../api.js'
@@ -32,7 +32,7 @@ function stateKind(state: PoolEntry['state']): BadgeKind {
 
 type ActionKind = 'unlock' | 'deny' | 'undeny'
 
-export function PoolPage(props: {
+function PoolPageImpl(props: {
   refreshKey: number
   sessionIdx: string
   defaultSessionIdx?: string
@@ -61,6 +61,7 @@ export function PoolPage(props: {
   const explainCtrlRef = useR<AbortController | null>(null)
   const busyRef = useR(false)
   const rowRefs = useR<Map<number, HTMLTableRowElement>>(new Map())
+  const entriesSigRef = useR('')
 
   useE(() => {
     const ctrl = new AbortController()
@@ -68,7 +69,11 @@ export function PoolPage(props: {
     if (props.sessionIdx !== '') params.set('session', props.sessionIdx)
     apiGet<PoolEntry[]>(`${API.pool}?${params.toString()}`, { signal: ctrl.signal })
       .then((list) => {
-        setEntries(list)
+        const sig = JSON.stringify(list)
+        if (sig !== entriesSigRef.current) {
+          entriesSigRef.current = sig
+          setEntries(list)
+        }
         setError(null)
       })
       .catch((err) => {
@@ -629,3 +634,5 @@ export function PoolPage(props: {
       : null,
   )
 }
+
+export const PoolPage = memo(PoolPageImpl)

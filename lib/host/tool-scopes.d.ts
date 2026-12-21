@@ -14,6 +14,7 @@
  */
 import type { HostToolDef } from '../pool/pool.js';
 import type { ToolsScopeFace } from './adapter.js';
+import { type HostOwnershipSources } from './plugin-owners.js';
 export interface AgentPresetsFace {
     list?: () => Promise<readonly unknown[]>;
     acquireScope?: (id?: string) => Promise<{
@@ -25,6 +26,8 @@ export interface HostToolScopeSources {
     agentPresets?: AgentPresetsFace | null;
     /** 当前活跃 Agent 对象（可直接作为 tools.getAll(agent) 的 ScopeKey）。 */
     agents?: () => readonly unknown[];
+    /** v1.18：可选宿主 loader/registry，用于推导第三方工具归属。 */
+    ownership?: HostOwnershipSources | null;
 }
 export interface CollectedHostTools {
     defs: HostToolDef[];

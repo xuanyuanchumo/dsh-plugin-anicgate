@@ -24,8 +24,21 @@
     function useM(factory, deps) {
       return RL().useMemo(factory, deps)
     }
+    function useC(fn, deps) {
+      return RL().useCallback(fn, deps)
+    }
     function useR(initial) {
       return RL().useRef(initial)
+    }
+    /** v1.18：稳定化页面组件，避免父级状态条轮询造成无关页面整树重渲染。 */
+    function memo(component) {
+      let wrapped = null
+      function Memoized(props) {
+        const R = RL()
+        if (!wrapped) wrapped = R.memo(component)
+        return R.createElement(wrapped, props)
+      }
+      return Memoized
     }
     function useId(prefix = 'tg') {
       return `${prefix}-${RL()
@@ -37,10 +50,12 @@
       zh: {
         'app.title': '工具网关',
         'app.subtitle': '渐进披露 · 动态筛选 · 缓存优先',
-        'gateway.github.label': 'GitHub',
-        'gateway.github.repo': 'xuanyuanchumo/dsh-plugin-anicgate',
-        'gateway.github.title': '在 GitHub 打开 dsh-plugin-anicgate 仓库',
+        'gateway.github.label': 'dsh-plugin-anicgate',
+        'gateway.github.repo': 'GitHub · xuanyuanchumo',
+        'gateway.github.title': '在 GitHub 打开 dsh-plugin-anicgate 仓库（MIT 协议）',
         'gateway.github.aria': '打开 GitHub 仓库 dsh-plugin-anicgate（新窗口）',
+        'gateway.github.ariaVersion':
+          '打开 GitHub 仓库 dsh-plugin-anicgate 当前版本 v{version}（新窗口）',
         'gateway.nav.refresh': '刷新',
         'gateway.nav.github': 'GitHub',
         'gateway.state.enabled': '已启用',
@@ -376,10 +391,12 @@
       en: {
         'app.title': 'Tool Gateway',
         'app.subtitle': 'Progressive disclosure · Dynamic filtering · Cache-first',
-        'gateway.github.label': 'GitHub',
-        'gateway.github.repo': 'xuanyuanchumo/dsh-plugin-anicgate',
-        'gateway.github.title': 'Open dsh-plugin-anicgate on GitHub',
+        'gateway.github.label': 'dsh-plugin-anicgate',
+        'gateway.github.repo': 'GitHub · xuanyuanchumo',
+        'gateway.github.title': 'Open dsh-plugin-anicgate on GitHub (MIT)',
         'gateway.github.aria': 'Open dsh-plugin-anicgate repository on GitHub (new window)',
+        'gateway.github.ariaVersion':
+          'Open dsh-plugin-anicgate v{version} repository on GitHub (new window)',
         'gateway.nav.refresh': 'Refresh',
         'gateway.nav.github': 'GitHub',
         'gateway.state.enabled': 'Enabled',
@@ -1585,11 +1602,13 @@
 .tg-field-label { color: var(--dsw-alias-label-secondary, GrayText); }
 .tg-diff-add { color: var(--dsw-alias-state-success-primary); }
 .tg-diff-del { color: var(--dsw-alias-state-error-primary); }
-.tg-github-card { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 10px; border: 0.5px solid var(--dsw-alias-border-l3, GrayText); border-radius: var(--dsw-radius-md, 12px); color: var(--dsw-alias-label-primary, CanvasText); text-decoration: none; background: var(--dsw-alias-bg-layer-1, Canvas); max-width: 100%; }
-.tg-github-card__icon { display: inline-flex; flex: 0 0 auto; }
-.tg-github-card__text { display: flex; flex-direction: column; min-width: 0; line-height: 16px; }
-.tg-github-card__label { font-size: 12px; line-height: 16px; font-weight: 600; }
-.tg-github-card__repo { font-size: 11px; line-height: 14px; color: var(--dsw-alias-label-tertiary, GrayText); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.tg-github-card { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px; border: 0.5px solid var(--dsw-alias-border-l3, GrayText); border-radius: var(--dsw-radius-md, 12px); color: var(--dsw-alias-label-primary, CanvasText); text-decoration: none; background: var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1, Canvas)); box-shadow: var(--dsw-elevation-soft, 0 1px 2px rgba(0, 0, 0, 0.06)); max-width: 100%; flex: 0 1 auto; transition: background-color 0.15s ease, border-color 0.15s ease; }
+.tg-github-card__icon { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: 0 0 auto; border-radius: var(--dsw-radius-sm, 8px); background: var(--dsw-alias-bg-layer-2, Canvas); color: var(--dsw-alias-label-primary, CanvasText); }
+.tg-github-card__text { display: flex; flex-direction: column; gap: 1px; min-width: 0; line-height: 16px; }
+.tg-github-card__label { font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
+.tg-github-card__repo { font-size: 11px; line-height: 14px; color: var(--dsw-alias-label-tertiary, GrayText); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 190px; }
+.tg-github-card__version { flex: 0 0 auto; padding: 1px 6px; border: 0.5px solid var(--dsw-alias-border-l4, GrayText); border-radius: 999px; corner-shape: round; background: var(--dsw-alias-bg-layer-2, Canvas); color: var(--dsw-alias-label-secondary, GrayText); font-size: 10px; line-height: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tg-github-card__arrow { display: inline-flex; flex: 0 0 auto; color: var(--dsw-alias-label-tertiary, GrayText); transition: transform 0.15s ease; }
 .tg-pool-groups { display: flex; flex-direction: column; gap: 10px; }
 .tg-pool-group { border: 0.5px solid var(--dsw-alias-border-l4, GrayText); border-radius: var(--dsw-radius-lg, 16px); background: var(--dsw-alias-card-fill, Canvas); overflow: hidden; }
 .tg-pool-group-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; background: var(--dsw-alias-bg-layer-2, Canvas); border-bottom: 0.5px solid var(--dsw-alias-border-l4, GrayText); }
@@ -1629,10 +1648,11 @@
   .tg-vrow--group:hover { background: var(--dsw-alias-card-fill-hover, var(--dsw-alias-card-fill)); }
   .tg-seg-btn:hover { color: var(--dsw-alias-label-primary, CanvasText); }
   .tg-group-toggle:hover { background: var(--dsw-alias-interactive-bg-hover); }
-  .tg-github-card:hover { background: var(--dsw-alias-interactive-bg-hover); }
+  .tg-github-card:hover { background: var(--dsw-alias-interactive-bg-hover); border-color: var(--dsw-alias-border-l2, GrayText); }
+  .tg-github-card:hover .tg-github-card__arrow { transform: translate(1px, -1px); }
   .tg-audit-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
 }
-@media (prefers-reduced-motion: reduce) { .tg-progress-fill, .tg-skeleton { transition: none; animation: none; } }
+@media (prefers-reduced-motion: reduce) { .tg-progress-fill, .tg-skeleton, .tg-caret, .tg-github-card, .tg-github-card__arrow { transition: none; animation: none; } }
 @media (max-width: 720px) {
   .tg-root { padding: 12px 12px 96px; }
   .tg-vrow-tags { display: none; }
@@ -1659,7 +1679,9 @@
   .tg-pager-select { min-height: 36px; }
   .tg-toast-host { left: 8px; right: 8px; bottom: 8px; }
   .tg-toast { max-width: none; }
-  .tg-github-card { padding: 4px 8px; }
+  .tg-github-card { padding: 4px 7px; gap: 6px; }
+  .tg-github-card__icon { width: 24px; height: 24px; }
+  .tg-github-card__label { max-width: 128px; }
   .tg-github-card__repo { display: none; }
   .tg-audit-field { flex: 1 1 100%; }
 }
@@ -1694,6 +1716,32 @@
           cx: 15,
           cy: 12,
           r: 2.5,
+        }),
+      )
+    }
+    /** v1.18：GitHub 信息卡片外链箭头（内联 SVG，currentColor）。 */
+    function ExternalLinkIcon(props) {
+      const size = props.size ?? 14
+      return h(
+        'svg',
+        {
+          width: size,
+          height: size,
+          viewBox: '0 0 24 24',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 2,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+          'aria-hidden': 'true',
+        },
+        h('path', {
+          key: 'a1',
+          d: 'M7 17 17 7',
+        }),
+        h('path', {
+          key: 'a2',
+          d: 'M8 7h9v9',
         }),
       )
     }
@@ -1735,7 +1783,7 @@
     function num(v, fallback) {
       return typeof v === 'number' && Number.isFinite(v) ? v : fallback
     }
-    function OverviewPage(props) {
+    function OverviewPageImpl(props) {
       const { status, refreshKey } = props
       const navButton = (tab, labelKey) =>
         props.onNavigate
@@ -1752,11 +1800,16 @@
       const [cfgErr, setCfgErr] = useS(null)
       const [retryIn, setRetryIn] = useS(0)
       const [localKey, setLocalKey] = useS(0)
+      const cfgSigRef = useR('')
       useE(() => {
         const ctrl = new AbortController()
         apiGet(API.config, { signal: ctrl.signal })
           .then((env) => {
-            setCfg(env)
+            const sig = JSON.stringify(env)
+            if (sig !== cfgSigRef.current) {
+              cfgSigRef.current = sig
+              setCfg(env)
+            }
             setCfgErr(null)
           })
           .catch((err) => {
@@ -2158,6 +2211,7 @@
         ),
       )
     }
+    var OverviewPage = memo(OverviewPageImpl)
     // src/client/i18n/reasons.ts
     /**
      * 原因码 / 阻塞码 → 自然语言映射（集中维护，组件不得散落硬编码；括号保留原始码便于排障）。
@@ -2814,7 +2868,7 @@
       push('autoPull.mode', base.autoPullMode, draft.autoPullMode)
       return out
     }
-    function WorkspacesPage(props) {
+    function WorkspacesPageImpl(props) {
       const [list, setList] = useS(null)
       const [hostSync, setHostSync] = useS(null)
       const [listErr, setListErr] = useS(null)
@@ -2840,6 +2894,12 @@
       const loadedRef = useR(false)
       const savingRef = useR(false)
       const busySugRef = useR(false)
+      const listSigRef = useR('')
+      const detailSigRef = useR('')
+      const detailRef = useR(null)
+      detailRef.current = detail
+      const conflictRef = useR(false)
+      conflictRef.current = conflict !== null
       const dirty = useM(
         () =>
           draft !== null && baseline !== null && JSON.stringify(draft) !== JSON.stringify(baseline),
@@ -2883,13 +2943,17 @@
           .then((res) => {
             loadedRef.current = true
             const workspaces = res.workspaces ?? []
-            setList(workspaces)
-            setHostSync(
-              res.hostSync ?? {
-                supported: false,
-                synced: 0,
-              },
-            )
+            const sig = JSON.stringify(res)
+            if (sig !== listSigRef.current) {
+              listSigRef.current = sig
+              setList(workspaces)
+              setHostSync(
+                res.hostSync ?? {
+                  supported: false,
+                  synced: 0,
+                },
+              )
+            }
             setListErr(null)
             setSelected((prev) => {
               if (prev !== '' && workspaces.some((w) => w.index === prev)) return prev
@@ -2910,11 +2974,19 @@
           setBaseline(null)
           return
         }
-        if ((dirtyRef.current || conflict !== null) && draft !== null) return
+        if ((dirtyRef.current || conflictRef.current) && draft !== null) return
         const ctrl = new AbortController()
-        setDetailLoading(true)
+        const hadCurrent = detailRef.current !== null && detailRef.current.index === selected
+        if (!hadCurrent) setDetailLoading(true)
         apiGet(workspacePath(selected), { signal: ctrl.signal })
           .then((d) => {
+            if (dirtyRef.current) return
+            const sig = JSON.stringify(d)
+            if (hadCurrent && sig === detailSigRef.current) {
+              setDetailErr(null)
+              return
+            }
+            detailSigRef.current = sig
             setDetail(d)
             setDetailErr(null)
             const base = draftFromDetail(d)
@@ -2925,7 +2997,9 @@
           .catch((err) => {
             if (!isAborted(err)) setDetailErr(errorText(err).code)
           })
-          .finally(() => setDetailLoading(false))
+          .finally(() => {
+            if (!hadCurrent) setDetailLoading(false)
+          })
         return () => ctrl.abort()
       }, [selected, props.refreshKey, localKey])
       useE(() => {
@@ -2938,6 +3012,7 @@
         return () => window.removeEventListener('beforeunload', handler)
       }, [dirty])
       const applyDetail = (d) => {
+        detailSigRef.current = JSON.stringify(d)
         setDetail(d)
         setDetailErr(null)
         const base = draftFromDetail(d)
@@ -4196,6 +4271,7 @@
           : null,
       )
     }
+    var WorkspacesPage = memo(WorkspacesPageImpl)
     // src/client/drawer.ts
     /** 解释抽屉：固定顺序 状态 → 原因链 → 下一步建议 → 操作按钮（UX-2 / 14 §3.3）。 */
     function ExplainDrawer(props) {
@@ -4396,7 +4472,7 @@
       if (state === 'manual') return 'info'
       return 'muted'
     }
-    function PoolPage(props) {
+    function PoolPageImpl(props) {
       const [entries, setEntries] = useS(null)
       const [error, setError] = useS(null)
       const [q, setQ] = useS('')
@@ -4412,13 +4488,18 @@
       const explainCtrlRef = useR(null)
       const busyRef = useR(false)
       const rowRefs = useR(/* @__PURE__ */ new Map())
+      const entriesSigRef = useR('')
       useE(() => {
         const ctrl = new AbortController()
         const params = new URLSearchParams({ limit: '500' })
         if (props.sessionIdx !== '') params.set('session', props.sessionIdx)
         apiGet(`${API.pool}?${params.toString()}`, { signal: ctrl.signal })
           .then((list) => {
-            setEntries(list)
+            const sig = JSON.stringify(list)
+            if (sig !== entriesSigRef.current) {
+              entriesSigRef.current = sig
+              setEntries(list)
+            }
             setError(null)
           })
           .catch((err) => {
@@ -5060,6 +5141,7 @@
           : null,
       )
     }
+    var PoolPage = memo(PoolPageImpl)
     // src/client/pages/Session.ts
     /** 当前会话页：工作空间归属、四组集合、指纹与最近决策原因链。 */
     function nameList(names) {
@@ -5086,7 +5168,7 @@
         ),
       )
     }
-    function SessionPage(props) {
+    function SessionPageImpl(props) {
       const actions = props.onNavigate
         ? [
             h(
@@ -5308,6 +5390,7 @@
         ),
       )
     }
+    var SessionPage = memo(SessionPageImpl)
     // src/client/pages/Audit.ts
     /** 审计页（v1.17）：服务端过滤/分页/统计/分面、事件详情、CSV/JSON 导出（脱敏字段）。 */
     var TIME_RANGES = ['all', '15m', '1h', '24h', '7d', '30d']
@@ -5349,7 +5432,7 @@
         return String(ts)
       }
     }
-    function AuditPage(props) {
+    function AuditPageImpl(props) {
       const [kind, setKind] = useS('')
       const [tool, setTool] = useS(props.initialTool ?? '')
       const [actor, setActor] = useS('')
@@ -5364,6 +5447,7 @@
       const [pageSize, setPageSize] = useS(20)
       const [selectedIdx, setSelectedIdx] = useS(null)
       const [exporting, setExporting] = useS(null)
+      const resultSigRef = useR('')
       const filters = {
         kind,
         tool,
@@ -5391,7 +5475,11 @@
           params.set('order', 'desc')
           apiGet(`${API.audit}/query?${params.toString()}`, { signal: ctrl.signal })
             .then((res) => {
-              setResult(res)
+              const sig = JSON.stringify(res)
+              if (sig !== resultSigRef.current) {
+                resultSigRef.current = sig
+                setResult(res)
+              }
               setError(null)
             })
             .catch((err) => {
@@ -6029,6 +6117,7 @@
         ),
       )
     }
+    var AuditPage = memo(AuditPageImpl)
     // src/client/pages/Config.ts
     /** 配置页：分组展示 + 结构化编辑（数值范围 / 枚举 / 布尔 / 常驻集多选），If-Match 并发保存。 */
     var L = CONFIG_LIMITS
@@ -6266,7 +6355,7 @@
         value: next,
       }
     }
-    function ConfigPage(props) {
+    function ConfigPageImpl(props) {
       const [env, setEnv] = useS(null)
       const [draft, setDraft] = useS(null)
       const [error, setError] = useS(null)
@@ -6290,6 +6379,8 @@
       conflictRef.current = conflict
       const overwriteRef = useR(false)
       const forceNextRef = useR(false)
+      const envSigRef = useR('')
+      const poolSigRef = useR('')
       useE(() => {
         const ctrl = new AbortController()
         const overwrite = overwriteRef.current
@@ -6303,6 +6394,12 @@
           .then((res) => {
             const prev = envRef.current
             if (overwrite || !dirtyRef.current || prev === null) {
+              const sig = JSON.stringify(res)
+              if (!overwrite && prev !== null && sig === envSigRef.current) {
+                setError(null)
+                return
+              }
+              envSigRef.current = sig
               setEnv(res)
               setDraft(JSON.parse(JSON.stringify(res.config)))
               setError(null)
@@ -6321,10 +6418,15 @@
       useE(() => {
         const ctrl = new AbortController()
         apiGet(`${API.pool}?limit=500`, { signal: ctrl.signal })
-          .then((list) => setPool(list))
+          .then((list) => {
+            const sig = JSON.stringify(list)
+            if (sig === poolSigRef.current) return
+            poolSigRef.current = sig
+            setPool(list)
+          })
           .catch(() => void 0)
         return () => ctrl.abort()
-      }, [])
+      }, [props.refreshKey])
       const reload = () => {
         overwriteRef.current = true
         forceNextRef.current = true
@@ -6353,6 +6455,7 @@
                 : {}),
             }
             setEnv(nextEnv)
+            envSigRef.current = JSON.stringify(nextEnv)
             setDraft(JSON.parse(JSON.stringify(res.config)))
             setConflict(false)
             setRemoteRevision(null)
@@ -6898,10 +7001,13 @@
         ),
       )
     }
+    var ConfigPage = memo(ConfigPageImpl)
     // src/client/app.ts
     /** 面板外壳：顶部状态条（启用/模式/降级/会话选择器/刷新）、六标签页、2s 轮询与退避、Toast。 */
     var TABS = ['overview', 'workspaces', 'pool', 'session', 'audit', 'config']
     var GITHUB_REPO_URL = 'https://github.com/xuanyuanchumo/dsh-plugin-anicgate'
+    /** 页面数据静默同步周期（手动刷新仍立即生效）；状态条保持 2s 轮询。 */
+    var PAGE_SYNC_MS = 15e3
     function App() {
       const [status, setStatus] = useS(null)
       const [error, setError] = useS(null)
@@ -6920,7 +7026,8 @@
       const toastSeq = useR(0)
       const toastTimer = useR(null)
       const lastManual = useR(0)
-      const notify = (kind, text) => {
+      const statusSigRef = useR('')
+      const notify = useC((kind, text) => {
         toastSeq.current += 1
         const id = toastSeq.current
         setToast({
@@ -6933,7 +7040,7 @@
           toastTimer.current = setTimeout(() => {
             setToast((prev) => (prev && prev.id === id ? null : prev))
           }, 3e3)
-      }
+      }, [])
       useE(
         () => () => {
           if (toastTimer.current) clearTimeout(toastTimer.current)
@@ -6959,15 +7066,22 @@
           if (cancelled) return
           if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
           const query = sessionIdx !== '' ? `?session=${encodeURIComponent(sessionIdx)}` : ''
-          setRefreshing(true)
           apiGet(`${API.status}${query}`, { signal: ctrl.signal })
             .then((st) => {
               if (cancelled) return
-              setStatus(st)
+              let sig = ''
+              try {
+                sig = JSON.stringify(st)
+              } catch {
+                sig = ''
+              }
+              if (sig === '' || sig !== statusSigRef.current) {
+                statusSigRef.current = sig
+                setStatus(st)
+              }
               setError(null)
               failRef.current = 0
               setFailCount(0)
-              setTick((v) => v + 1)
               schedule(2e3)
             })
             .catch((err) => {
@@ -6993,6 +7107,7 @@
           if (document.visibilityState === 'visible') {
             clear()
             run()
+            setTick((v) => v + 1)
           } else clear()
         }
         if (typeof document !== 'undefined')
@@ -7007,6 +7122,13 @@
         }
       }, [sessionIdx, reloadKey])
       useE(() => {
+        const timer = setInterval(() => {
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+          setTick((v) => v + 1)
+        }, PAGE_SYNC_MS)
+        return () => clearInterval(timer)
+      }, [])
+      useE(() => {
         const ms = status?.gateway.degradedRetryInMs ?? 0
         if (ms <= 0) {
           setRetryIn(0)
@@ -7020,25 +7142,37 @@
         const now = Date.now()
         if (now - lastManual.current < 500) return
         lastManual.current = now
+        setRefreshing(true)
         setReloadKey((k) => k + 1)
         setTick((v) => v + 1)
       }
-      const goTab = (id) => {
-        if (id === tab) return
-        if (id === 'audit')
-          setAuditSeed((prev) => ({
-            tool: void 0,
-            nonce: prev.nonce + 1,
-          }))
-        setTab(id)
-      }
-      const openAudit = (tool) => {
+      const goTab = useC(
+        (id) => {
+          if (id === tab) return
+          if (id === 'audit')
+            setAuditSeed((prev) => ({
+              tool: void 0,
+              nonce: prev.nonce + 1,
+            }))
+          setTab(id)
+        },
+        [tab],
+      )
+      const openAudit = useC((tool) => {
         setAuditSeed((prev) => ({
           tool,
           nonce: prev.nonce + 1,
         }))
         setTab('audit')
-      }
+      }, [])
+      const goOverview = useC((next) => goTab(next), [goTab])
+      const goFromWorkspaces = useC((next) => goTab(next), [goTab])
+      const goPool = useC(() => goTab('pool'), [goTab])
+      const goWorkspaces = useC(() => goTab('workspaces'), [goTab])
+      const onSessionChange = useC((next) => {
+        setSessionIdx(next)
+        setTick((v) => v + 1)
+      }, [])
       const onTabKeyDown = (ev, current) => {
         const idx = TABS.indexOf(current)
         let next = -1
@@ -7054,6 +7188,7 @@
         if (el) el.focus()
       }
       const gw = status?.gateway
+      const ghVersion = gw?.version ?? ''
       const lost = failCount >= 3
       const effectiveMode = gw?.effectiveMode ?? gw?.mode
       const liveRef = useR({
@@ -7079,6 +7214,12 @@
         }
       }
       const defaultSessionIdx = status?.sessions[0]?.index ?? ''
+      const pickDefaultSession = useC(() => {
+        if (defaultSessionIdx !== '') {
+          setSessionIdx(defaultSessionIdx)
+          setTick((v) => v + 1)
+        }
+      }, [defaultSessionIdx])
       let content
       if (!status)
         content = error
@@ -7091,36 +7232,36 @@
         content = h(OverviewPage, {
           status,
           refreshKey: tick,
-          onNavigate: (next) => goTab(next),
+          onNavigate: goOverview,
         })
       else if (tab === 'workspaces')
         content = h(WorkspacesPage, {
           refreshKey: tick,
           status,
           notify,
-          onNavigate: (next) => goTab(next),
+          onNavigate: goFromWorkspaces,
         })
       else if (tab === 'pool')
         content = h(PoolPage, {
           refreshKey: tick,
           sessionIdx,
           defaultSessionIdx,
-          onPickSession: defaultSessionIdx !== '' ? () => setSessionIdx(defaultSessionIdx) : void 0,
-          onOpenAudit: (tool) => openAudit(tool),
-          onOpenWorkspaces: () => goTab('workspaces'),
+          onPickSession: defaultSessionIdx !== '' ? pickDefaultSession : void 0,
+          onOpenAudit: openAudit,
+          onOpenWorkspaces: goWorkspaces,
           notify,
         })
       else if (tab === 'session')
         content = h(SessionPage, {
           status,
-          onNavigate: (next) => goTab(next),
+          onNavigate: goFromWorkspaces,
         })
       else if (tab === 'audit')
         content = h(AuditPage, {
           key: `audit-${auditSeed.nonce}`,
           refreshKey: tick,
           initialTool: auditSeed.tool,
-          onOpenPool: () => goTab('pool'),
+          onOpenPool: goPool,
           notify,
         })
       else
@@ -7173,7 +7314,7 @@
               id: 'tg-session-select',
               className: 'tg-select',
               value: sessionIdx,
-              onChange: (ev) => setSessionIdx(ev.target.value),
+              onChange: (ev) => onSessionChange(ev.target.value),
             },
             h('option', { value: '' }, t('gateway.session.all')),
             (status?.sessions ?? []).map((s) =>
@@ -7213,8 +7354,12 @@
               target: '_blank',
               rel: 'noopener noreferrer',
               title: t('gateway.github.title'),
-              'aria-label': t('gateway.github.aria'),
+              'aria-label':
+                ghVersion !== ''
+                  ? t('gateway.github.ariaVersion', { version: ghVersion })
+                  : t('gateway.github.aria'),
               'data-github-card': 'true',
+              'data-github-version': ghVersion,
             },
             h(
               'span',
@@ -7229,6 +7374,17 @@
               { className: 'tg-github-card__text' },
               h('span', { className: 'tg-github-card__label' }, t('gateway.github.label')),
               h('span', { className: 'tg-github-card__repo' }, t('gateway.github.repo')),
+            ),
+            ghVersion !== ''
+              ? h('span', { className: 'tg-github-card__version' }, `v${ghVersion}`)
+              : null,
+            h(
+              'span',
+              {
+                className: 'tg-github-card__arrow',
+                'aria-hidden': 'true',
+              },
+              h(ExternalLinkIcon, { size: 13 }),
             ),
           ),
         ),

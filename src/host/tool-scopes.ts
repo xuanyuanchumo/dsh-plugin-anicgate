@@ -14,6 +14,7 @@
  */
 import type { HostToolDef } from '../pool/pool.js'
 import type { ToolsScopeFace } from './adapter.js'
+import { resolveHostToolOwners, type HostOwnershipSources } from './plugin-owners.js'
 
 export interface AgentPresetsFace {
   list?: () => Promise<readonly unknown[]>
@@ -25,6 +26,8 @@ export interface HostToolScopeSources {
   agentPresets?: AgentPresetsFace | null
   /** 当前活跃 Agent 对象（可直接作为 tools.getAll(agent) 的 ScopeKey）。 */
   agents?: () => readonly unknown[]
+  /** v1.18：可选宿主 loader/registry，用于推导第三方工具归属。 */
+  ownership?: HostOwnershipSources | null
 }
 
 export interface CollectedHostTools {
@@ -65,6 +68,8 @@ export const SHIPPED_TOOL_OWNERS: Readonly<Record<string, string>> = Object.free
   stagehand_tabs: 'dsh-experimental-browser-use-stagehand-native',
   ask_user_question: 'dsh-tool-ask-user',
   run_code: 'dsh-tool-registry-ptc',
+  // v1.18：DSH 0.3.0-rc.4 官方 @deepseek-ai/dsh-cua 注册的计算机操作工具（官方目录文本未列出，源码实证）。
+  cua_run_code: 'dsh-cua',
   exit_plan_mode: 'dsh-plan-mode',
   bash: 'dsh-tool-bash',
   document_convert: 'dsh-tool-document',
@@ -153,7 +158,9 @@ export function inferToolPluginId(def: HostToolDef): string | null {
   }
   const name = typeof def.name === 'string' ? def.name : ''
   if (!name) return null
-  const mapped = SHIPPED_TOOL_OWNERS[name]
+  const mapped = Object.prototype.hasOwnProperty.call(SHIPPED_TOOL_OWNERS, name)
+    ? SHIPPED_TOOL_OWNERS[name]
+    : undefined
   if (mapped) return mapped
   for (const [prefix, owner] of PREFIX_OWNERS) {
     if (name.startsWith(prefix)) return owner
@@ -178,8 +185,10 @@ export function parseHostToolDefs(list: readonly unknown[]): HostToolDef[] {
     const def: HostToolDef = { name: t.name, parameters: t.parameters ?? {} }
     if (typeof t.description === 'string') def.description = t.description
     if (Array.isArray(t.tags)) def.tags = t.tags.filter((x): x is string => typeof x === 'string')
-    if (typeof t.pluginId === 'string' && t.pluginId.trim().length > 0)
+    if (typeof t.pluginId === 'string' && t.pluginId.trim().length > 0) {
       def.pluginId = t.pluginId.trim().slice(0, 128)
+      def.explicitPluginId = def.pluginId
+    }
     // v1.8：观测宿主 dsh-tools 0.3+ 的 guidance / deferLoading（只读容错，旧宿主缺字段不报错）
     if (t.deferLoading === true) def.deferLoading = true
     if (t.guidance !== undefined && t.guidance !== null) {
@@ -327,7 +336,35 @@ export async function collectHostToolDefs(
     }
   }
 
-  return { defs: [...byName.values()], scopes, failedScopes, presetCount }
+  const defs = [...byName.values()]
+  if (sources.ownership && defs.length > 0) {
+    try {
+      // v1.18：仅对显式 pluginId 与官方目录之外的未知工具做运行时归属推导，不覆盖官方映射。
+      const unknown = defs.filter(
+        (d) =>
+          !(typeof d.explicitPluginId === 'string' && d.explicitPluginId.trim().length > 0) &&
+          !Object.prototype.hasOwnProperty.call(SHIPPED_TOOL_OWNERS, d.name),
+      )
+      if (unknown.length > 0) {
+        const owners = resolveHostToolOwners(
+          unknown.map((d) => ({
+            name: d.name,
+            description: d.description,
+            explicitPluginId: d.explicitPluginId ?? null,
+            nameInCatalog: false,
+          })),
+          sources.ownership,
+        )
+        for (const def of defs) {
+          const owner = owners.get(def.name)
+          if (owner) def.pluginId = owner.slice(0, 128)
+        }
+      }
+    } catch {
+      // 动态归属失败保留静态推断结果
+    }
+  }
+  return { defs, scopes, failedScopes, presetCount }
 }
 
 /** 从宿主配置抓取可见的 agentPresets 服务（缺失返回 null）。 */

@@ -24,6 +24,8 @@ export interface HostToolDef {
     parameters?: unknown;
     tags?: string[];
     pluginId?: string | null;
+    /** v1.18：宿主 ToolDefinition 显式声明的 pluginId（用于覆盖优先级判断，不写入池记录）。 */
+    explicitPluginId?: string | null;
     /** v1.8：ToolDefinition.guidance 解析后的文本（不可读为 null）。 */
     guidance?: string | null;
     /** v1.8：宿主声明了 guidance 但 text 无法读取（仅观测指标）。 */

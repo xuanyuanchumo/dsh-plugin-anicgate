@@ -1,5 +1,5 @@
 /** 总览页：网关状态与能力、池统计、工作空间概况、预算仪表、稳定度。 */
-import { h, useE, useS, type ReactElement } from '../react.js'
+import { h, memo, useE, useR, useS, type ReactElement } from '../react.js'
 import { t } from '../i18n/dict.js'
 import { API, apiGet, isAborted, errorText } from '../api.js'
 import { Badge, Button, Card, ErrorBox, ProgressBar } from '../ui.js'
@@ -26,7 +26,7 @@ function num(v: unknown, fallback: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback
 }
 
-export function OverviewPage(props: {
+function OverviewPageImpl(props: {
   status: GatewayStatus
   refreshKey: number
   onNavigate?: (tab: 'workspaces' | 'pool' | 'session' | 'audit' | 'config') => void
@@ -43,12 +43,17 @@ export function OverviewPage(props: {
   const [cfgErr, setCfgErr] = useS<string | null>(null)
   const [retryIn, setRetryIn] = useS<number>(0)
   const [localKey, setLocalKey] = useS(0)
+  const cfgSigRef = useR('')
 
   useE(() => {
     const ctrl = new AbortController()
     apiGet<ConfigEnvelope>(API.config, { signal: ctrl.signal })
       .then((env) => {
-        setCfg(env)
+        const sig = JSON.stringify(env)
+        if (sig !== cfgSigRef.current) {
+          cfgSigRef.current = sig
+          setCfg(env)
+        }
         setCfgErr(null)
       })
       .catch((err) => {
@@ -374,3 +379,5 @@ export function OverviewPage(props: {
     ),
   )
 }
+
+export const OverviewPage = memo(OverviewPageImpl)

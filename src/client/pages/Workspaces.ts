@@ -2,7 +2,7 @@
  * 工作空间页（v1.3/v1.4）：选择器、继承/自定义、按插件分组三态矩阵（虚拟滚动 + 全键盘）、
  * scope 折叠区、自动拉取建议、本地同构预览（v1.9：150ms 去抖服务端预览 + 本地回退）、粘性保存栏、409/611 处理、草稿期间暂停轮询。
  */
-import { h, useE, useM, useR, useS, type ReactElement } from '../react.js'
+import { h, memo, useE, useM, useR, useS, type ReactElement } from '../react.js'
 import { t } from '../i18n/dict.js'
 import { reasonLabel } from '../i18n/reasons.js'
 import {
@@ -343,7 +343,7 @@ function draftDiff(
   return out
 }
 
-export function WorkspacesPage(props: {
+function WorkspacesPageImpl(props: {
   refreshKey: number
   status: GatewayStatus
   notify: (kind: ToastMessage['kind'], text: string) => void
@@ -379,6 +379,12 @@ export function WorkspacesPage(props: {
   const loadedRef = useR(false)
   const savingRef = useR(false)
   const busySugRef = useR(false)
+  const listSigRef = useR('')
+  const detailSigRef = useR('')
+  const detailRef = useR<WorkspaceDetail | null>(null)
+  detailRef.current = detail
+  const conflictRef = useR(false)
+  conflictRef.current = conflict !== null
 
   const dirty = useM(
     () => draft !== null && baseline !== null && JSON.stringify(draft) !== JSON.stringify(baseline),
@@ -429,8 +435,12 @@ export function WorkspacesPage(props: {
       .then((res) => {
         loadedRef.current = true
         const workspaces = res.workspaces ?? []
-        setList(workspaces)
-        setHostSync(res.hostSync ?? { supported: false, synced: 0 })
+        const sig = JSON.stringify(res)
+        if (sig !== listSigRef.current) {
+          listSigRef.current = sig
+          setList(workspaces)
+          setHostSync(res.hostSync ?? { supported: false, synced: 0 })
+        }
         setListErr(null)
         setSelected((prev) => {
           if (prev !== '' && workspaces.some((w) => w.index === prev)) return prev
@@ -453,11 +463,20 @@ export function WorkspacesPage(props: {
       setBaseline(null)
       return
     }
-    if ((dirtyRef.current || conflict !== null) && draft !== null) return
+    if ((dirtyRef.current || conflictRef.current) && draft !== null) return
     const ctrl = new AbortController()
-    setDetailLoading(true)
+    // v1.18：已有当前详情时静默刷新，不打开 loading 态、不先用空骨架替换内容。
+    const hadCurrent = detailRef.current !== null && detailRef.current.index === selected
+    if (!hadCurrent) setDetailLoading(true)
     apiGet<WorkspaceDetail>(workspacePath(selected), { signal: ctrl.signal })
       .then((d) => {
+        if (dirtyRef.current) return
+        const sig = JSON.stringify(d)
+        if (hadCurrent && sig === detailSigRef.current) {
+          setDetailErr(null)
+          return
+        }
+        detailSigRef.current = sig
         setDetail(d)
         setDetailErr(null)
         const base = draftFromDetail(d)
@@ -468,7 +487,9 @@ export function WorkspacesPage(props: {
       .catch((err) => {
         if (!isAborted(err)) setDetailErr(errorText(err).code)
       })
-      .finally(() => setDetailLoading(false))
+      .finally(() => {
+        if (!hadCurrent) setDetailLoading(false)
+      })
     return () => ctrl.abort()
   }, [selected, props.refreshKey, localKey])
 
@@ -484,6 +505,7 @@ export function WorkspacesPage(props: {
   }, [dirty])
 
   const applyDetail = (d: WorkspaceDetail): void => {
+    detailSigRef.current = JSON.stringify(d)
     setDetail(d)
     setDetailErr(null)
     const base = draftFromDetail(d)
@@ -1555,3 +1577,5 @@ export function WorkspacesPage(props: {
       : null,
   )
 }
+
+export const WorkspacesPage = memo(WorkspacesPageImpl)

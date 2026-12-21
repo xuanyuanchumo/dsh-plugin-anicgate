@@ -1,11 +1,12 @@
 /** 面板外壳：顶部状态条（启用/模式/降级/会话选择器/刷新）、六标签页、2s 轮询与退避、Toast。 */
-import { h, useE, useR, useS, type ReactElement } from './react.js'
+import { h, useC, useE, useR, useS, type ReactElement } from './react.js'
 import { subscribeLocaleChange, t } from './i18n/dict.js'
 import { API, apiGet, errorText, isAborted } from './api.js'
 import {
   Badge,
   Button,
   ErrorBox,
+  ExternalLinkIcon,
   GithubIcon,
   Skeleton,
   ToastHost,
@@ -22,6 +23,8 @@ import type { GatewayStatus } from './types.js'
 type TabId = 'overview' | 'workspaces' | 'pool' | 'session' | 'audit' | 'config'
 const TABS: TabId[] = ['overview', 'workspaces', 'pool', 'session', 'audit', 'config']
 const GITHUB_REPO_URL = 'https://github.com/xuanyuanchumo/dsh-plugin-anicgate'
+/** 页面数据静默同步周期（手动刷新仍立即生效）；状态条保持 2s 轮询。 */
+const PAGE_SYNC_MS = 15_000
 
 export function App(): ReactElement {
   const [status, setStatus] = useS<GatewayStatus | null>(null)
@@ -41,8 +44,9 @@ export function App(): ReactElement {
   const toastSeq = useR(0)
   const toastTimer = useR<ReturnType<typeof setTimeout> | null>(null)
   const lastManual = useR(0)
+  const statusSigRef = useR('')
 
-  const notify = (kind: ToastMessage['kind'], text: string): void => {
+  const notify = useC((kind: ToastMessage['kind'], text: string): void => {
     toastSeq.current += 1
     const id = toastSeq.current
     setToast({ id, kind, text })
@@ -52,7 +56,7 @@ export function App(): ReactElement {
         setToast((prev) => (prev && prev.id === id ? null : prev))
       }, 3000)
     }
-  }
+  }, [])
 
   useE(
     () => () => {
@@ -81,15 +85,24 @@ export function App(): ReactElement {
       if (cancelled) return
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
       const query = sessionIdx !== '' ? `?session=${encodeURIComponent(sessionIdx)}` : ''
-      setRefreshing(true)
+      // v1.18：后台轮询保持静默（不切换刷新按钮 busy 态/文案），避免头部每 2s 闪烁。
       apiGet<GatewayStatus>(`${API.status}${query}`, { signal: ctrl.signal })
         .then((st) => {
           if (cancelled) return
-          setStatus(st)
+          let sig = ''
+          try {
+            sig = JSON.stringify(st)
+          } catch {
+            sig = ''
+          }
+          // 状态未变化时不替换对象，避免整棵面板无意义重渲染。
+          if (sig === '' || sig !== statusSigRef.current) {
+            statusSigRef.current = sig
+            setStatus(st)
+          }
           setError(null)
           failRef.current = 0
           setFailCount(0)
-          setTick((v) => v + 1)
           schedule(2000)
         })
         .catch((err) => {
@@ -115,6 +128,8 @@ export function App(): ReactElement {
       if (document.visibilityState === 'visible') {
         clear()
         run()
+        // 回到前台时静默同步一次页面数据（各页面内部做内容去重，不产生闪烁）。
+        setTick((v) => v + 1)
       } else {
         clear()
       }
@@ -129,6 +144,15 @@ export function App(): ReactElement {
         document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [sessionIdx, reloadKey])
+
+  // v1.18：页面数据低频静默同步；避免 2s 全页面重拉 + 表单整树重渲染造成闪烁。
+  useE(() => {
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      setTick((v) => v + 1)
+    }, PAGE_SYNC_MS)
+    return () => clearInterval(timer)
+  }, [])
 
   // 降级重试倒计时（每秒本地递减，不额外轮询）
   useE(() => {
@@ -146,20 +170,36 @@ export function App(): ReactElement {
     const now = Date.now()
     if (now - lastManual.current < 500) return
     lastManual.current = now
+    setRefreshing(true)
     setReloadKey((k) => k + 1)
     setTick((v) => v + 1)
   }
 
-  const goTab = (id: TabId): void => {
-    if (id === tab) return
-    if (id === 'audit') setAuditSeed((prev) => ({ tool: undefined, nonce: prev.nonce + 1 }))
-    setTab(id)
-  }
+  const goTab = useC(
+    (id: TabId): void => {
+      if (id === tab) return
+      if (id === 'audit') setAuditSeed((prev) => ({ tool: undefined, nonce: prev.nonce + 1 }))
+      setTab(id)
+    },
+    [tab],
+  )
 
-  const openAudit = (tool?: string): void => {
+  const openAudit = useC((tool?: string): void => {
     setAuditSeed((prev) => ({ tool, nonce: prev.nonce + 1 }))
     setTab('audit')
-  }
+  }, [])
+
+  const goOverview = useC(
+    (next: 'workspaces' | 'pool' | 'session' | 'audit' | 'config') => goTab(next),
+    [goTab],
+  )
+  const goFromWorkspaces = useC((next: 'pool' | 'session' | 'workspaces') => goTab(next), [goTab])
+  const goPool = useC(() => goTab('pool'), [goTab])
+  const goWorkspaces = useC(() => goTab('workspaces'), [goTab])
+  const onSessionChange = useC((next: string): void => {
+    setSessionIdx(next)
+    setTick((v) => v + 1)
+  }, [])
 
   const onTabKeyDown = (ev: { key: string; preventDefault: () => void }, current: TabId): void => {
     const idx = TABS.indexOf(current)
@@ -177,6 +217,7 @@ export function App(): ReactElement {
   }
 
   const gw = status?.gateway
+  const ghVersion = gw?.version ?? ''
   const lost = failCount >= 3
   const effectiveMode = gw?.effectiveMode ?? gw?.mode
   const liveRef = useR<{ sig: string; text: string }>({ sig: '', text: '' })
@@ -200,6 +241,12 @@ export function App(): ReactElement {
   }
 
   const defaultSessionIdx = status?.sessions[0]?.index ?? ''
+  const pickDefaultSession = useC((): void => {
+    if (defaultSessionIdx !== '') {
+      setSessionIdx(defaultSessionIdx)
+      setTick((v) => v + 1)
+    }
+  }, [defaultSessionIdx])
   let content: unknown
   if (!status) {
     content = error
@@ -209,36 +256,36 @@ export function App(): ReactElement {
     content = h(OverviewPage, {
       status,
       refreshKey: tick,
-      onNavigate: (next: 'workspaces' | 'pool' | 'session' | 'audit' | 'config') => goTab(next),
+      onNavigate: goOverview,
     })
   else if (tab === 'workspaces')
     content = h(WorkspacesPage, {
       refreshKey: tick,
       status,
       notify,
-      onNavigate: (next: 'pool' | 'session') => goTab(next),
+      onNavigate: goFromWorkspaces,
     })
   else if (tab === 'pool')
     content = h(PoolPage, {
       refreshKey: tick,
       sessionIdx,
       defaultSessionIdx,
-      onPickSession: defaultSessionIdx !== '' ? () => setSessionIdx(defaultSessionIdx) : undefined,
-      onOpenAudit: (tool?: string) => openAudit(tool),
-      onOpenWorkspaces: () => goTab('workspaces'),
+      onPickSession: defaultSessionIdx !== '' ? pickDefaultSession : undefined,
+      onOpenAudit: openAudit,
+      onOpenWorkspaces: goWorkspaces,
       notify,
     })
   else if (tab === 'session')
     content = h(SessionPage, {
       status,
-      onNavigate: (next: 'pool' | 'workspaces') => goTab(next),
+      onNavigate: goFromWorkspaces,
     })
   else if (tab === 'audit')
     content = h(AuditPage, {
       key: `audit-${auditSeed.nonce}`,
       refreshKey: tick,
       initialTool: auditSeed.tool,
-      onOpenPool: () => goTab('pool'),
+      onOpenPool: goPool,
       notify,
     })
   else content = h(ConfigPage, { refreshKey: tick, notify })
@@ -285,7 +332,7 @@ export function App(): ReactElement {
           id: 'tg-session-select',
           className: 'tg-select',
           value: sessionIdx,
-          onChange: (ev: { target: { value: string } }) => setSessionIdx(ev.target.value),
+          onChange: (ev: { target: { value: string } }) => onSessionChange(ev.target.value),
         },
         h('option', { value: '' }, t('gateway.session.all')),
         (status?.sessions ?? []).map((s) =>
@@ -313,8 +360,12 @@ export function App(): ReactElement {
           target: '_blank',
           rel: 'noopener noreferrer',
           title: t('gateway.github.title'),
-          'aria-label': t('gateway.github.aria'),
+          'aria-label':
+            ghVersion !== ''
+              ? t('gateway.github.ariaVersion', { version: ghVersion })
+              : t('gateway.github.aria'),
           'data-github-card': 'true',
+          'data-github-version': ghVersion,
         },
         h(
           'span',
@@ -326,6 +377,14 @@ export function App(): ReactElement {
           { className: 'tg-github-card__text' },
           h('span', { className: 'tg-github-card__label' }, t('gateway.github.label')),
           h('span', { className: 'tg-github-card__repo' }, t('gateway.github.repo')),
+        ),
+        ghVersion !== ''
+          ? h('span', { className: 'tg-github-card__version' }, `v${ghVersion}`)
+          : null,
+        h(
+          'span',
+          { className: 'tg-github-card__arrow', 'aria-hidden': 'true' },
+          h(ExternalLinkIcon, { size: 13 }),
         ),
       ),
     ),
