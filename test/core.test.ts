@@ -38,10 +38,20 @@ const MANIFESTS = Object.entries(M).map(([name, plugin]) => ({
   tags: ['read'],
 }))
 
+type GuardDenial = {
+  reason: string
+  info?: { name: string; code: string; reason?: string }
+}
+
 interface ScopeLog {
   deny: string[][]
-  guards: Array<(e: { name?: string; agent?: unknown }) => string | undefined>
+  guards: Array<(e: { name?: string; agent?: unknown }) => string | GuardDenial | undefined>
   preExec: Array<(exec: unknown, next: unknown) => unknown>
+}
+
+/** 读取 guard 的结构化拒绝（dsh-tools 0.3+ HostGuardDenial）；允许时返回 undefined。 */
+function denialOf(verdict: unknown): GuardDenial | undefined {
+  return verdict && typeof verdict === 'object' ? (verdict as GuardDenial) : undefined
 }
 function scopeTools(log: ScopeLog, extra: Partial<ToolsScopeFace> = {}): ToolsScopeFace {
   return {
@@ -176,13 +186,21 @@ describe('pre-step / workspace scenario A,B with a,b,c,d plugins', () => {
     const decB2 = core.lastDecision('B2')!
     expect(decB2.blocked).toContainEqual({ name: 'd1', code: 'WORKSPACE_DENIED' })
     expect(agentB2.log.deny[0]).toEqual(['c1', 'd1'])
-    expect(agentB2.log.guards[0]!({ name: 'd1', agent: agentB2 })).toContain('WORKSPACE_DENIED')
+    const deniedGuard = denialOf(agentB2.log.guards[0]!({ name: 'd1', agent: agentB2 }))
+    expect(deniedGuard?.reason).toContain('WORKSPACE_DENIED')
+    expect(deniedGuard?.info).toEqual({
+      name: 'GatewayHiddenToolError',
+      code: 'WORKSPACE_DENIED',
+    })
     expect(agentB2.log.guards[0]!({ name: 'c2', agent: agentB2 })).toBeUndefined()
     // 兜底 pre-execute：隐藏调用被拒（WORKSPACE_DENIED），禁止项不得污染反馈队列；可见调用计数
     const denyRes = await agentB2.log.preExec[0]!({ name: 'd1', agent: agentB2 }, async () => ({
       kind: 'allow',
     }))
-    expect(denyRes).toMatchObject({ kind: 'deny', info: { code: 'WORKSPACE_DENIED' } })
+    expect(denyRes).toMatchObject({
+      kind: 'deny',
+      info: { name: 'GatewayHiddenToolError', code: 'WORKSPACE_DENIED' },
+    })
     expect(core.sessionState('B2')!.feedbackQueue).toEqual([])
     // 工作空间禁止不沉淀为用户禁用（原因码独立，放宽后可恢复）
     expect(core.sessionState('B2')!.denied.has('d1')).toBe(false)
@@ -199,8 +217,8 @@ describe('pre-step / workspace scenario A,B with a,b,c,d plugins', () => {
 
     // 状态 / 解释
     const status = core.status('A2')
-    expect(status.gateway.version).toBe('1.13.0')
-    expect(status.gateway.apiVersion).toBe('1.13.0')
+    expect(status.gateway.version).toBe('1.14.0')
+    expect(status.gateway.apiVersion).toBe('1.14.0')
     expect(status.pool.total).toBe(6)
     expect(status.pool.managed).toBe(6)
     expect(status.session?.workspace).toMatchObject({
@@ -519,7 +537,7 @@ describe('v1.8 hardening', () => {
       tool: 'c2',
     })
     expect(core.metrics.counter('unmanaged_reconciled_total')).toBe(1)
-    expect(ag.log.guards[0]!({ name: 'c2', agent: ag })).toContain('UNMANAGED')
+    expect(denialOf(ag.log.guards[0]!({ name: 'c2', agent: ag }))?.reason).toContain('UNMANAGED')
     // 稳定后下一步不再抖动
     await core.onPreStep(ag, { messages: [], stepKey: 'u3' })
     expect(core.sessionState('U1')!.activeSet.has('c2')).toBe(false)
@@ -687,7 +705,7 @@ describe('v1.9 reliability & compatibility', () => {
     // 可用性回滚后、下一次 decide 重解析前 suspended 仍保留；此时 guard 判定应优先 SUSPENDED 而非 UNMANAGED
     stopAvail()
     expect(core.patchConfig({ unmanagedPolicy: 'deny' }).ok).toBe(true)
-    expect(ag.log.guards[0]!({ name: 'c2', agent: ag })).toContain('SUSPENDED')
+    expect(denialOf(ag.log.guards[0]!({ name: 'c2', agent: ag }))?.reason).toContain('SUSPENDED')
   })
 
   it('counts auto_pull_demoted_total when session evaluation idle-demotes auto pins', async () => {
@@ -748,13 +766,14 @@ describe('v1.10 reliability, host discovery and protocol hardening', () => {
     const ag = makeAgent('N1', 'C:\\W\\NotActive')
     await core.onPreStep(ag, { messages: [], stepKey: 'n1' })
     const guard = ag.log.guards[0]!
-    const verdict = guard({ name: 'a1', agent: ag })
-    expect(verdict).toContain('NOT_ACTIVE')
+    const verdict = denialOf(guard({ name: 'a1', agent: ag }))
+    expect(verdict?.reason).toContain('NOT_ACTIVE')
+    expect(verdict?.info).toEqual({ name: 'GatewayHiddenToolError', code: 'NOT_ACTIVE' })
     expect(core.sessionState('N1')!.feedbackQueue).toContain('a1')
     expect(core.deny('N1', 'a1').ok).toBe(true)
     expect(core.sessionState('N1')!.feedbackQueue).not.toContain('a1')
-    const deniedVerdict = guard({ name: 'a1', agent: ag })
-    expect(deniedVerdict).toContain('USER_DENIED')
+    const deniedVerdict = denialOf(guard({ name: 'a1', agent: ag }))
+    expect(deniedVerdict?.reason).toContain('USER_DENIED')
     // 未纳管工具在 pass-through 下放行，deny 策略下给出 UNMANAGED
     core.refreshPoolFromTools()
     const extraDef = [...DEFS, { name: 'u1', description: 'unmanaged tool', parameters: {} }]
@@ -778,7 +797,7 @@ describe('v1.10 reliability, host discovery and protocol hardening', () => {
     await core2.onPreStep(ag2, { messages: [], stepKey: 'n2' })
     expect(ag2.log.guards[0]!({ name: 'u1', agent: ag2 })).toBeUndefined()
     expect(core2.patchConfig({ unmanagedPolicy: 'deny' }).ok).toBe(true)
-    expect(ag2.log.guards[0]!({ name: 'u1', agent: ag2 })).toContain('UNMANAGED')
+    expect(denialOf(ag2.log.guards[0]!({ name: 'u1', agent: ag2 }))?.reason).toContain('UNMANAGED')
   })
 
   it('rejects undeny for workspace-denied tools and keeps non-denied undeny idempotent without audit', async () => {

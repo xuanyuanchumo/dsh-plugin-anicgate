@@ -49,6 +49,81 @@ describe('engineering conventions (static)', () => {
     expect(rootRule).toMatch(/\bmin-width:\s*0/)
   })
 
+  it('keeps panel CSS on official theme tokens and host-managed meta stylesheets', async () => {
+    const ui = await fs.readFile(join(SRC_ROOT, 'client', 'ui.ts'), 'utf8')
+    const marker = 'export const PANEL_CSS = `'
+    const start = ui.indexOf(marker)
+    expect(start, 'PANEL_CSS declaration').toBeGreaterThanOrEqual(0)
+    const bodyStart = start + marker.length
+    const end = ui.indexOf('`', bodyStart)
+    expect(end, 'PANEL_CSS template literal').toBeGreaterThan(bodyStart)
+    const css = ui.slice(bodyStart, end)
+    // 旧版不存在的 --dsw-text/surface/border/color/radius-s|m 变量全部退役
+    expect(css).not.toMatch(/--dsw-(?:text|surface|border|color)-/u)
+    expect(css).not.toMatch(/--dsw-radius-[sm]\b/u)
+    // 不写死十六进制色值；除 box-shadow 外不使用 rgb/rgba/hsl 颜色函数
+    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/u)
+    const withoutShadows = css.replace(/box-shadow\s*:[^;]+;/gu, '')
+    expect(withoutShadows).not.toMatch(/\b(?:rgba?|hsla?|oklch|lab|lch)\s*\(/u)
+    for (const token of [
+      '--dsw-alias-label-primary',
+      '--dsw-alias-card-fill',
+      '--dsw-alias-border-l3',
+      '--dsw-alias-bg-mask-1',
+      '--dsw-alias-state-business-primary',
+      '--dsw-elevation-panel',
+      '--dsw-radius-panel',
+      'corner-shape: round',
+    ]) {
+      expect(css, `token ${token}`).toContain(token)
+    }
+    // hover 一律包在 @media (hover: hover) 中（触屏不粘滞）
+    expect(css).toMatch(/@media \(hover: hover\) \{/u)
+    const outsideHover = css.replace(/@media \(hover: hover\) \{[\s\S]*?\n\}/u, '')
+    expect(outsideHover).not.toMatch(/:hover/u)
+    // 胶囊配对 corner-shape；显式字号与行高配对；中性描边不出现 1px solid
+    for (const rule of css.matchAll(/\{[^{}]*\}/gu)) {
+      const body = rule[0]
+      if (/border-radius:\s*999px/u.test(body)) expect(body).toMatch(/corner-shape:\s*round/u)
+      if (/font-size:\s*/u.test(body)) expect(body).toMatch(/line-height:\s*/u)
+    }
+    expect(css).not.toMatch(/\b1px\s+solid\s+var\(--dsw-alias-border-/u)
+    expect(css).not.toContain('document.createElement')
+    expect(ui).not.toContain('ensureStyles')
+    expect(ui).not.toContain('STYLE_ID')
+
+    const main = await fs.readFile(join(SRC_ROOT, 'client', 'main.ts'), 'utf8')
+    expect(main).not.toContain('ensureStyles')
+    expect(main).toContain('PANEL_CSS')
+    const builder = await fs.readFile(join(process.cwd(), 'scripts', 'build-client.mjs'), 'utf8')
+    expect(builder).toContain('meta: () =>')
+    expect(builder).toContain('stylesheets:')
+    expect(builder).toContain('PANEL_CSS')
+
+    const pkg = JSON.parse(await fs.readFile(join(process.cwd(), 'package.json'), 'utf8')) as {
+      exports?: Record<string, unknown>
+      files?: string[]
+      name?: string
+    }
+    expect(pkg.exports?.['./locale/*.json']).toBe('./locale/*.json')
+    expect(pkg.exports?.['./icon']).toBe('./icon.svg')
+    for (const file of ['locale/en.json', 'locale/zh.json', 'icon.svg']) {
+      expect(pkg.files ?? []).toContain(file)
+    }
+    for (const locale of ['en', 'zh']) {
+      const data = JSON.parse(
+        await fs.readFile(join(process.cwd(), 'locale', `${locale}.json`), 'utf8'),
+      ) as { meta?: { title?: string; description?: string } }
+      expect(data.meta?.title?.trim(), `${locale} title`).toBeTruthy()
+      expect(data.meta?.description?.trim(), `${locale} description`).toBeTruthy()
+      expect(data.meta?.title).not.toBe(pkg.name)
+    }
+    const icon = await fs.readFile(join(process.cwd(), 'icon.svg'), 'utf8')
+    expect(icon).toMatch(/^<svg[^>]*viewBox="0 0 36 36"/u)
+    expect(icon.length).toBeLessThan(256 * 1024)
+    expect(icon).not.toMatch(/<script|<style|<image|<foreignObject/iu)
+  })
+
   it('keeps runtime source free of undeclared host private package imports', async () => {
     const files = (await walk(SRC_ROOT)).filter((f) => !f.endsWith('.d.ts'))
     const violations: string[] = []

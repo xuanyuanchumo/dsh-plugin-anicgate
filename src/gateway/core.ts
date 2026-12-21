@@ -38,7 +38,7 @@ import { hashKey, sessionHash } from '../workspace/usage.js'
 import { mergeDeferredWorkspaceView } from '../workspace/view.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.13.0'
+const VERSION = '1.14.0'
 const HINT_CAP = 16
 const PROBE_BASE_MS = 60_000
 const PROBE_MAX_MS = 600_000
@@ -62,7 +62,6 @@ export interface GatewayCoreOptions {
   toolsSource?: () => HostToolDef[]
   capabilities?: HostCapabilities
   onAudit?: (event: AuditEvent) => void
-  hostVersion?: string
   /** 宿主事件订阅（Cordis ctx.on），用于挂载 `tools/pre-execute` 瀑布兜底。 */
   hostOn?: EventSubscribe
   /** 配置热更新回调（面板 PUT /config 后由桥调用）。 */
@@ -185,7 +184,6 @@ export class GatewayCore implements ToolGatewayService {
   private capabilities: HostCapabilities
   private readonly deferredSeen = new Set<string>()
   private readonly guidanceUnreadableSeen = new Set<string>()
-  private readonly hostVersion: string
   private readonly hostOn?: EventSubscribe
   private readonly agentRefs = new Map<string, AgentLike>()
   private readonly lastDecisions = new Map<string, Decision>()
@@ -211,7 +209,6 @@ export class GatewayCore implements ToolGatewayService {
   constructor(opts: GatewayCoreOptions = {}) {
     this.now = opts.now ?? (() => Date.now())
     this.capabilities = { ...(opts.capabilities ?? DEFAULT_CAPS) }
-    this.hostVersion = opts.hostVersion ?? 'unknown'
     this.hostOn = opts.hostOn
     this.adapter = opts.adapter ?? new DefaultAdapter()
     const normalized = normalizeConfig(opts.config ?? {})

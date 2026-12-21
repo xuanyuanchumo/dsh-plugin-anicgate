@@ -1,6 +1,6 @@
 /** 面板外壳：顶部状态条（启用/模式/降级/会话选择器/刷新）、六标签页、2s 轮询与退避、Toast。 */
 import { h, useE, useR, useS, type ReactElement } from './react.js'
-import { t } from './i18n/dict.js'
+import { subscribeLocaleChange, t } from './i18n/dict.js'
 import { API, apiGet, errorText, isAborted } from './api.js'
 import { Badge, Button, ErrorBox, Skeleton, ToastHost, type ToastMessage } from './ui.js'
 import { OverviewPage } from './pages/Overview.js'
@@ -25,6 +25,8 @@ export function App(): ReactElement {
   const [toast, setToast] = useS<ToastMessage | null>(null)
   const [refreshing, setRefreshing] = useS(false)
   const [retryIn, setRetryIn] = useS(0)
+  const [, setLocaleTick] = useS(0)
+  useE(() => subscribeLocaleChange(() => setLocaleTick((n) => n + 1)), [])
   const failRef = useR(0)
   const toastSeq = useR(0)
   const toastTimer = useR<ReturnType<typeof setTimeout> | null>(null)

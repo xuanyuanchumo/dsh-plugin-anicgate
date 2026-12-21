@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-anicgate",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "description": "DSH single-package plugin: workspace-scoped minimal tool sets with progressive disclosure, dynamic filtering, cache-first tool visibility control, and a bundled React operations panel.",
   "keywords": [
     "cache-first",
@@ -27,7 +27,10 @@
     "dsh-plugin.json",
     "cordis.patch.yml",
     "README.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "locale/en.json",
+    "locale/zh.json",
+    "icon.svg"
   ],
   "type": "module",
   "main": "lib/index.js",
@@ -44,6 +47,8 @@
       "types": "./lib/contracts.d.ts",
       "default": "./lib/contracts.js"
     },
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
     "./package.json": "./package.json"
   },
   "publishConfig": {

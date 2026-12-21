@@ -6,7 +6,9 @@ import type * as ReactNS from 'react'
 import { h, initReact, type ReactElement } from './react.js'
 import { MESSAGES, normalizeLocale, setHostTranslator, setLocale, t } from './i18n/dict.js'
 import { App } from './app.js'
-import { GatewayIcon, ensureStyles } from './ui.js'
+import { GatewayIcon, PANEL_CSS } from './ui.js'
+
+export { PANEL_CSS }
 
 const NAMESPACE = 'dsh.tool-gateway'
 const PANEL_ID = 'tool-gateway'
@@ -99,35 +101,12 @@ export function createClient(React: typeof ReactNS): {
   function apply(rawCtx: unknown): () => void {
     const ctx = (typeof rawCtx === 'object' && rawCtx !== null ? rawCtx : {}) as ClientContext
     const disposers: Array<() => void> = []
-    let disposeStyles: (() => void) | undefined
 
     try {
       applyLocale(ctx, disposers)
     } catch {
       setHostTranslator(null)
       setLocale('zh')
-    }
-
-    const mountStyles = (): void => {
-      if (disposeStyles) return
-      disposeStyles = ensureStyles()
-    }
-    const releaseStyles = (): void => {
-      const dispose = disposeStyles
-      disposeStyles = undefined
-      if (dispose) dispose()
-    }
-    if (typeof ctx.effect === 'function') {
-      try {
-        ctx.effect(() => {
-          mountStyles()
-          return releaseStyles
-        }, 'dsh-plugin-anicgate: styles')
-      } catch {
-        mountStyles()
-      }
-    } else {
-      mountStyles()
     }
 
     const slots = ctx.slots
@@ -168,11 +147,6 @@ export function createClient(React: typeof ReactNS): {
         }
       }
       disposers.length = 0
-      try {
-        releaseStyles()
-      } catch {
-        // ignore
-      }
       setHostTranslator(null)
     }
   }

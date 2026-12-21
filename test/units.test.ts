@@ -10,8 +10,15 @@ import {
 import { DEFAULT_CONFIG, normalizeConfig, exportConfig } from '../src/config.js'
 import { AuditLog } from '../src/metrics/audit.js'
 import { Metrics } from '../src/metrics/metrics.js'
-import { HostAdapter, detectCapabilities } from '../src/host/adapter.js'
+import { HostAdapter, detectCapabilities, type ToolsScopeFace } from '../src/host/adapter.js'
 import { apiGet, clearApiCache } from '../src/client/api.js'
+import {
+  getLocale,
+  getLocaleVersion,
+  setHostTranslator,
+  setLocale,
+  subscribeLocaleChange,
+} from '../src/client/i18n/dict.js'
 import { cmpStr, dedupe, diffSet, sameStringSet, round2 } from '../src/util/text.js'
 
 describe('canonicalize / sha256 / tokens', () => {
@@ -271,7 +278,22 @@ describe('detectCapabilities (host probe)', () => {
 
   it('recognizes Cordis ctx.on as the 0.3 pre-execute channel and subscribes through it', async () => {
     const listeners = new Map<string, (...args: unknown[]) => unknown>()
-    const tools = { getAll: () => [], guard: () => () => undefined }
+    const guards: Array<
+      (execution: {
+        name?: string
+        agent?: unknown
+      }) =>
+        | string
+        | { reason: string; info?: { name: string; code: string; reason?: string } }
+        | undefined
+    > = []
+    const tools: ToolsScopeFace = {
+      getAll: () => [],
+      guard: (g) => {
+        guards.push(g)
+        return () => undefined
+      },
+    }
     const caps = detectCapabilities({
       tools,
       on: (event: string, listener: (...args: unknown[]) => unknown) => {
@@ -306,16 +328,55 @@ describe('detectCapabilities (host probe)', () => {
     const pre = listeners.get('tools/pre-execute')!
     const denied = (await pre({ name: 'secret' }, async () => ({ kind: 'allow' }))) as {
       kind: string
-      info?: { code?: string }
+      info?: { name?: string; code?: string }
     }
     expect(denied.kind).toBe('deny')
-    expect(denied.info?.code).toBe('TOOL_NOT_VISIBLE')
+    expect(denied.info).toEqual({ name: 'GatewayHiddenToolError', code: 'TOOL_NOT_VISIBLE' })
+    // dsh-tools 0.3+ 的 guard 同样返回 { reason, info }，结构化身份与 pre-execute 一致
+    expect(guards).toHaveLength(1)
+    expect(guards[0]!({ name: 'secret' })).toEqual({
+      reason: 'Tool is not visible in the current gateway scope.',
+      info: { name: 'GatewayHiddenToolError', code: 'TOOL_NOT_VISIBLE' },
+    })
+    expect(guards[0]!({ name: 'open' })).toBeUndefined()
     const allowed = await pre({ name: 'open' }, async () => ({ kind: 'allow' }))
     expect(allowed).toEqual({ kind: 'allow' })
-    expect(hiddenCalls).toBe(2)
+    // 2 次 pre-execute 查询 + 2 次 guard 查询（secret/open）
+    expect(hiddenCalls).toBe(4)
     expect(visibleCalls).toBe(1)
     for (const dispose of disposers) dispose()
     expect(listeners.size).toBe(0)
+  })
+})
+
+describe('client locale reactivity', () => {
+  it('notifies subscribers and bumps version on locale or host translator changes', () => {
+    setHostTranslator(null)
+    setLocale('zh')
+    let calls = 0
+    const off = subscribeLocaleChange(() => {
+      calls += 1
+    })
+    const version = getLocaleVersion()
+    try {
+      setLocale('zh')
+      expect(calls).toBe(0)
+      setLocale('en')
+      expect(getLocale()).toBe('en')
+      expect(calls).toBe(1)
+      expect(getLocaleVersion()).toBe(version + 1)
+      setHostTranslator((key) => key)
+      expect(calls).toBe(2)
+      const same = (key: string): string => key
+      setHostTranslator(same)
+      setHostTranslator(same)
+      expect(calls).toBe(3)
+    } finally {
+      off()
+      setHostTranslator(null)
+      setLocale('zh')
+    }
+    expect(getLocale()).toBe('zh')
   })
 })
 

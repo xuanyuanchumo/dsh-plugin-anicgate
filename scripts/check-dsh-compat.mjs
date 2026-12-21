@@ -144,6 +144,10 @@ if (pkg.dsh?.bundle?.patch !== './cordis.patch.yml')
   failures.push('package.json dsh.bundle.patch must be ./cordis.patch.yml')
 if (!pkg.exports?.['./client']) failures.push('package.json exports["./client"] is required')
 if (!pkg.exports?.['./types']) failures.push('package.json exports["./types"] is required')
+if (pkg.exports?.['./locale/*.json'] !== './locale/*.json')
+  failures.push('package.json exports["./locale/*.json"] is required for display metadata')
+if (pkg.exports?.['./icon'] !== './icon.svg')
+  failures.push('package.json exports["./icon"] is required for display metadata')
 
 const manifestPath = join(root, 'dsh-plugin.json')
 if (!existsSync(manifestPath)) {

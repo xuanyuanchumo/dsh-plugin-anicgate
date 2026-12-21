@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // scripts/pack-check.mjs — 单包发布面检查（files / exports / 产物扫描 / 客户端体积上限，零外部依赖）
 // 规范见 网关端规范 09 §5、16 §3.2。运行前需先 pnpm run build。
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -49,8 +49,10 @@ const STANDARD_EXPORT_KEYS = new Set([
   './typert',
   './remote',
   './cordis.patch.yml',
+  './locale/*.json',
+  './icon',
 ])
-const REQUIRED_EXPORTS = ['.', './client', './types', './package.json']
+const REQUIRED_EXPORTS = ['.', './client', './types', './package.json', './locale/*.json', './icon']
 
 // 单包纪律：根即插件包，不允许残留 workspace / 多包目录
 if (existsSync(join(root, 'packages')))
@@ -96,7 +98,16 @@ for (const entry of pkg.files ?? []) {
   if (RUNTIME_DATA.test(entry)) fail(`files must not include runtime data ${entry}`)
   if (entry.endsWith('.map')) fail(`files must not include source map ${entry}`)
 }
-for (const required of ['lib', 'client.js', 'dsh-plugin.json', 'cordis.patch.yml', 'README.md']) {
+for (const required of [
+  'lib',
+  'client.js',
+  'dsh-plugin.json',
+  'cordis.patch.yml',
+  'README.md',
+  'locale/en.json',
+  'locale/zh.json',
+  'icon.svg',
+]) {
   if (!(pkg.files ?? []).includes(required)) fail(`files whitelist missing ${required}`)
   if (!existsSync(join(root, required))) fail(`required publish file missing: ${required}`)
 }
@@ -108,6 +119,23 @@ for (const key of REQUIRED_EXPORTS) {
 }
 for (const [key, target] of Object.entries(pkg.exports ?? {})) {
   if (typeof target === 'string') {
+    if (target.includes('*')) {
+      const slash = target.lastIndexOf('/')
+      const dirRel = slash >= 0 ? target.slice(0, slash) : '.'
+      const pattern = target.slice(slash + 1)
+      const escaped = pattern
+        .split('*')
+        .map((part) => part.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'))
+        .join('.*')
+      const dirAbs = resolve(root, dirRel)
+      const matches = existsSync(dirAbs)
+        ? readdirSync(dirAbs, { withFileTypes: true }).filter(
+            (e) => e.isFile() && new RegExp(`^${escaped}$`, 'u').test(e.name),
+          )
+        : []
+      if (matches.length === 0) fail(`exports["${key}"] target pattern matches nothing: ${target}`)
+      continue
+    }
     if (!existsSync(join(root, target))) fail(`exports["${key}"] target missing: ${target}`)
     continue
   }
@@ -115,6 +143,93 @@ for (const [key, target] of Object.entries(pkg.exports ?? {})) {
     const value = target?.[field]
     if (typeof value === 'string' && !existsSync(join(root, value)))
       fail(`exports["${key}"].${field} target missing: ${value}`)
+  }
+}
+
+// 官方展示元数据：locale meta 与自包含图标（DSH 插件管理页无需激活插件即可展示）
+const localeDir = join(root, 'locale')
+const localeFiles = existsSync(localeDir)
+  ? readdirSync(localeDir).filter((f) => f.endsWith('.json'))
+  : []
+for (const required of ['en.json', 'zh.json']) {
+  if (!localeFiles.includes(required)) fail(`locale/${required} is required for display metadata`)
+}
+for (const file of localeFiles) {
+  const rel = `locale/${file}`
+  const raw = readFileSync(join(localeDir, file), 'utf8')
+  if (raw.includes('\u200b') || raw.includes('\ufeff'))
+    fail(`${rel}: contains zero-width space or BOM`)
+  try {
+    const data = JSON.parse(raw)
+    const title = data?.meta?.title
+    const description = data?.meta?.description
+    if (typeof title !== 'string' || title.trim() === '')
+      fail(`${rel}: meta.title must be a non-empty string`)
+    if (typeof description !== 'string' || description.trim() === '')
+      fail(`${rel}: meta.description must be a non-empty string`)
+    if (title && title.toLowerCase() === PLUGIN_NAME)
+      fail(`${rel}: meta.title must be recognizable, not the package name`)
+    const detail = data?.meta?.detail
+    if (detail !== undefined) {
+      if (typeof detail !== 'string' || detail.trim() === '' || /^(?:\/|[A-Za-z]:\\)/u.test(detail))
+        fail(`${rel}: meta.detail must be a package-relative path`)
+      else {
+        const abs = resolve(root, detail)
+        const rootAbs = resolve(root)
+        if (!abs.startsWith(`${rootAbs}${sep}`))
+          fail(`${rel}: meta.detail escapes the package root`)
+        else if (!existsSync(abs) || !statSync(abs).isFile())
+          fail(`${rel}: meta.detail target missing: ${detail}`)
+        else if (statSync(abs).size > 1024 * 1024)
+          fail(`${rel}: meta.detail exceeds 1 MiB: ${detail}`)
+      }
+    }
+  } catch (err) {
+    fail(`${rel}: invalid JSON (${err instanceof Error ? err.message : String(err)})`)
+  }
+}
+const iconTarget = pkg.exports?.['./icon']
+if (typeof iconTarget !== 'string') {
+  fail('exports["./icon"] must point to an icon file')
+} else {
+  const iconAbs = resolve(root, iconTarget)
+  if (!existsSync(iconAbs) || !statSync(iconAbs).isFile()) {
+    fail(`icon target missing: ${iconTarget}`)
+  } else if (statSync(iconAbs).size > 256 * 1024) {
+    fail(`icon exceeds 256 KiB: ${iconTarget}`)
+  } else {
+    const ext = iconTarget.slice(iconTarget.lastIndexOf('.')).toLowerCase()
+    if (!['.svg', '.png', '.jpg', '.jpeg', '.webp'].includes(ext)) {
+      fail(`icon format unsupported (svg/png/jpeg/webp): ${iconTarget}`)
+    } else if (ext === '.svg') {
+      const svg = readFileSync(iconAbs, 'utf8')
+      if (!/<svg[\s>]/iu.test(svg) || !/xmlns=["']http:\/\/www\.w3\.org\/2000\/svg["']/u.test(svg))
+        fail(`${iconTarget}: SVG must be self-contained with the SVG namespace`)
+      if (!/viewBox=["'][^"']+["']/u.test(svg)) fail(`${iconTarget}: SVG must declare viewBox`)
+      if (
+        /<\s*(script|style|foreignObject|image|animate|animateTransform|animateMotion|set)\b/iu.test(
+          svg,
+        )
+      )
+        fail(`${iconTarget}: SVG contains prohibited active/external elements`)
+      if (/\son[a-z]+\s*=/iu.test(svg)) fail(`${iconTarget}: SVG contains event handler attributes`)
+      if (/<!ENTITY/iu.test(svg)) fail(`${iconTarget}: SVG must not declare entities`)
+      if (/(?:href|xlink:href)\s*=\s*["']\s*(?:[a-z]+:|javascript:)/iu.test(svg))
+        fail(`${iconTarget}: SVG must not reference external resources`)
+      const urls = [...svg.matchAll(/url\(\s*['"]?([^)'"]+)/giu)].map((m) => m[1].trim())
+      if (urls.some((u) => !u.startsWith('#')))
+        fail(`${iconTarget}: SVG url() references must be local fragments`)
+    } else {
+      const bytes = readFileSync(iconAbs)
+      const magicOk =
+        ext === '.png'
+          ? bytes.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+          : ext === '.webp'
+            ? bytes.subarray(0, 4).toString('latin1') === 'RIFF' &&
+              bytes.subarray(8, 12).toString('latin1') === 'WEBP'
+            : bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+      if (!magicOk) fail(`${iconTarget}: icon bytes do not match declared image format`)
+    }
   }
 }
 for (const [facetName, facet] of Object.entries(manifest.facets ?? {})) {

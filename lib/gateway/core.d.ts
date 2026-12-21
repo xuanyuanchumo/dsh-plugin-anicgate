@@ -35,7 +35,6 @@ export interface GatewayCoreOptions {
     toolsSource?: () => HostToolDef[];
     capabilities?: HostCapabilities;
     onAudit?: (event: AuditEvent) => void;
-    hostVersion?: string;
     /** 宿主事件订阅（Cordis ctx.on），用于挂载 `tools/pre-execute` 瀑布兜底。 */
     hostOn?: EventSubscribe;
     /** 配置热更新回调（面板 PUT /config 后由桥调用）。 */
@@ -56,7 +55,7 @@ export declare function extractMessageText(messages: unknown): {
  * 不依赖 Cordis 运行时（index.ts 负责事件接入），可脱离宿主在测试中驱动。
  */
 export declare class GatewayCore implements ToolGatewayService {
-    readonly apiVersion = "1.13.0";
+    readonly apiVersion = "1.14.0";
     private cfg;
     readonly auditLog: AuditLog;
     readonly metrics: Metrics;
@@ -70,7 +69,6 @@ export declare class GatewayCore implements ToolGatewayService {
     private capabilities;
     private readonly deferredSeen;
     private readonly guidanceUnreadableSeen;
-    private readonly hostVersion;
     private readonly hostOn?;
     private readonly agentRefs;
     private readonly lastDecisions;

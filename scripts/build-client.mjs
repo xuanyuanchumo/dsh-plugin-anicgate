@@ -36,6 +36,15 @@ window.__ModuleLoader__.load({
     const React = require('react')
     return __DSH_PLUGIN_ANICGATE__.createClient(React)
   },
+  // 官方 client-module-metadata（v0.2.2-rc.2+）：样式由宿主 DocumentStyles 统一安装/卸载，
+  // 不再手工向 document.head 注入 <style>，并随热更新自动替换。
+  meta: () => ({
+    stylesheets: {
+      'src/client/ui.ts': {
+        text: () => __DSH_PLUGIN_ANICGATE__.PANEL_CSS,
+      },
+    },
+  }),
 })
 })()
 `
@@ -50,6 +59,10 @@ if (
   process.exit(1)
 }
 
+if (!output.includes('meta: () => ({') || !output.includes('stylesheets:')) {
+  console.error('client bundle missing ModuleLoader meta.stylesheets for host-managed CSS')
+  process.exit(1)
+}
 writeFileSync(targetPath, output, 'utf8')
 try {
   execFileSync(process.execPath, [vpBin, 'fmt', 'client.js'], { cwd: root, stdio: 'inherit' })

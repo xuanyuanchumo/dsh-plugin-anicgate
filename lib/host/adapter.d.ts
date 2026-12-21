@@ -1,6 +1,17 @@
 import type { AdapterMode, BlockCode } from '../contracts.js';
 /** 宿主事件订阅面（Cordis `ctx.on` 或旧版 `tools.on` 的结构化最小类型）。 */
 export type EventSubscribe = (event: string, listener: (...args: never[]) => unknown) => (() => void) | void;
+/** 宿主 ToolErrorInfo 的结构化最小面（dsh-tools 0.3+：`name` 与 `code` 均为必填）。 */
+export interface HostErrorInfo {
+    name: string;
+    code: string;
+    reason?: string;
+}
+/** 宿主 ToolGuard 的结构化拒绝（dsh-tools 0.3+ 支持 `{ reason, info }`）。 */
+export interface HostGuardDenial {
+    reason: string;
+    info?: HostErrorInfo;
+}
 /** 宿主 tools 服务的结构化最小面（按能力探测，不硬依赖具体版本类型）。 */
 export interface ToolsScopeFace {
     restrict?: (filter: {
@@ -10,7 +21,7 @@ export interface ToolsScopeFace {
     guard?: (guard: (execution: {
         name?: string;
         agent?: unknown;
-    }) => string | undefined) => () => void;
+    }) => string | HostGuardDenial | undefined) => () => void;
     on?: EventSubscribe;
     getAll?: (scope?: unknown) => readonly unknown[];
     /** 0.2 宿主的旧可见性读取接口（0.3.0-rc.2 起移除，仅能力探测用）。 */
@@ -49,6 +60,8 @@ export interface RestrictResult {
     hiddenCount?: number;
     reason?: string;
 }
+/** 网关隐藏调用拒绝的结构化错误名（ToolErrorInfo.name；code 为 BlockCode）。 */
+export declare const HIDDEN_TOOL_ERROR_NAME = "GatewayHiddenToolError";
 /**
  * DSH 宿主适配层（能力探测 + 四层兜底）：
  * L1 `restrict({deny})` 可见性裁剪（继承工具；deny 对未提供名安全、不会像 allow 那样抛错）

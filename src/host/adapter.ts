@@ -6,11 +6,24 @@ export type EventSubscribe = (
   listener: (...args: never[]) => unknown,
 ) => (() => void) | void
 
+/** 宿主 ToolErrorInfo 的结构化最小面（dsh-tools 0.3+：`name` 与 `code` 均为必填）。 */
+export interface HostErrorInfo {
+  name: string
+  code: string
+  reason?: string
+}
+
+/** 宿主 ToolGuard 的结构化拒绝（dsh-tools 0.3+ 支持 `{ reason, info }`）。 */
+export interface HostGuardDenial {
+  reason: string
+  info?: HostErrorInfo
+}
+
 /** 宿主 tools 服务的结构化最小面（按能力探测，不硬依赖具体版本类型）。 */
 export interface ToolsScopeFace {
   restrict?: (filter: { allow?: readonly string[]; deny?: readonly string[] }) => () => void
   guard?: (
-    guard: (execution: { name?: string; agent?: unknown }) => string | undefined,
+    guard: (execution: { name?: string; agent?: unknown }) => string | HostGuardDenial | undefined,
   ) => () => void
   on?: EventSubscribe
   getAll?: (scope?: unknown) => readonly unknown[]
@@ -56,6 +69,16 @@ export interface RestrictResult {
 }
 
 const NON_DENIABLE = new Set(['run_code'])
+
+/** 网关隐藏调用拒绝的结构化错误名（ToolErrorInfo.name；code 为 BlockCode）。 */
+export const HIDDEN_TOOL_ERROR_NAME = 'GatewayHiddenToolError'
+
+function hiddenToolDenial(verdict: PreToolVerdict): HostGuardDenial {
+  return {
+    reason: verdict.reason ?? 'Tool is not visible in the current gateway scope.',
+    info: { name: HIDDEN_TOOL_ERROR_NAME, code: verdict.code ?? 'NOT_VISIBLE' },
+  }
+}
 
 /**
  * DSH 宿主适配层（能力探测 + 四层兜底）：
@@ -117,9 +140,7 @@ export class HostAdapter {
           const name = typeof exec?.name === 'string' ? exec.name : ''
           if (!name) return undefined
           const verdict = handlers.onHiddenCall(name, exec.agent)
-          return verdict.allow
-            ? undefined
-            : (verdict.reason ?? 'Tool is not visible in the current gateway scope.')
+          return verdict.allow ? undefined : hiddenToolDenial(verdict)
         })
         if (typeof d === 'function') disposers.push(d)
       } catch {
@@ -139,11 +160,7 @@ export class HostAdapter {
           const name = typeof e?.name === 'string' ? e.name : ''
           const verdict = handlers.onHiddenCall(name, e.agent)
           if (!verdict.allow) {
-            return {
-              kind: 'deny',
-              reason: verdict.reason ?? 'Tool is not visible in the current gateway scope.',
-              info: { code: verdict.code ?? 'NOT_VISIBLE' },
-            }
+            return { kind: 'deny', ...hiddenToolDenial(verdict) }
           }
           handlers.onVisibleCall(name, e.agent)
           return typeof next === 'function'

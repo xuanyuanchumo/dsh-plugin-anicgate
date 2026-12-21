@@ -112,6 +112,9 @@ for (const required of [
   'cordis.patch.yml',
   'README.md',
   'CHANGELOG.md',
+  'locale/en.json',
+  'locale/zh.json',
+  'icon.svg',
 ]) {
   if (!closure.includes(required)) failures.push(`${required} missing from release closure`)
 }

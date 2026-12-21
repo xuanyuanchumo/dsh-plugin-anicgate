@@ -2,7 +2,7 @@
   "manifestVersion": "0.15",
   "id": "dsh-plugin-anicgate",
   "name": "dsh-plugin-anicgate",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "license": "MIT",
   "description": "Single-package DSH plugin: workspace-scoped minimal tool sets with progressive disclosure, dynamic filtering and cache-first visibility control, plus a bundled React operations panel.",
   "facets": {
@@ -48,8 +48,8 @@
   "contributes": {
     "x-display": [
       {
-        "title": "ANIC Gate 工具网关",
-        "description": "单包 DSH 插件：工作空间最小工具集 + 渐进披露 + 动态筛选 + 缓存优先的工具可见性网关，并内置只读优先的 React 运维面板；按需注册 gateway_status 诊断工具。"
+        "title": "Anicgate 工具网关",
+        "description": "按会话管理模型可见工具池，支持基础工具、解锁与禁用、工作空间策略及可审计的控制面板。含网关状态诊断工具 gateway_status（按需开启）。"
       }
     ],
     "x-tool-namespaces": [

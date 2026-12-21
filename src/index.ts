@@ -6,9 +6,6 @@ import { detectCapabilities, type ToolsScopeFace } from './host/adapter.js'
 import { mountBridge } from './bridge/mount.js'
 import type { GatewayServiceFace } from './bridge/service.js'
 import type { HostToolDef } from './pool/pool.js'
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 /** Cordis 插件名：与包名、dsh-plugin.json#id、cordis.patch.yml#id 一致（DSH 单包插件规范）。 */
 export const name = 'dsh-plugin-anicgate'
@@ -129,21 +126,8 @@ function extractAgent(payload: unknown): AgentLike | null {
   return null
 }
 
-function readHostVersion(): string {
-  try {
-    const here = dirname(fileURLToPath(import.meta.url))
-    const manifest = JSON.parse(readFileSync(join(here, '..', 'dsh-plugin.json'), 'utf8')) as {
-      'x-host-compat'?: { verified?: string[] }
-    }
-    const verified = manifest['x-host-compat']?.verified
-    return Array.isArray(verified) && typeof verified[0] === 'string' ? verified[0] : 'unknown'
-  } catch {
-    return 'unknown'
-  }
-}
-
 /**
- * 单包插件宿主入口：装配网关核心（四个宿主事件监听 + `toolGateway` 服务 + 可选 `gateway_status`）
+ * 单包插件宿主入口：装配网关核心（宿主事件监听 + `toolGateway` 服务 + 可选 `gateway_status`）
  * 与同包内嵌面板桥（可选 webServer 的 10 条 `/api/tool-gateway/*` 路由）。
  * 所有宿主能力缺失都按能力探测降级；整个生命周期由单个 `ctx.effect` 统一清理。
  */
@@ -163,7 +147,6 @@ export function apply(ctx: Context, config: Config): void {
     config: rawConfig ?? normalized.config,
     capabilities,
     toolsSource: () => readToolDefs(tools),
-    hostVersion: readHostVersion(),
     hostOn: typeof host.on === 'function' ? host.on.bind(ctx) : undefined,
     onAudit: (event) => {
       try {
@@ -197,21 +180,26 @@ export function apply(ctx: Context, config: Config): void {
           // 某些宿主事件集合不同：逐个容错
         }
       }
+      // 宿主 0.3：tools/change 监听器抛错会回滚贡献并抛 AggregateError；监听器自身必须绝不外抛
       onSafe('tools/change', (() => {
-        core.noteToolsChange()
-        if (debounce) clearTimeout(debounce)
-        const wait = Math.max(50, core.config().debounceMs)
-        debounce = setTimeout(() => {
-          debounce = null
-          try {
-            core.refreshPoolFromTools()
-            core.metrics.inc('tools_change_rebuilt_total')
-          } catch {
-            core.metrics.inc('pool_rebuild_failed_total')
-          }
-        }, wait)
-        if (typeof (debounce as { unref?: () => void }).unref === 'function')
-          (debounce as unknown as { unref: () => void }).unref()
+        try {
+          core.noteToolsChange()
+          if (debounce) clearTimeout(debounce)
+          const wait = Math.max(50, Number(core.config().debounceMs) || 200)
+          debounce = setTimeout(() => {
+            debounce = null
+            try {
+              core.refreshPoolFromTools()
+              core.metrics.inc('tools_change_rebuilt_total')
+            } catch {
+              core.metrics.inc('pool_rebuild_failed_total')
+            }
+          }, wait)
+          if (typeof (debounce as { unref?: () => void }).unref === 'function')
+            (debounce as unknown as { unref: () => void }).unref()
+        } catch {
+          core.metrics.inc('tools_change_error_total')
+        }
       }) as never)
       onSafe('agent/created', ((payload: unknown) => {
         const agent = extractAgent(payload)
@@ -224,8 +212,12 @@ export function apply(ctx: Context, config: Config): void {
       }) as never)
       onSafe('agent/disposed', ((payload: unknown) => {
         const agent = extractAgent(payload)
-        if (agent)
+        if (!agent) return
+        try {
           void core.onAgentDisposed(agent).catch(() => core.metrics.inc('dispose_error_total'))
+        } catch {
+          core.metrics.inc('dispose_error_total')
+        }
       }) as never)
       // v1.13：会话工作目录切换事件（GW-FR-023）；回调不抛错，避免宿主事件派发回滚
       onSafe('session/event', ((session: unknown, event: unknown) => {

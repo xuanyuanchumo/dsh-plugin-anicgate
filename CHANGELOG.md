@@ -2,6 +2,37 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.14.0] - 2026-12-21
+
+官方 API、展示元数据与面板主题契约对齐版本（`feature/DSH-24-audit-v114`）：对照 `dsh-plugin-dev-kb`、`dsh-plugin-git-dev-kb` 与真实 DSH 0.3.0-rc.4 随包官方文档/类型，补齐插件展示资源、宿主 `meta.stylesheets` 样式通道、`ToolErrorInfo`/`ToolGuard` 结构化拒绝与事件监听器防抛；修复面板沿用已不存在的旧主题变量导致暗色主题失效的问题；保持 `engines.dsh: ">=0.2.3-alpha.2"` 不设上界与协议向后兼容，`API_VERSION` 升至 `1.14.0`。
+
+### Added
+
+- **官方展示元数据**：新增 `locale/en.json`、`locale/zh.json`（`meta.title`/`meta.description`）与自包含 36×36 透明底 `icon.svg`；`exports` 增加 `./locale/*.json`、`./icon`，`files` 纳入发布包。
+- **静态契约校验**：`pack-check.mjs` 校验 locale JSON（无零宽字符/BOM、必填标题描述、可选 detail 边界）、SVG 安全约束（无 script/style/外链/事件属性/实体，≤256 KiB）与图标格式魔数；`check-dsh-compat.mjs` 要求展示导出键；`check-release.mjs` 将三份资源纳入发布闭包。
+- **回归测试**：新增主题/样式/meta 静态规范测试与 locale 订阅即时刷新测试，共 **10 文件 140 条**全部通过。
+
+### Changed
+
+- **客户端样式交付**：`client.js` 通过 `ModuleLoader` 的 `meta: () => ({ stylesheets: { 'src/client/ui.ts': { text: () => PANEL_CSS } } })` 向宿主 `DocumentStyles` 交付 CSS，移除 `ensureStyles()` 与手工 `<style>` DOM；样式随插件卸载/热更新自动替换。
+- **主题语义 token 迁移**：面板 CSS 全部迁移到宿主 0.3 官方 `--dsw-alias-*`、`--dsw-radius-*`、`--dsw-elevation-*` 变量，支持明暗主题；采用 0.5px 中性描边、状态/虚线 1px、圆角刻度（控件 R12/紧凑 R8/卡片 R20/对话框 R28）、胶囊 `corner-shape: round`、`@media (hover: hover)` 包裹 hover、`prefers-reduced-motion` 降级、移动端触控高度与响应式断点。
+- **语言切换即时刷新**：`i18n/dict.ts` 增加订阅与版本计数，App 订阅后语言/宿主翻译器变化立即重渲染全部 slot 文案。
+- **结构化拒绝**：`tools/pre-execute` 与 `tools.guard` 的隐藏调用拒绝统一附带 `info: { name: 'GatewayHiddenToolError', code }`（补齐宿主 `ToolErrorInfo.name` 必填字段）；`tools.guard` 返回 `{ reason, info }` 对象而非裸字符串。
+- **监听器健壮性**：`tools/change` 与 `agent/disposed` 回调增加同步 try/catch 防抛（宿主 0.3 监听器抛错会触发贡献回滚/AggregateError），新增 `tools_change_error_total` 指标；移除未使用的私有 `hostVersion` 字段与对应文件读取逻辑。
+- **文档集**：全部 25 篇规范、`docs/doc-manifest.json`、`docs/README.md`、根 `README.md` 同步 v1.14；补充展示元数据、meta 样式、主题 token 与 0.3 官方 API 实证。
+
+### Fixed
+
+- **暗色主题与回退色失效**：旧样式引用的 `--dsw-text-1`/`--dsw-surface-1`/`--dsw-border-1`/`--dsw-color-accent`/`--dsw-radius-m|s` 在 DSH 0.3 宿主中不存在，导致组件始终落到硬编码浅色回退值；v1.14 全部替换为存在的官方语义 token。
+- **样式热更新残留**：移除手工 `<style id="dsh-plugin-anicgate-panel-style">` 注入后，客户端模块热更新/卸载不再留下旧 CSS。
+- **结构化错误身份不完整**：原 `pre-execute` 拒绝 `info` 仅含 `code` 缺少 `name`，不符合 dsh-tools 0.3 `ToolErrorInfo` 契约；v1.14 由 `hiddenToolDenial()` 统一生成。
+
+### Security
+
+- **样式注入面收敛**：浏览器端不再拼接或注入 `<style>` 到 `document.head`，CSS 仅作为模块静态元数据交给宿主统一管理；`ui.ts` 不再包含 `document.createElement`。
+- **展示资源供应链校验**：图标与 locale 在打包/发布门禁中做静态安全校验（禁止脚本、外链、实体与事件属性；图标 ≤256 KiB；locale 禁止隐藏零宽字符与 BOM），避免插件管理页未激活渲染阶段引入主动内容。
+- **监听器不外抛**：`tools/change`、`agent/disposed`、`session/event` 及既有 safe 包装的事件/钩子异常均被捕获并计数，不因插件错误回滚宿主编排或中断事件派发。
+
 ## [1.13.0] - 2026-12-21
 
 审计迭代与边界加固版本（`feature/DSH-23-audit-v113`）：结合 `docs/` 25 篇规范、DSH 宿主能力与源码复核，修复 `next-session` 放宽冻结不完整、配置热更新/工作空间写操作到下一步前的权限空窗、`workspaceOverBudget` 滞留、工具注销后陈旧 `denied` 遮蔽重新注册、宿主无 `tools/change` 时轮询兜底缺失与 `session/event` 未订阅等缺口；保持 `engines.dsh: ">=0.2.3-alpha.2"` 不设上界与协议向后兼容，`API_VERSION` 升至 `1.13.0`。
