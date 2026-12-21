@@ -501,7 +501,8 @@ describe('workspace store persistence', () => {
     expect(resolveStoreDir('custom', { DSH_HOME: 'C:\\dsh' } as NodeJS.ProcessEnv)).toContain(
       'custom',
     )
-    expect(resolveStoreDir('C:\\abs\\dir')).toBe('C:\\abs\\dir')
+    const absDir = process.platform === 'win32' ? 'C:\\abs\\dir' : '/abs/dir'
+    expect(resolveStoreDir(absDir)).toBe(absDir)
     expect(defaultBaseDir({} as NodeJS.ProcessEnv)).toContain('.dsh')
   })
 
