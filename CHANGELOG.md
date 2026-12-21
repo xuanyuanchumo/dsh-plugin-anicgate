@@ -2,6 +2,31 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.16.2] - 2026-12-21
+
+v1.16 发布包面补丁版本（`fix/icon-svg-eol-checksum`）：修复 `icon.svg` 在 Windows 工作区因历史遗留 CRLF 导致 `SHA256SUMS` 与 Linux 检出不一致的问题，使 `Release` 工作流的 `git diff --exit-code -- SHA256SUMS` 在 ubuntu-latest 通过；不改变运行时行为、HTTP 契约或 `engines.dsh` 兼容范围（仍为 `>=0.2.3-alpha.2` 无上界）。
+
+### Fixed
+
+- **跨平台校验和可复现**：`.gitattributes` 显式声明 `*.svg text eol=lf`，将 `icon.svg` 工作副本刷新为 LF（与仓库 blob 及 Linux 检出字节一致，SHA-256 `e7a27a50…`），`SHA256SUMS` 重算后 43 个闭包文件在 Windows/Linux 哈希一致；此前 `v1.16.1` 的 `SHA256SUMS` 记录的是 Windows CRLF 哈希 `9138956c…`，导致 `Release` 在 `Verify gates` 后的 `git diff --exit-code -- SHA256SUMS` 失败。
+- **版本同步**：`package.json`、`dsh-plugin.json`、`src/contracts.ts API_VERSION`、`src/gateway/core.ts VERSION`、`scripts/verify-real.mjs EXPECTED_VERSION` 与测试断言升至 `1.16.2`；文档集 `06`/`09`/`16` 的当前版本与发布示例同步为 `1.16.2`（文档 minor 基线仍为 v1.16）。
+
+### Added
+
+- 无运行时新增能力（发布包面补丁版本）。
+
+### Changed
+
+- 发布校验流程保持既有 `Release` 工作流：`pnpm run gate` 后执行 `git diff --exit-code -- SHA256SUMS`，要求提交的 `SHA256SUMS` 与 Linux 现场重建一致；本次通过 `.gitattributes` + 刷新工作副本来满足，不放松门禁。
+
+### Security
+
+- 无安全策略变更；校验和跨平台一致提升发布产物完整性与可复现性。
+
+### Verification
+
+- `pnpm run gate` 全绿（13 文件 159 条、selfcheck 22 项、release closure 43 文件）；沙箱 26/26、真机 23/23（版本 1.16.2）；GitHub Actions PR/`main` CI 与 `v1.16.2` Release 工作流双平台全绿。
+
 ## [1.16.1] - 2026-12-21
 
 v1.16 补丁版本（`fix/linux-ci-path-portability`）：修复 Linux（ubuntu-latest）CI 下的跨平台测试断言，使 `CI` 与标签驱动的 `Release` 工作流在 Ubuntu 与 Windows 双平台全绿；不改变运行时行为、HTTP 契约或 `engines.dsh` 兼容范围（仍为 `>=0.2.3-alpha.2` 无上界）。
@@ -14,7 +39,8 @@ v1.16 补丁版本（`fix/linux-ci-path-portability`）：修复 Linux（ubuntu-
 ### Verification
 
 - `pnpm run gate` 全绿（13 文件 159 条、覆盖率 lines 90.48% / branches 83.45% / functions 90.34% / statements 93.82%，selfcheck 22 项，release closure 43 文件）。
-- GitHub Actions：PR 分支 `verify (ubuntu-latest)` 与 `verify (windows-latest)` 均通过；`main` 合并后 CI 通过，`v1.16.1` 标签触发 Release 工作流。
+- GitHub Actions：PR 分支 `verify (ubuntu-latest)` 与 `verify (windows-latest)` 均通过；`main` 合并后 CI（run `50803004722`）双平台通过。
+- 注：`v1.16.1` 标签触发的 Release 工作流暴露了下一项跨平台包面问题——Windows 工作区遗留 CRLF 的 `icon.svg` 使 `SHA256SUMS` 在 Linux 重新生成时与提交值不一致；该问题在 `v1.16.2` 修复（见上）。
 
 ### Changed
 
