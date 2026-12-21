@@ -296,6 +296,7 @@ export function projectSummary(
     pendingSuggestions: prof?.suggestions.length ?? 0,
   }
   if (entry.hostId !== undefined) summary.hostId = entry.hostId
+  if (entry.hostWorkspace !== undefined) summary.hostWorkspace = { ...entry.hostWorkspace }
   return summary
 }
 

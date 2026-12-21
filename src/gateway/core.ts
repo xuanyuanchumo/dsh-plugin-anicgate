@@ -1,7 +1,11 @@
 import type {
   AuditEvent,
+  AuditExportResult,
+  AuditQuery,
+  AuditQueryResult,
   BlockCode,
   GatewayStatus,
+  HostWorkspaceSyncInfo,
   ManualResult,
   PoolEntry,
   ToolExplain,
@@ -24,6 +28,7 @@ import type {
 } from '../host/adapter.js'
 import type { EventSubscribe } from '../host/adapter.js'
 import { HostAdapter as DefaultAdapter } from '../host/adapter.js'
+import type { HostWorkspaceSource } from '../host/workspace-source.js'
 import { AuditLog } from '../metrics/audit.js'
 import { Metrics } from '../metrics/metrics.js'
 import type { Decision, PoolSnapshot, SessionState, StepContext } from '../model/types.js'
@@ -38,7 +43,7 @@ import { hashKey, sessionHash } from '../workspace/usage.js'
 import { mergeDeferredWorkspaceView } from '../workspace/view.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.16.2'
+const VERSION = '1.17.0'
 const HINT_CAP = 16
 const PROBE_BASE_MS = 60_000
 const PROBE_MAX_MS = 600_000
@@ -68,6 +73,8 @@ export interface GatewayCoreOptions {
   applyConfig?: (next: Config) => void
   /** v1.16：跨官方 configEditor 热重载延续的初始配置修订号（默认 1，单测与单实例不变）。 */
   initialConfigRevision?: number
+  /** v1.17：DSH 宿主工作区只读来源（workspaceRegistry.list）。 */
+  hostWorkspaces?: HostWorkspaceSource
 }
 
 /** 纯 JSON 深拷贝：配置只读输出用（无 undefined / 无循环）。 */
@@ -257,6 +264,7 @@ export class GatewayCore implements ToolGatewayService {
       onCommitted: (evt) => this.onWorkspaceCommitted(evt),
       env: opts.env,
       homeDir: opts.homeDir,
+      hostWorkspaces: opts.hostWorkspaces,
     })
     this.toolsSource = opts.toolsSource
   }
@@ -444,6 +452,29 @@ export class GatewayCore implements ToolGatewayService {
           detail: { error: String((err as Error)?.message ?? err).slice(0, 60) },
         })
       }
+    }
+    this.sweepPending()
+    this.poolVersionChecked = this.pool.current().version
+    return this.pool.current()
+  }
+
+  /**
+   * v1.17：应用异步采集合并后的完整工具定义（根 ∪ 预设作用域 ∪ 活跃 Agent）。
+   * index.ts 在启动/tools/change/agent 生命周期事件后调用；核心内部同步路径仍走 toolsSource 缓存。
+   */
+  applyToolDefs(defs: readonly HostToolDef[]): PoolSnapshot {
+    if (this.disposed) return this.pool.current()
+    try {
+      this.pool.rebuild(defs)
+      this.observeHostDefs(defs)
+    } catch (err) {
+      this.metrics.inc('pool_rebuild_failed_total')
+      this.auditLog.push({
+        kind: 'pool_rebuild_failed',
+        actor: 'system',
+        reasonCode: 'GW-E-201',
+        detail: { error: String((err as Error)?.message ?? err).slice(0, 60) },
+      })
     }
     this.sweepPending()
     this.poolVersionChecked = this.pool.current().version
@@ -1462,6 +1493,11 @@ export class GatewayCore implements ToolGatewayService {
     return this.workspace.listWorkspaces()
   }
 
+  /** v1.17：宿主工作区同步能力与数量。 */
+  hostWorkspaceStatus(): HostWorkspaceSyncInfo {
+    return this.workspace.hostStatus()
+  }
+
   getWorkspace(index: string): WorkspaceDetail | null {
     return this.workspace.getWorkspace(index)
   }
@@ -1507,6 +1543,14 @@ export class GatewayCore implements ToolGatewayService {
     const entries = this.sessions.list()
     const wsState = this.workspace.storeState()
     const configured = wsState.profiles.length
+    const hostWs = this.workspace.hostStatus()
+    const pluginGroups = new Set<string>()
+    let hasUnowned = false
+    for (const rec of pool.all) {
+      if (typeof rec.pluginId === 'string' && rec.pluginId.length > 0)
+        pluginGroups.add(rec.pluginId)
+      else hasUnowned = true
+    }
     const sessionEntry = agentId ? this.sessions.get(agentId) : undefined
     const sessionView = agentId ? this.views.get(agentId) : undefined
     const adapterDegradedActive =
@@ -1534,6 +1578,8 @@ export class GatewayCore implements ToolGatewayService {
           total: wsState.index.size,
           configured,
           degraded: wsState.degraded === 'none' ? null : wsState.degraded,
+          hostSupported: hostWs.supported,
+          hostSynced: hostWs.synced,
         },
         capabilities: { ...this.capabilities },
       },
@@ -1546,6 +1592,7 @@ export class GatewayCore implements ToolGatewayService {
         overflow: pool.overflow,
         overflowNames: [...pool.overflowNames],
         tokenEstimateTotal: pool.totalTokens,
+        plugins: pluginGroups.size + (hasUnowned ? 1 : 0),
       },
       sessions: entries.map((e) => {
         const s: GatewayStatus['sessions'][number] = {
@@ -1676,6 +1723,16 @@ export class GatewayCore implements ToolGatewayService {
   /** 面板审计列表（最新在前；kind 前缀过滤）。 */
   auditEvents(limit = 100, kind?: string): AuditEvent[] {
     return this.auditLog.list(limit, kind)
+  }
+
+  /** v1.17：审计服务端查询（过滤/分页/统计/分面）。 */
+  auditQuery(filter: AuditQuery = {}): AuditQueryResult {
+    return this.auditLog.query(filter)
+  }
+
+  /** v1.17：审计导出（CSV/JSON，有界 + 公式注入防护）。 */
+  auditExport(format: 'csv' | 'json', filter: AuditQuery = {}): AuditExportResult {
+    return this.auditLog.exportAudit(format, filter)
   }
 
   /** 面板 GET /config：返回 revision 与生效配置的只读副本。 */

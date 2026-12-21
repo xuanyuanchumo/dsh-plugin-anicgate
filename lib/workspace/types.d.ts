@@ -1,5 +1,5 @@
-export type { AutoPullMode, WorkspaceConflict, WorkspaceConflictCode, WorkspaceDetail, WorkspaceDetailTool, WorkspaceMode, WorkspacePatch, WorkspacePreview, WorkspaceProfile, WorkspaceResult, WorkspaceScope, WorkspaceSource, WorkspaceSummary, WorkspaceToolState, WorkspaceResolved, } from '../contracts.js';
-import type { AutoPullMode, WorkspaceConflict, WorkspaceMode, WorkspaceProfile, WorkspaceScope } from '../contracts.js';
+export type { AutoPullMode, HostWorkspaceMeta, HostWorkspaceSyncInfo, WorkspaceConflict, WorkspaceConflictCode, WorkspaceDetail, WorkspaceDetailTool, WorkspaceListEnvelope, WorkspaceMode, WorkspacePatch, WorkspacePreview, WorkspaceProfile, WorkspaceResult, WorkspaceScope, WorkspaceSource, WorkspaceSummary, WorkspaceToolState, WorkspaceResolved, } from '../contracts.js';
+import type { AutoPullMode, HostWorkspaceMeta, WorkspaceConflict, WorkspaceMode, WorkspaceProfile, WorkspaceScope } from '../contracts.js';
 export interface WorkspaceKey {
     readonly kind: 'local' | 'host';
     readonly hostId?: string;
@@ -41,6 +41,8 @@ export interface WorkspaceIndexEntry {
     readonly canonical: string;
     readonly kind: 'local' | 'host';
     readonly configured: boolean;
+    /** v1.17：匹配到的 DSH 宿主工作区（只读元数据；不持久化）。 */
+    readonly hostWorkspace?: HostWorkspaceMeta;
 }
 export interface WorkspaceStoreFile {
     schemaVersion: 1;

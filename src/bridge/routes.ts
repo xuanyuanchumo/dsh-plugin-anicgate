@@ -1,8 +1,9 @@
 /**
- * 面板 HTTP 桥：16 条逻辑路由（9 条 exact + 1 条 workspaces 前缀分发 6 条子路由 + config 的 GET/PUT 共用 exact）。
+ * 面板 HTTP 桥：18 条逻辑路由（11 条 exact + 1 条 workspaces 前缀分发 6 条子路由 + config 的 GET/PUT 共用 exact）。
  * 路由注册强制单对象签名 `webServer.register({ kind, path, handler })`；仅当宿主提供 webServer 时注册。
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { AuditQuery } from '../contracts.js'
 import type {
   GatewayServiceFace,
   WorkspaceDetail,
@@ -115,6 +116,7 @@ interface ExactGroup {
 const TOOL_NAME_RE = /^[a-z][a-z0-9_.-]{0,63}$/
 const SESSION_INDEX_RE = /^s\d{1,9}$/
 const POOL_STATES = new Set(['active', 'suspended', 'denied', 'absent', 'manual'])
+const AUDIT_ACTORS = new Set(['policy', 'user', 'guard', 'system'])
 
 function asObject(body: unknown): Record<string, unknown> {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
@@ -136,6 +138,46 @@ function parseLimit(url: URL, def: number, max: number): number {
   const n = Number(raw)
   if (!Number.isFinite(n)) return def
   return Math.min(max, Math.max(1, Math.floor(n)))
+}
+
+function parseFiniteInt(raw: string | null): number | undefined {
+  if (raw === null || raw.trim() === '') return undefined
+  const n = Number(raw)
+  if (!Number.isFinite(n)) return undefined
+  return Math.floor(n)
+}
+
+function parseAuditFilters(url: URL): AuditQuery {
+  const text = (key: string, max: number): string | undefined => {
+    const raw = url.searchParams.get(key)
+    if (raw === null) return undefined
+    const s = raw.trim().slice(0, max)
+    return s.length > 0 ? s : undefined
+  }
+  const query: AuditQuery = {}
+  const kind = text('kind', 64)
+  if (kind) query.kind = kind
+  const tool = text('tool', 64)
+  if (tool) query.tool = tool
+  const actor = text('actor', 16)
+  if (actor && AUDIT_ACTORS.has(actor)) query.actor = actor as AuditQuery['actor']
+  const workspace = text('workspace', 64)
+  if (workspace) query.workspace = workspace
+  const reasonCode = text('reasonCode', 64)
+  if (reasonCode) query.reasonCode = reasonCode
+  const q = text('q', 128)
+  if (q) query.q = q
+  const since = parseFiniteInt(url.searchParams.get('since'))
+  if (since !== undefined) query.since = since
+  const until = parseFiniteInt(url.searchParams.get('until'))
+  if (until !== undefined) query.until = until
+  const offset = parseFiniteInt(url.searchParams.get('offset'))
+  if (offset !== undefined && offset >= 0) query.offset = Math.min(offset, 1_000_000)
+  const limit = parseFiniteInt(url.searchParams.get('limit'))
+  if (limit !== undefined) query.limit = Math.min(500, Math.max(1, limit))
+  const order = text('order', 8)
+  if (order === 'asc' || order === 'desc') query.order = order
+  return query
 }
 
 function resolveSession(service: GatewayServiceFace, raw: string | null): string | undefined {
@@ -180,6 +222,7 @@ function workspaceSummaryOf(detail: WorkspaceDetail): WorkspaceSummary {
     displayName: detail.displayName,
     pathTail: detail.pathTail,
     ...(detail.hostId !== undefined ? { hostId: detail.hostId } : {}),
+    ...(detail.hostWorkspace !== undefined ? { hostWorkspace: detail.hostWorkspace } : {}),
     configured: detail.configured,
     mode: detail.mode,
     revision: detail.revision,
@@ -219,7 +262,15 @@ async function handleWorkspaces(ws: WorkspaceClass, ctx: RouteContext): Promise<
   const { service, body } = ctx
   if (ws.kind === 'list') {
     if (typeof service.listWorkspaces !== 'function') throw new BridgeError('GW-E-604', 503)
-    return { data: { workspaces: service.listWorkspaces() } }
+    const workspaces = service.listWorkspaces()
+    let hostSync = { supported: false, synced: 0 }
+    if (typeof service.hostWorkspaceStatus === 'function') {
+      const st = service.hostWorkspaceStatus()
+      hostSync = { supported: st.supported === true, synced: Math.max(0, Math.floor(st.synced)) }
+    } else {
+      hostSync = { supported: false, synced: workspaces.filter((w) => w.hostWorkspace).length }
+    }
+    return { data: { workspaces, hostSync } }
   }
   const idx = ws.idx as string
   if (ws.kind === 'detail') {
@@ -364,10 +415,51 @@ function buildExactGroups(): ExactGroup[] {
         GET: {
           write: false,
           handle: ({ service, url }) => {
-            if (typeof service.auditEvents !== 'function') throw new BridgeError('GW-E-604', 503)
             const limit = parseLimit(url, 100, 500)
-            const kind = (url.searchParams.get('kind') ?? '').trim().slice(0, 64)
-            return { data: service.auditEvents(limit, kind === '' ? undefined : kind) }
+            const kindRaw = (url.searchParams.get('kind') ?? '').trim().slice(0, 64)
+            if (typeof service.auditQuery === 'function') {
+              const filter = parseAuditFilters(url)
+              filter.limit = limit
+              filter.order = 'desc'
+              const result = service.auditQuery(filter)
+              return { data: result.items }
+            }
+            if (typeof service.auditEvents !== 'function') throw new BridgeError('GW-E-604', 503)
+            return { data: service.auditEvents(limit, kindRaw === '' ? undefined : kindRaw) }
+          },
+        },
+      },
+    },
+    {
+      path: p('/audit/query'),
+      methods: {
+        GET: {
+          write: false,
+          handle: ({ service, url }) => {
+            if (typeof service.auditQuery !== 'function') throw new BridgeError('GW-E-604', 503)
+            const filter = parseAuditFilters(url)
+            if (filter.limit === undefined) filter.limit = 50
+            if (filter.offset === undefined) filter.offset = 0
+            if (filter.order === undefined) filter.order = 'desc'
+            return { data: service.auditQuery(filter) }
+          },
+        },
+      },
+    },
+    {
+      path: p('/audit/export'),
+      methods: {
+        GET: {
+          write: false,
+          handle: ({ service, url }) => {
+            if (typeof service.auditExport !== 'function') throw new BridgeError('GW-E-604', 503)
+            const formatRaw = (url.searchParams.get('format') ?? 'json').trim().toLowerCase()
+            if (formatRaw !== 'csv' && formatRaw !== 'json') throw new BridgeError('GW-E-601', 400)
+            const filter = parseAuditFilters(url)
+            delete filter.limit
+            delete filter.offset
+            if (filter.order === undefined) filter.order = 'desc'
+            return { data: service.auditExport(formatRaw, filter), etag: '' }
           },
         },
       },
@@ -444,7 +536,7 @@ function buildExactGroups(): ExactGroup[] {
 const EXACT_GROUPS: readonly ExactGroup[] = buildExactGroups()
 const EXACT_BY_PATH = new Map<string, ExactGroup>(EXACT_GROUPS.map((g) => [g.path, g]))
 
-/** 全部对外路由注册清单：9 条 exact + 1 条 workspaces 前缀（覆盖 6 条子路由与列表）。 */
+/** v1.17：全部对外路由注册清单：11 条 exact + 1 条 workspaces 前缀（覆盖 7 条子路由与列表，共 18 条逻辑路由）。 */
 export function bridgeRoutes(
   handle: (req: IncomingMessage, res: ServerResponse) => Promise<void>,
 ): WebRoute[] {

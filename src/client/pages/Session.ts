@@ -81,6 +81,16 @@ export function SessionPage(props: {
             : t('gateway.session.inherit'),
         ),
       ),
+      ws
+        ? h(
+            'p',
+            { className: 'tg-inline-note' },
+            t('gateway.session.workspaceMeta', {
+              source: t(`gateway.session.source.${ws.source}`),
+              revision: ws.reconciledRevision ?? '—',
+            }),
+          )
+        : null,
     ),
     h(
       'div',

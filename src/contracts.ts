@@ -101,6 +101,27 @@ export interface WorkspacePreview {
   unmatched?: { plugins: string[]; tools: string[]; tags: string[] }
 }
 
+/** v1.17：DSH 宿主 workspaceRegistry 的只读投影（不修改宿主工作区记录）。 */
+export interface HostWorkspaceMeta {
+  id: string
+  title: string
+  sessionCount: number
+  createdAt?: string
+  updatedAt?: string
+}
+
+/** v1.17：宿主工作区同步能力与数量（/workspaces 与 /status 共用）。 */
+export interface HostWorkspaceSyncInfo {
+  supported: boolean
+  synced: number
+}
+
+/** v1.17：GET /workspaces 的 data（保留 workspaces 字段，新增 hostSync）。 */
+export interface WorkspaceListEnvelope {
+  workspaces: WorkspaceSummary[]
+  hostSync: HostWorkspaceSyncInfo
+}
+
 export interface WorkspaceSummary {
   index: string
   displayName: string
@@ -113,6 +134,8 @@ export interface WorkspaceSummary {
   pinnedCount: number
   deniedCount: number
   pendingSuggestions: number
+  /** v1.17：匹配到的 DSH 宿主工作区元数据（含宿主会话计数）。 */
+  hostWorkspace?: HostWorkspaceMeta
 }
 
 export interface WorkspaceDetailTool {
@@ -260,6 +283,9 @@ export interface GatewayStatus {
       total: number
       configured: number
       degraded: null | 'backup' | 'reset'
+      /** v1.17：宿主 workspaceRegistry 是否可用及已同步的宿主工作区数量。 */
+      hostSupported?: boolean
+      hostSynced?: number
     }
     capabilities: {
       restrict: boolean
@@ -274,6 +300,10 @@ export interface GatewayStatus {
       tokenCounter: boolean
       webServer: boolean
       workingDirectory: boolean
+      /** v1.17：宿主 agentPresets.acquireScope/list 可用于枚举预设作用域工具。 */
+      agentPresets?: boolean
+      /** v1.17：宿主 workspaceRegistry.list 可用于读取同步工作区。 */
+      workspaceRegistry?: boolean
     }
   }
   pool: {
@@ -286,6 +316,8 @@ export interface GatewayStatus {
     /** v1.9：溢出池上限被裁剪的工具名（按 registrationOrder 保留前 maxPoolTools 个）。 */
     overflowNames?: string[]
     tokenEstimateTotal: number
+    /** v1.17：按 pluginId（含未归属分组）统计的插件分组数。 */
+    plugins?: number
   }
   sessions: Array<{
     index: string
@@ -343,6 +375,63 @@ export interface AuditEvent {
   reasonCode?: string
   workspace?: string
   detail?: Record<string, string | number | boolean>
+}
+
+/** v1.17：审计查询过滤（全部可选；服务端做长度/范围收敛）。 */
+export interface AuditQuery {
+  kind?: string
+  tool?: string
+  actor?: AuditEvent['actor']
+  workspace?: string
+  reasonCode?: string
+  /** 跨 kind/tool/actor/workspace/reasonCode/detail 的大小写不敏感子串搜索。 */
+  q?: string
+  /** 起始时间戳（ms，含）；非法值被忽略。 */
+  since?: number
+  /** 截止时间戳（ms，含）；非法值被忽略。 */
+  until?: number
+  offset?: number
+  limit?: number
+  /** 默认 desc（最新在前）；asc 供导出/排障使用。 */
+  order?: 'asc' | 'desc'
+}
+
+/** v1.17：审计查询统计与分面（facets 基于当前全部留存事件，便于构建稳定筛选项）。 */
+export interface AuditQueryStats {
+  stored: number
+  matched: number
+  dropped: number
+  retentionDays: number
+  maxEntries: number
+}
+
+export interface AuditQueryFacets {
+  kinds: Array<{ value: string; count: number }>
+  actors: Array<{ value: string; count: number }>
+  workspaces: Array<{ value: string; count: number }>
+  tools: Array<{ value: string; count: number }>
+  /** v1.17：原因码分面（GW-E-* 等）。 */
+  reasonCodes: Array<{ value: string; count: number }>
+}
+
+export interface AuditQueryResult {
+  items: AuditEvent[]
+  total: number
+  offset: number
+  limit: number
+  stats: AuditQueryStats
+  facets: AuditQueryFacets
+}
+
+/** v1.17：GET /audit/export 结果（内容已在服务端做公式注入防护与脱敏）。 */
+export interface AuditExportResult {
+  format: 'csv' | 'json'
+  filename: string
+  mime: string
+  content: string
+  total: number
+  exported: number
+  truncated: boolean
 }
 
 /** 配置持久化能力/结果（v1.16：可选宿主 configEditor，缺失时仅运行时生效）。 */
@@ -419,5 +508,5 @@ export interface ToolGatewayService {
   updateConfig?(patch: unknown, opts: { ifMatch: number }): ConfigUpdateResult
 }
 
-export const API_VERSION = '1.16.2'
+export const API_VERSION = '1.17.0'
 export const CONTRACTS_SCHEMA_VERSION = 1 as const

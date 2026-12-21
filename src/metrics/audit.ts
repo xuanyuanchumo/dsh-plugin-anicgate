@@ -1,4 +1,11 @@
-import type { AuditEvent } from '../contracts.js'
+import type {
+  AuditEvent,
+  AuditExportResult,
+  AuditQuery,
+  AuditQueryFacets,
+  AuditQueryResult,
+  AuditQueryStats,
+} from '../contracts.js'
 
 export interface AuditOptions {
   now: () => number
@@ -8,6 +15,9 @@ export interface AuditOptions {
 }
 
 const SENSITIVE_KEYS = new Set(['path', 'canonical', 'key', 'workspaceKey', 'roots', 'raw'])
+const MAX_QUERY_LIMIT = 500
+const MAX_EXPORT_EVENTS = 5000
+const MAX_FACET_VALUES = 40
 
 function sanitize(
   detail: Record<string, unknown> | undefined,
@@ -22,7 +32,115 @@ function sanitize(
   return Object.keys(out).length > 0 ? out : undefined
 }
 
-/** 审计环形缓冲：有界（maxEntries）、按天过期（retentionDays）、敏感字段剥离。 */
+function cloneEvent(e: AuditEvent): AuditEvent {
+  return {
+    ts: e.ts,
+    kind: e.kind,
+    actor: e.actor,
+    ...(e.tool !== undefined ? { tool: e.tool } : {}),
+    ...(e.reasonCode !== undefined ? { reasonCode: e.reasonCode } : {}),
+    ...(e.workspace !== undefined ? { workspace: e.workspace } : {}),
+    ...(e.detail !== undefined ? { detail: { ...e.detail } } : {}),
+  }
+}
+
+function normText(value: unknown, max: number): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const s = value.trim().slice(0, max)
+  return s.length > 0 ? s : undefined
+}
+
+function normInt(value: unknown, min: number, max: number): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
+  return Math.max(min, Math.min(max, Math.floor(value)))
+}
+
+function eventSearchBlob(e: AuditEvent): string {
+  const detail = e.detail ? JSON.stringify(e.detail) : ''
+  return `${e.kind} ${e.actor} ${e.tool ?? ''} ${e.reasonCode ?? ''} ${e.workspace ?? ''} ${detail}`.toLowerCase()
+}
+
+function matchEvent(e: AuditEvent, filter: AuditQuery): boolean {
+  const kind = normText(filter.kind, 64)
+  if (kind) {
+    const k = kind.toLowerCase()
+    const ek = e.kind.toLowerCase()
+    const separator = k.endsWith('.') || k.endsWith('_')
+    const hit = separator
+      ? ek.startsWith(k)
+      : ek === k || ek.startsWith(`${k}.`) || ek.startsWith(`${k}_`)
+    if (!hit) return false
+  }
+  const tool = normText(filter.tool, 64)
+  if (tool && (e.tool ?? '').toLowerCase() !== tool.toLowerCase()) return false
+  const actor = normText(filter.actor, 16)
+  if (actor && e.actor !== actor) return false
+  const workspace = normText(filter.workspace, 64)
+  if (workspace && (e.workspace ?? '').toLowerCase() !== workspace.toLowerCase()) return false
+  const reasonCode = normText(filter.reasonCode, 64)
+  if (reasonCode && (e.reasonCode ?? '').toLowerCase() !== reasonCode.toLowerCase()) return false
+  const q = normText(filter.q, 128)
+  if (q && !eventSearchBlob(e).includes(q.toLowerCase())) return false
+  const since = normInt(filter.since, -8_640_000_000_000_000, 8_640_000_000_000_000)
+  if (since !== undefined && e.ts < since) return false
+  const until = normInt(filter.until, -8_640_000_000_000_000, 8_640_000_000_000_000)
+  if (until !== undefined && e.ts > until) return false
+  return true
+}
+
+function buildFacets(items: readonly AuditEvent[]): AuditQueryFacets {
+  const count = (
+    pick: (e: AuditEvent) => string | undefined,
+  ): Array<{ value: string; count: number }> => {
+    const map = new Map<string, number>()
+    for (const e of items) {
+      const v = pick(e)
+      if (!v) continue
+      map.set(v, (map.get(v) ?? 0) + 1)
+    }
+    return [...map.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, MAX_FACET_VALUES)
+      .map(([value, n]) => ({ value: value.slice(0, 64), count: n }))
+  }
+  return {
+    kinds: count((e) => e.kind),
+    actors: count((e) => e.actor),
+    workspaces: count((e) => e.workspace),
+    tools: count((e) => e.tool),
+    reasonCodes: count((e) => e.reasonCode),
+  }
+}
+
+/** CSV 单元转义：RFC 4180 引号转义 + 电子表格公式注入防护（= + - @ 及制表/回车前导加 '）。 */
+export function csvSafeCell(value: unknown): string {
+  let text =
+    value === null || value === undefined
+      ? ''
+      : typeof value === 'string'
+        ? value
+        : typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint'
+          ? String(value)
+          : (JSON.stringify(value) ?? '')
+  text = text.replace(/\0/g, '')
+  if (/^\s*[=+\-@]/.test(text) || /^[\t\r]/.test(text)) text = `'${text}`
+  if (/[",\r\n]/.test(text)) text = `"${text.replace(/"/g, '""')}"`
+  return text
+}
+
+function formatStamp(now: number): string {
+  try {
+    return new Date(now)
+      .toISOString()
+      .replace(/[-:]/g, '')
+      .replace(/\.\d{3}Z$/, 'Z')
+      .replace('T', '-')
+  } catch {
+    return 'unknown'
+  }
+}
+
+/** 审计环形缓冲：有界（maxEntries）、按天过期（retentionDays）、敏感字段剥离、查询/分面/导出。 */
 export class AuditLog {
   private items: AuditEvent[] = []
   private dropped = 0
@@ -61,15 +179,98 @@ export class AuditLog {
     return full
   }
 
-  /** 最新在前；kind 可选前缀过滤。 */
+  /** 最新在前；kind 可选前缀过滤（向后兼容 v1.16 及更早）。 */
   list(limit = 50, kind?: string): AuditEvent[] {
-    const n = Number.isFinite(limit) ? Math.max(1, Math.min(500, Math.floor(limit))) : 50
-    const filtered = kind
-      ? this.items.filter(
-          (e) => e.kind === kind || e.kind.startsWith(`${kind}.`) || e.kind.startsWith(`${kind}_`),
+    return this.query({ limit, ...(kind !== undefined ? { kind } : {}) }).items
+  }
+
+  private filtered(filter: AuditQuery): AuditEvent[] {
+    const matched: AuditEvent[] = []
+    for (const e of this.items) if (matchEvent(e, filter)) matched.push(e)
+    if ((filter.order ?? 'desc') === 'desc') matched.reverse()
+    return matched
+  }
+
+  private stats(matched: number): AuditQueryStats {
+    return {
+      stored: this.items.length,
+      matched,
+      dropped: this.dropped,
+      retentionDays: this.opts.retentionDays(),
+      maxEntries: this.opts.maxEntries(),
+    }
+  }
+
+  /** v1.17：服务端过滤/分页/统计/分面；分页上限 500，offset 上限 1e6。 */
+  query(filter: AuditQuery = {}): AuditQueryResult {
+    const limit = normInt(filter.limit, 1, MAX_QUERY_LIMIT) ?? 50
+    const offset = normInt(filter.offset, 0, 1_000_000) ?? 0
+    const matched = this.filtered(filter)
+    const page = matched.slice(offset, offset + limit).map(cloneEvent)
+    return {
+      items: page,
+      total: matched.length,
+      offset,
+      limit,
+      stats: this.stats(matched.length),
+      facets: buildFacets(this.items),
+    }
+  }
+
+  /** v1.17：有界导出（最多 5000 条，最新在前），CSV 已做公式注入防护与引号转义。 */
+  exportAudit(format: 'csv' | 'json', filter: AuditQuery = {}): AuditExportResult {
+    const matched = this.filtered({ ...filter, offset: 0, limit: MAX_EXPORT_EVENTS })
+    const exported = Math.min(matched.length, MAX_EXPORT_EVENTS)
+    const events = matched.slice(0, exported).map(cloneEvent)
+    const now = this.opts.now()
+    const truncated = matched.length > exported
+    let content: string
+    if (format === 'csv') {
+      const header = ['ts', 'time', 'kind', 'actor', 'tool', 'reasonCode', 'workspace', 'detail']
+      const lines = [header.join(',')]
+      for (const e of events) {
+        let time = ''
+        try {
+          time = new Date(e.ts).toISOString()
+        } catch {
+          time = ''
+        }
+        lines.push(
+          [
+            csvSafeCell(e.ts),
+            csvSafeCell(time),
+            csvSafeCell(e.kind),
+            csvSafeCell(e.actor),
+            csvSafeCell(e.tool ?? ''),
+            csvSafeCell(e.reasonCode ?? ''),
+            csvSafeCell(e.workspace ?? ''),
+            csvSafeCell(e.detail ? JSON.stringify(e.detail) : ''),
+          ].join(','),
         )
-      : this.items
-    return filtered.slice(-n).reverse()
+      }
+      content = lines.join('\r\n') + '\r\n'
+    } else {
+      content = JSON.stringify(
+        {
+          exportedAt: new Date(now).toISOString(),
+          total: matched.length,
+          exported,
+          truncated,
+          events,
+        },
+        null,
+        2,
+      )
+    }
+    return {
+      format,
+      filename: `anicgate-audit-${formatStamp(now)}.${format}`,
+      mime: format === 'csv' ? 'text/csv;charset=utf-8' : 'application/json;charset=utf-8',
+      content,
+      total: matched.length,
+      exported,
+      truncated,
+    }
   }
 
   size(): number {

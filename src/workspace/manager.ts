@@ -1,6 +1,8 @@
 import type {
   AuditEvent,
   AutoPullMode,
+  HostWorkspaceMeta,
+  HostWorkspaceSyncInfo,
   WorkspaceDetail,
   WorkspacePreview,
   WorkspaceProfile,
@@ -10,6 +12,7 @@ import type {
   WorkspaceSummary,
 } from '../contracts.js'
 import type { Config } from '../config.js'
+import type { HostWorkspaceFact, HostWorkspaceSource } from '../host/workspace-source.js'
 import type { PoolSnapshot } from '../model/types.js'
 import { cmpStr } from '../util/text.js'
 import {
@@ -52,6 +55,8 @@ export interface WorkspaceManagerOptions {
   }) => void
   env?: NodeJS.ProcessEnv
   homeDir?: string
+  /** v1.17：DSH 宿主工作区只读来源（缺失时保持 v1.16 行为）。 */
+  hostWorkspaces?: HostWorkspaceSource
 }
 
 export interface ResolvedWorkspace {
@@ -97,6 +102,9 @@ export class WorkspaceManager {
   private resolvedDataDir: string | null = null
   /** v1.9：串行化所有写事务（PUT/DELETE/建议处理/自动拉取），避免并发 If-Match 双通过导致丢失更新。 */
   private mutationChain: Promise<unknown> = Promise.resolve()
+  /** v1.17：宿主工作区按规范键投影 + 上次同步签名（避免高频轮询重建索引）。 */
+  private hostByKey = new Map<string, HostWorkspaceMeta>()
+  private hostSig = ''
 
   constructor(private readonly opts: WorkspaceManagerOptions) {
     this.usage = new WorkspaceUsageTracker(() => this.dataDir())
@@ -159,6 +167,8 @@ export class WorkspaceManager {
     this.initPromise = Promise.resolve()
     this.mutationChain = Promise.resolve()
     this.observed.clear()
+    this.hostByKey = new Map()
+    this.hostSig = ''
     this.store = { revision: 1, profiles, index: new Map(), degraded }
     this.rebuildIndex()
   }
@@ -171,7 +181,8 @@ export class WorkspaceManager {
     return this.store.profiles.find((p) => p.key === key) ?? null
   }
 
-  private rebuildIndex(): void {
+  private rebuildIndex(hostAlreadySynced = false): void {
+    if (!hostAlreadySynced) this.refreshHostCache()
     const entries: WorkspaceIndexEntry[] = []
     const seenKeys = new Set<string>()
     for (const prof of this.store.profiles) {
@@ -180,6 +191,7 @@ export class WorkspaceManager {
       const kind = parsed?.kind ?? 'local'
       const canonical = parsed?.canonical ?? prof.key
       const hostId = parsed?.hostId
+      const hostWorkspace = this.hostByKey.get(prof.key)
       entries.push({
         index: '',
         key: prof.key,
@@ -187,8 +199,9 @@ export class WorkspaceManager {
         displayName:
           prof.displayName && prof.displayName.length > 0
             ? prof.displayName
-            : this.tailOf(canonical) || canonical,
+            : hostWorkspace?.title || this.tailOf(canonical) || canonical,
         ...(hostId !== undefined ? { hostId } : {}),
+        ...(hostWorkspace !== undefined ? { hostWorkspace: { ...hostWorkspace } } : {}),
         roots: [...prof.roots],
         canonical,
         kind,
@@ -197,15 +210,38 @@ export class WorkspaceManager {
     }
     for (const [key, obs] of this.observed) {
       if (seenKeys.has(key)) continue
+      seenKeys.add(key)
+      const hostWorkspace = this.hostByKey.get(key)
       entries.push({
         index: '',
         key,
         pathTail: obs.keyObj.pathTail,
-        displayName: obs.keyObj.pathTail,
+        displayName: hostWorkspace?.title || obs.keyObj.pathTail,
         ...(obs.keyObj.hostId !== undefined ? { hostId: obs.keyObj.hostId } : {}),
+        ...(hostWorkspace !== undefined ? { hostWorkspace: { ...hostWorkspace } } : {}),
         roots: [obs.keyObj.canonical],
         canonical: obs.keyObj.canonical,
         kind: obs.keyObj.kind,
+        configured: false,
+      })
+    }
+    // v1.17：宿主工作区（即使本地尚无会话/未配置档案）作为未配置条目并入索引
+    for (const [key, meta] of this.hostByKey) {
+      if (seenKeys.has(key)) continue
+      seenKeys.add(key)
+      const parsed = parseWorkspaceKey(key)
+      if (!parsed) continue
+      const canon = canonicalizeWorkspacePath(parsed.canonical, { homeDir: this.opts.homeDir })
+      entries.push({
+        index: '',
+        key,
+        pathTail: canon?.pathTail ?? parsed.canonical,
+        displayName: meta.title || canon?.pathTail || parsed.canonical,
+        ...(parsed.hostId !== undefined ? { hostId: parsed.hostId } : {}),
+        hostWorkspace: { ...meta },
+        roots: [parsed.canonical],
+        canonical: parsed.canonical,
+        kind: parsed.kind,
         configured: false,
       })
     }
@@ -215,18 +251,78 @@ export class WorkspaceManager {
       index.set(`w${i + 1}`, { ...entry, index: `w${i + 1}` })
     })
     // 仅在索引变化时递增 revision（视图缓存失效依据）
-    const sig = [...index.entries()]
-      .map(([i, e]) => `${i}:${e.key}:${e.configured}:${e.displayName}`)
-      .join('|')
-    const prevSig = [...this.store.index.entries()]
-      .map(([i, e]) => `${i}:${e.key}:${e.configured}:${e.displayName}`)
-      .join('|')
+    const sigOf = (e: WorkspaceIndexEntry): string =>
+      `${e.key}:${e.configured}:${e.displayName}:${e.hostWorkspace?.id ?? ''}:${e.hostWorkspace?.title ?? ''}:${e.hostWorkspace?.sessionCount ?? ''}`
+    const sig = [...index.entries()].map(([i, e]) => `${i}:${sigOf(e)}`).join('|')
+    const prevSig = [...this.store.index.entries()].map(([i, e]) => `${i}:${sigOf(e)}`).join('|')
     const changed = sig !== prevSig
     this.store = {
       ...this.store,
       index,
       revision: changed ? this.store.revision + 1 : this.store.revision,
     }
+  }
+
+  /** 构建宿主工作区投影（不触发索引重建）。 */
+  private computeHostFacts(): { sig: string; byKey: Map<string, HostWorkspaceMeta> } {
+    const src = this.opts.hostWorkspaces
+    if (!src) return { sig: '', byKey: new Map() }
+    let facts: readonly HostWorkspaceFact[] = []
+    try {
+      facts = src.read()
+    } catch {
+      facts = []
+    }
+    const byKey = new Map<string, HostWorkspaceMeta>()
+    for (const fact of facts) {
+      const c = canonicalizeWorkspacePath(fact.path, { homeDir: this.opts.homeDir })
+      if (!c) continue
+      const key = makeWorkspaceKey(c).key
+      if (byKey.has(key)) continue
+      byKey.set(key, {
+        id: fact.id,
+        title: fact.title,
+        sessionCount: fact.sessionCount,
+        ...(fact.createdAt !== undefined ? { createdAt: fact.createdAt } : {}),
+        ...(fact.updatedAt !== undefined ? { updatedAt: fact.updatedAt } : {}),
+      })
+    }
+    const sig = [...byKey.entries()]
+      .sort(([a], [b]) => cmpStr(a, b))
+      .map(
+        ([key, meta]) =>
+          `${key}::${meta.id}::${meta.title}::${meta.sessionCount}::${meta.updatedAt ?? ''}`,
+      )
+      .join('\n')
+    return { sig, byKey }
+  }
+
+  private refreshHostCache(): void {
+    const next = this.computeHostFacts()
+    this.hostByKey = next.byKey
+    this.hostSig = next.sig
+  }
+
+  /** v1.17：宿主工作区变化时按需重建索引；无变化时保持 revision 稳定。 */
+  private syncHostFacts(): void {
+    if (!this.opts.hostWorkspaces) return
+    const next = this.computeHostFacts()
+    if (next.sig === this.hostSig) return
+    this.hostByKey = next.byKey
+    this.hostSig = next.sig
+    this.rebuildIndex(true)
+  }
+
+  /** v1.17：宿主工作区同步能力与数量（/workspaces 与 /status 共用）。 */
+  hostStatus(): HostWorkspaceSyncInfo {
+    this.syncHostFacts()
+    let supported = false
+    try {
+      supported = this.opts.hostWorkspaces?.supported() ?? false
+    } catch {
+      supported = false
+    }
+    return { supported, synced: this.hostByKey.size }
   }
 
   private tailOf(canonical: string): string {
@@ -369,7 +465,9 @@ export class WorkspaceManager {
   }
 
   private sessionCountOf(key: string): number {
-    return this.observed.get(key)?.sessions.size ?? 0
+    const observed = this.observed.get(key)?.sessions.size ?? 0
+    const host = this.hostByKey.get(key)?.sessionCount ?? 0
+    return Math.max(observed, host)
   }
 
   private viewFor(entry: WorkspaceIndexEntry, prof: WorkspaceProfile | null): WorkspaceView {
@@ -383,6 +481,7 @@ export class WorkspaceManager {
   }
 
   listWorkspaces(): WorkspaceSummary[] {
+    this.syncHostFacts()
     const out: WorkspaceSummary[] = []
     for (const entry of this.store.index.values()) {
       const prof = this.profileByKey(entry.key)
@@ -394,6 +493,7 @@ export class WorkspaceManager {
   }
 
   getWorkspace(index: string): WorkspaceDetail | null {
+    this.syncHostFacts()
     const entry = this.entryByIndex(index)
     if (!entry) return null
     const prof = this.profileByKey(entry.key)
@@ -420,6 +520,7 @@ export class WorkspaceManager {
     index: string,
     patchInput: unknown,
   ): { ok: boolean; message?: string; preview?: WorkspacePreview } {
+    this.syncHostFacts()
     const cfg = this.opts.getConfig()
     const validation = validatePatch(patchInput, cfg)
     if (!validation.ok || !validation.patch)
@@ -484,6 +585,7 @@ export class WorkspaceManager {
   ): Promise<WorkspaceResult> {
     return this.runExclusive(async () => {
       await this.init()
+      this.syncHostFacts()
       const cfg = this.opts.getConfig()
       const now = this.opts.now()
       const validation = validatePatch(patchInput, cfg)
@@ -534,6 +636,7 @@ export class WorkspaceManager {
   async deleteWorkspace(index: string, opts: { ifMatch: number }): Promise<WorkspaceResult> {
     return this.runExclusive(async () => {
       await this.init()
+      this.syncHostFacts()
       const now = this.opts.now()
       const entry = this.entryByIndex(index)
       if (!entry) return { ok: false, code: 'GW-E-612' }
@@ -585,6 +688,7 @@ export class WorkspaceManager {
   ): Promise<WorkspaceResult> {
     return this.runExclusive(async () => {
       await this.init()
+      this.syncHostFacts()
       if (action !== 'accept' && action !== 'dismiss') return { ok: false, code: 'GW-E-610' }
       if (typeof toolName !== 'string' || !/^[a-z][a-z0-9_.-]{0,63}$/.test(toolName))
         return { ok: false, code: 'GW-E-610' }

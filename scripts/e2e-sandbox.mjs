@@ -244,6 +244,57 @@ async function main() {
       workspaces.status === 200 && Array.isArray(workspaces.json?.data?.workspaces),
       `count=${workspaces.json?.data?.workspaces?.length}`,
     )
+    const hostSync = workspaces.json?.data?.hostSync
+    check(
+      'GET /workspaces carries hostSync {supported,synced}',
+      hostSync && typeof hostSync.supported === 'boolean' && typeof hostSync.synced === 'number',
+      JSON.stringify(hostSync),
+    )
+    const gatewayStatus = status.json?.data?.gateway
+    check(
+      'capabilities expose agentPresets/workspaceRegistry probes',
+      typeof gatewayStatus?.capabilities?.agentPresets === 'boolean' &&
+        typeof gatewayStatus?.capabilities?.workspaceRegistry === 'boolean',
+      JSON.stringify({
+        agentPresets: gatewayStatus?.capabilities?.agentPresets,
+        workspaceRegistry: gatewayStatus?.capabilities?.workspaceRegistry,
+      }),
+    )
+    check(
+      'status pool.plugins summarizes plugin groups',
+      typeof status.json?.data?.pool?.plugins === 'number' && status.json.data.pool.plugins >= 1,
+      `groups=${status.json?.data?.pool?.plugins}`,
+    )
+    const ownedEntries = (pool.json?.data ?? []).filter(
+      (e) => typeof e.pluginId === 'string' && e.pluginId.length > 0,
+    )
+    check(
+      'pool entries carry inferred plugin ownership',
+      ownedEntries.length >= 1,
+      `owned=${ownedEntries.length} first=${ownedEntries[0]?.name}:${ownedEntries[0]?.pluginId}`,
+    )
+
+    const auditQuery = await http(base, 'GET', '/api/tool-gateway/audit/query?limit=5')
+    check(
+      'GET /audit/query returns paged stats/facets envelope',
+      auditQuery.status === 200 &&
+        Array.isArray(auditQuery.json?.data?.items) &&
+        typeof auditQuery.json?.data?.total === 'number' &&
+        typeof auditQuery.json?.data?.stats?.stored === 'number' &&
+        Array.isArray(auditQuery.json?.data?.facets?.kinds),
+      `total=${auditQuery.json?.data?.total}`,
+    )
+    const auditExport = await http(base, 'GET', '/api/tool-gateway/audit/export?format=csv')
+    check(
+      'GET /audit/export?format=csv returns bounded downloadable CSV',
+      auditExport.status === 200 &&
+        auditExport.json?.data?.format === 'csv' &&
+        typeof auditExport.json?.data?.content === 'string' &&
+        auditExport.json.data.content.startsWith(
+          'ts,time,kind,actor,tool,reasonCode,workspace,detail',
+        ),
+      `exported=${auditExport.json?.data?.exported}`,
+    )
 
     const missingWs = await http(base, 'GET', '/api/tool-gateway/workspaces/w999')
     check(

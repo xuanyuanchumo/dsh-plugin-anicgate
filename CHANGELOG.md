@@ -2,6 +2,43 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.17.0] - 2026-12-21
+
+v1.17 功能迭代（`feature/DSH-27-pool-groups-host-workspaces-audit-ui`）：围绕用户 5 项需求补齐工具池插件分组、宿主工作区只读同步、审计服务端查询/统计/导出、GitHub 入口卡片与全界面打磨；`engines.dsh` 仍为 `>=0.2.3-alpha.2` 且不设上界，新增宿主能力全部 fail-soft。
+
+### Added
+
+- **工具池按插件分组**：新增纯函数 `client/pool-groups.ts`（`buildPoolGroups`），按 `pluginId` 稳定分组、未归属工具独立成组排最后；工具池页支持组折叠/展开、全部展开/收起、组内表格 460px 滚动、按“组”分页避免拆散同组；服务端 `/status` 增加 `pool.plugins` 分组统计。
+- **DSH 宿主工作区同步**：新增 `host/workspace-source.ts`，只读投影 `workspaceRegistry.list()`（id/path/title/时间/会话数，去重清洗、异常降级）；`WorkspaceManager` 按规范路径合并宿主工作区为未配置/已配置条目并注入 `hostWorkspace`，会话数取观察值与宿主值最大值，宿主变化按需重建索引并保持稳定 revision；`/workspaces` 返回 `{workspaces, hostSync}`，`/status` 暴露 `hostSupported/hostSynced`，面板列表/详情/总览显示宿主徽标与同步状态。
+- **宿主作用域工具采集与插件归属**：新增 `host/tool-scopes.ts`，合并根作用域 ∪ `agentPresets.acquireScope` ∪ 活跃 Agent 的 `tools.getAll(scope)` 结果（同名去重、单 scope 失败计数不抛错、lease 必定释放），并按显式 `pluginId` → 官方 tool-catalog 映射 → 动态前缀推断归属；修复真实宿主根作用域仅见 5 个全局工具的问题。
+- **审计服务端能力**：`AuditLog` 新增 `query()`（kind 前缀/边界、tool/actor/workspace/reasonCode 大小写不敏感精确、q 全文、since/until、order、limit 1..500、offset ≤1e6、克隆隔离、stats 与 facets）与 `exportAudit()`（JSON/CSV，最多 5000 条并标记 truncated）；新增 `GET /audit/query` 与 `GET /audit/export`；`/audit` 保持数组契约并兼容旧服务回退。
+- **审计页完善**：改为服务端过滤（200ms 防抖）、分页、5 项统计卡、分面下拉/datalist、时间范围（15m/1h/24h/7d/30d）、刷新/清空、CSV/JSON 导出下载、事件详情面板与全字段原始脱敏 JSON。
+- **顶部 GitHub 入口卡片**：面板头部新增指向 `https://github.com/xuanyuanchumo/dsh-plugin-anicgate` 的跳转卡片（`noopener noreferrer`），480px 下隐藏仓库名保留图标，36px 触控高度。
+- **全界面打磨**：总览增加插件分组与宿主同步行；工作空间显示宿主徽标/会话数；会话页显示工作区来源与同步 revision；中英文 i18n 键完全对齐；所有新增字号规则配对行高。
+
+### Changed
+
+- 路由注册由 10 条（9 exact + 1 prefix）扩展为 12 条（11 exact + 1 prefix），覆盖 18 条逻辑路由。
+- `detectCapabilities` 新增 `agentPresets`、`workspaceRegistry` 可选能力探测；`dsh-plugin.json` 增补 2 条路由声明与宿主只读说明。
+
+### Fixed
+
+- 修复真实宿主下根作用域采集只能看到全局工具、`pluginId` 全部为空的问题：改为根 ∪ 预设 scope ∪ 活跃 Agent 合并采集并推断归属，单 scope 失败不影响其他作用域。
+- 修复审计 `kind` 前缀过滤在带 `.`/`_` 命名空间边界时的匹配语义，并修复工具定义函数式 `guidance` 未被调用解析的问题。
+
+### Security
+
+- CSV 导出对 `= + - @`（含前导空白/制表/回车）单元格加 `'` 前缀并遵循 RFC 4180 引号转义，防止电子表格公式注入；导出有界（≤5000 条），仍只含脱敏字段。
+- 宿主工作区与宿主工具作用域均为只读访问；单 scope 读取失败/服务缺失时降级为空，不阻塞网关主流程；不读取会话正文、不写入宿主记录。
+
+### Verification
+
+- 单测：14 个测试文件 178 条通过（新增 `test/v117.test.ts` 19 条；含可选服务 getter 抛错时 `ctx.get` 回退与 Pool 归属刷新用例）；`pnpm run gate` 全通过（含覆盖率、构建、包面与发布闭包校验）。
+- 沙箱：`pnpm run e2e:sandbox` 32/32 通过（新增宿主作用域能力、`hostSync`、pool 归属、`/audit/query`、`/audit/export` 检查）。
+- 真机：`pnpm run verify:real` 30/30 通过；隔离真实宿主 DSH 0.3.0-rc.4 实测 `capabilities.agentPresets=true/workspaceRegistry=true`，`/pool` 收录 37 个工具并推断 18 个插件分组（此前根作用域仅 5 个工具且 `pluginId` 全空）。
+- UI 探针：真实宿主隔离 profile + 无头 Chrome `anic-v117-probe.mjs` 26/26 通过（GitHub 卡片安全属性与 480px 行为、20 个插件组折叠/展开与 460px 组内滚动、宿主工作区徽标/详情、审计 5 统计卡/服务端过滤/详情/CSV 导出、总览新增行、720/480 无横向溢出与 36px 触控目标、零控制台错误）。
+- 全部通过后合并 `main`、推送 `v1.17.0` tag 并确认 GitHub Actions CI/Release 双平台成功；npm 发布仍受账号认证阻塞（与 v1.16.2 相同）。
+
 ## [1.16.2] - 2026-12-21
 
 v1.16 发布包面补丁版本（`fix/icon-svg-eol-checksum`）：修复 `icon.svg` 在 Windows 工作区因历史遗留 CRLF 导致 `SHA256SUMS` 与 Linux 检出不一致的问题，使 `Release` 工作流的 `git diff --exit-code -- SHA256SUMS` 在 ubuntu-latest 通过；不改变运行时行为、HTTP 契约或 `engines.dsh` 兼容范围（仍为 `>=0.2.3-alpha.2` 无上界）。
