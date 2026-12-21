@@ -494,12 +494,10 @@ describe('workspace store persistence', () => {
   })
 
   it('resolves store dir from config and DSH_HOME', () => {
-    expect(defaultBaseDir({ DSH_HOME: 'C:\\dsh' } as NodeJS.ProcessEnv)).toBe(
-      'C:\\dsh\\tool-gateway',
-    )
-    expect(resolveStoreDir('', { DSH_HOME: 'C:\\dsh' } as NodeJS.ProcessEnv)).toBe(
-      'C:\\dsh\\tool-gateway',
-    )
+    // Use platform join for the expected path: on POSIX, joining a Windows-style DSH_HOME uses "/".
+    const underDsh = join('C:\\dsh', 'tool-gateway')
+    expect(defaultBaseDir({ DSH_HOME: 'C:\\dsh' } as NodeJS.ProcessEnv)).toBe(underDsh)
+    expect(resolveStoreDir('', { DSH_HOME: 'C:\\dsh' } as NodeJS.ProcessEnv)).toBe(underDsh)
     expect(resolveStoreDir('custom', { DSH_HOME: 'C:\\dsh' } as NodeJS.ProcessEnv)).toContain(
       'custom',
     )
