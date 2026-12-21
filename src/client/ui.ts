@@ -370,7 +370,7 @@ export function Drawer(props: {
 const STYLE_ID = 'dsh-plugin-anicgate-panel-style'
 
 const CSS = `
-.tg-root { color: var(--dsw-text-1, #1f2328); font-size: 14px; line-height: 1.5; max-width: 1200px; margin: 0 auto; padding: 16px 24px 88px; box-sizing: border-box; }
+.tg-root { width: 100%; min-width: 0; color: var(--dsw-text-1, #1f2328); font-size: 14px; line-height: 1.5; max-width: 1200px; margin: 0 auto; padding: 16px 24px 88px; box-sizing: border-box; }
 .tg-root *, .tg-overlay *, .tg-drawer-overlay * { box-sizing: border-box; }
 .tg-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .tg-title { font-size: 20px; font-weight: 600; margin: 0 8px 0 0; }

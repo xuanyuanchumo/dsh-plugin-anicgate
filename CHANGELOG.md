@@ -19,8 +19,9 @@
 
 ### Fixed
 
+- **面板宽度一致（v1.12 修订）**：`.tg-root` 显式 `width: 100%; min-width: 0`。宿主 `main` 插槽经 `display: contents` 将面板根节点作为 `mainPanel`（flex 容器）的直接 flex item，原先 `width:auto` + `margin:0 auto` 会按各标签页内容 intrinsic 宽度收缩（总览 1160px、工作空间仅 758px 并居中偏移）；修复后各标签页统一填满可用宽度并保持 1200px 上限。
 - **存储锁**：`acquireLock` 每轮检查 deadline，陈旧锁使用 `lstat` 判定后仅 `unlink` 锁路径（不递归目录），`lstat`/`unlink` 异常统一进入 25 ms 退避直至返回 `lock-timeout`，修复锁路径被旧目录占位或权限不足时的无界忙等与事件循环阻塞。
-- **文档集**：全部 25 篇规范、`docs/doc-manifest.json`、`docs/README.md`、根 `README.md` 同步 v1.12 基线、131 条单测与产物体积（`lib/index.js` 225.9 KB / 231,309 B，`client.js` 212.5 KB / 217,649 B，`lib/contracts.js` 136 B）。
+- **文档集**：全部 25 篇规范、`docs/doc-manifest.json`、`docs/README.md`、根 `README.md` 同步 v1.12 基线、131 条单测与产物体积（`lib/index.js` 225.9 KB / 231,309 B，`client.js` 212.6 KB / 217,676 B，`lib/contracts.js` 136 B）。
 
 ### Security
 

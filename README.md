@@ -35,7 +35,7 @@ v1.12（`feature/DSH-22-audit-v112`）在保持 `engines.dsh` 无上界与协议
 | `src/shared/limits.ts`                                                                                 | 配置范围与实体上限单一事实来源（服务端校验与客户端表单共用，零依赖）                                                        |
 | `src/client/`                                                                                          | React 19 操作面板（纯 `.ts` + `h()`，构建为根 `client.js`）                                                                 |
 | `lib/`                                                                                                 | 构建产物：`index.js`（约 225.9 KB / 231,309 B） / `index.d.ts` / `contracts.js`（136 B） / `contracts.d.ts`                 |
-| `client.js`                                                                                            | 浏览器面板产物：自包含 IIFE（`__DSH_PLUGIN_ANICGATE__`，212.5 KB / 217,649 B）                                              |
+| `client.js`                                                                                            | 浏览器面板产物：自包含 IIFE（`__DSH_PLUGIN_ANICGATE__`，212.6 KB / 217,676 B）                                              |
 | `test/`                                                                                                | 9 文件 131 条单测（网关内核 + 面板桥 + 单包入口 / HMR / slot / guidance 观测 / v1.10～v1.12 可靠性与静态规范）              |
 | `scripts/`                                                                                             | 构建、发布面、兼容性、文档、发布闭包、沙箱与真机验证脚本                                                                    |
 
