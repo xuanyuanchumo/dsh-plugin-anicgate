@@ -1,5 +1,5 @@
 /** 当前会话页：工作空间归属、四组集合、指纹与最近决策原因链。 */
-import { h, type ReactElement } from '../react.js'
+import { h, memo, type ReactElement } from '../react.js'
 import { t } from '../i18n/dict.js'
 import { reasonLabel } from '../i18n/reasons.js'
 import { Badge, Button, Card, Empty } from '../ui.js'
@@ -11,7 +11,7 @@ function nameList(names: string[] | undefined): ReactElement[] {
   return names.map((n) => h(Badge, { key: n, kind: 'muted', title: n }, n))
 }
 
-export function SessionPage(props: {
+function SessionPageImpl(props: {
   status: GatewayStatus
   onNavigate?: (tab: 'pool' | 'workspaces') => void
 }): ReactElement {
@@ -165,3 +165,5 @@ export function SessionPage(props: {
     ),
   )
 }
+
+export const SessionPage = memo(SessionPageImpl)

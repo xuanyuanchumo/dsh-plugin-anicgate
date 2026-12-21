@@ -598,11 +598,13 @@ export const PANEL_CSS = `
 .tg-field-label { color: var(--dsw-alias-label-secondary, GrayText); }
 .tg-diff-add { color: var(--dsw-alias-state-success-primary); }
 .tg-diff-del { color: var(--dsw-alias-state-error-primary); }
-.tg-github-card { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 10px; border: 0.5px solid var(--dsw-alias-border-l3, GrayText); border-radius: var(--dsw-radius-md, 12px); color: var(--dsw-alias-label-primary, CanvasText); text-decoration: none; background: var(--dsw-alias-bg-layer-1, Canvas); max-width: 100%; }
-.tg-github-card__icon { display: inline-flex; flex: 0 0 auto; }
-.tg-github-card__text { display: flex; flex-direction: column; min-width: 0; line-height: 16px; }
-.tg-github-card__label { font-size: 12px; line-height: 16px; font-weight: 600; }
-.tg-github-card__repo { font-size: 11px; line-height: 14px; color: var(--dsw-alias-label-tertiary, GrayText); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.tg-github-card { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px; border: 0.5px solid var(--dsw-alias-border-l3, GrayText); border-radius: var(--dsw-radius-md, 12px); color: var(--dsw-alias-label-primary, CanvasText); text-decoration: none; background: var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1, Canvas)); box-shadow: var(--dsw-elevation-soft, 0 1px 2px rgba(0, 0, 0, 0.06)); max-width: 100%; flex: 0 1 auto; transition: background-color 0.15s ease, border-color 0.15s ease; }
+.tg-github-card__icon { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: 0 0 auto; border-radius: var(--dsw-radius-sm, 8px); background: var(--dsw-alias-bg-layer-2, Canvas); color: var(--dsw-alias-label-primary, CanvasText); }
+.tg-github-card__text { display: flex; flex-direction: column; gap: 1px; min-width: 0; line-height: 16px; }
+.tg-github-card__label { font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
+.tg-github-card__repo { font-size: 11px; line-height: 14px; color: var(--dsw-alias-label-tertiary, GrayText); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 190px; }
+.tg-github-card__version { flex: 0 0 auto; padding: 1px 6px; border: 0.5px solid var(--dsw-alias-border-l4, GrayText); border-radius: 999px; corner-shape: round; background: var(--dsw-alias-bg-layer-2, Canvas); color: var(--dsw-alias-label-secondary, GrayText); font-size: 10px; line-height: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tg-github-card__arrow { display: inline-flex; flex: 0 0 auto; color: var(--dsw-alias-label-tertiary, GrayText); transition: transform 0.15s ease; }
 .tg-pool-groups { display: flex; flex-direction: column; gap: 10px; }
 .tg-pool-group { border: 0.5px solid var(--dsw-alias-border-l4, GrayText); border-radius: var(--dsw-radius-lg, 16px); background: var(--dsw-alias-card-fill, Canvas); overflow: hidden; }
 .tg-pool-group-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; background: var(--dsw-alias-bg-layer-2, Canvas); border-bottom: 0.5px solid var(--dsw-alias-border-l4, GrayText); }
@@ -642,10 +644,11 @@ export const PANEL_CSS = `
   .tg-vrow--group:hover { background: var(--dsw-alias-card-fill-hover, var(--dsw-alias-card-fill)); }
   .tg-seg-btn:hover { color: var(--dsw-alias-label-primary, CanvasText); }
   .tg-group-toggle:hover { background: var(--dsw-alias-interactive-bg-hover); }
-  .tg-github-card:hover { background: var(--dsw-alias-interactive-bg-hover); }
+  .tg-github-card:hover { background: var(--dsw-alias-interactive-bg-hover); border-color: var(--dsw-alias-border-l2, GrayText); }
+  .tg-github-card:hover .tg-github-card__arrow { transform: translate(1px, -1px); }
   .tg-audit-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
 }
-@media (prefers-reduced-motion: reduce) { .tg-progress-fill, .tg-skeleton { transition: none; animation: none; } }
+@media (prefers-reduced-motion: reduce) { .tg-progress-fill, .tg-skeleton, .tg-caret, .tg-github-card, .tg-github-card__arrow { transition: none; animation: none; } }
 @media (max-width: 720px) {
   .tg-root { padding: 12px 12px 96px; }
   .tg-vrow-tags { display: none; }
@@ -672,7 +675,9 @@ export const PANEL_CSS = `
   .tg-pager-select { min-height: 36px; }
   .tg-toast-host { left: 8px; right: 8px; bottom: 8px; }
   .tg-toast { max-width: none; }
-  .tg-github-card { padding: 4px 8px; }
+  .tg-github-card { padding: 4px 7px; gap: 6px; }
+  .tg-github-card__icon { width: 24px; height: 24px; }
+  .tg-github-card__label { max-width: 128px; }
   .tg-github-card__repo { display: none; }
   .tg-audit-field { flex: 1 1 100%; }
 }
@@ -695,6 +700,27 @@ export function GatewayIcon(props: { size?: number }): ReactElement {
     h('path', { key: 'p1', d: 'M4 7h10M4 12h6M4 17h16' }),
     h('circle', { key: 'c1', cx: 18, cy: 7, r: 2.5 }),
     h('circle', { key: 'c2', cx: 15, cy: 12, r: 2.5 }),
+  )
+}
+
+/** v1.18：GitHub 信息卡片外链箭头（内联 SVG，currentColor）。 */
+export function ExternalLinkIcon(props: { size?: number }): ReactElement {
+  const size = props.size ?? 14
+  return h(
+    'svg',
+    {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      strokeWidth: 2,
+      strokeLinecap: 'round',
+      strokeLinejoin: 'round',
+      'aria-hidden': 'true',
+    },
+    h('path', { key: 'a1', d: 'M7 17 17 7' }),
+    h('path', { key: 'a2', d: 'M8 7h9v9' }),
   )
 }
 

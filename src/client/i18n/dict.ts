@@ -5,10 +5,12 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
   zh: {
     'app.title': '工具网关',
     'app.subtitle': '渐进披露 · 动态筛选 · 缓存优先',
-    'gateway.github.label': 'GitHub',
-    'gateway.github.repo': 'xuanyuanchumo/dsh-plugin-anicgate',
-    'gateway.github.title': '在 GitHub 打开 dsh-plugin-anicgate 仓库',
+    'gateway.github.label': 'dsh-plugin-anicgate',
+    'gateway.github.repo': 'GitHub · xuanyuanchumo',
+    'gateway.github.title': '在 GitHub 打开 dsh-plugin-anicgate 仓库（MIT 协议）',
     'gateway.github.aria': '打开 GitHub 仓库 dsh-plugin-anicgate（新窗口）',
+    'gateway.github.ariaVersion':
+      '打开 GitHub 仓库 dsh-plugin-anicgate 当前版本 v{version}（新窗口）',
     'gateway.nav.refresh': '刷新',
     'gateway.nav.github': 'GitHub',
     'gateway.state.enabled': '已启用',
@@ -342,10 +344,12 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
   en: {
     'app.title': 'Tool Gateway',
     'app.subtitle': 'Progressive disclosure · Dynamic filtering · Cache-first',
-    'gateway.github.label': 'GitHub',
-    'gateway.github.repo': 'xuanyuanchumo/dsh-plugin-anicgate',
-    'gateway.github.title': 'Open dsh-plugin-anicgate on GitHub',
+    'gateway.github.label': 'dsh-plugin-anicgate',
+    'gateway.github.repo': 'GitHub · xuanyuanchumo',
+    'gateway.github.title': 'Open dsh-plugin-anicgate on GitHub (MIT)',
     'gateway.github.aria': 'Open dsh-plugin-anicgate repository on GitHub (new window)',
+    'gateway.github.ariaVersion':
+      'Open dsh-plugin-anicgate v{version} repository on GitHub (new window)',
     'gateway.nav.refresh': 'Refresh',
     'gateway.nav.github': 'GitHub',
     'gateway.state.enabled': 'Enabled',

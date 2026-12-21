@@ -4,6 +4,7 @@ import { agentKeyOf, GatewayCore, type AgentLike, type GatewayCoreOptions } from
 import { DEFAULT_CONFIG, normalizeConfig, type Config as GatewayConfig } from './config.js'
 import { detectCapabilities, type ToolsScopeFace } from './host/adapter.js'
 import { collectHostToolDefs, readHostToolDefs, resolveAgentPresets } from './host/tool-scopes.js'
+import { resolveHostOwnershipSources } from './host/plugin-owners.js'
 import { createHostWorkspaceSource } from './host/workspace-source.js'
 import { mountBridge } from './bridge/mount.js'
 import { createHostConfigPersistence } from './host/config-editor.js'
@@ -105,6 +106,7 @@ export function apply(ctx: Context, config: Config): void {
       : undefined)
   const capabilities = detectCapabilities({ tools, on: host.on, get: host.get })
   const agentPresets = resolveAgentPresets(host)
+  const ownership = resolveHostOwnershipSources(host)
   const workspaceSource = createHostWorkspaceSource(host)
   const normalized = normalizeConfig(rawConfig ?? {}, DEFAULT_CONFIG)
   const bridgeConfig = normalized.config.bridge
@@ -160,6 +162,7 @@ export function apply(ctx: Context, config: Config): void {
         tools,
         agentPresets,
         agents: () => [...liveAgents.values()],
+        ownership,
       })
       if (disposed || gen !== collectGeneration) return
       if (res.failedScopes > 0)

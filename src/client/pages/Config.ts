@@ -1,5 +1,5 @@
 /** 配置页：分组展示 + 结构化编辑（数值范围 / 枚举 / 布尔 / 常驻集多选），If-Match 并发保存。 */
-import { h, useE, useM, useR, useS, type ReactElement } from '../react.js'
+import { h, memo, useE, useM, useR, useS, type ReactElement } from '../react.js'
 import { t } from '../i18n/dict.js'
 import { API, apiGet, apiWrite, errorText, isAborted } from '../api.js'
 import { Badge, Button, Card, ErrorBox, Skeleton, type ToastMessage } from '../ui.js'
@@ -227,7 +227,7 @@ function normalizeNumberDraft(draft: Obj): { ok: true; value: Obj } | { ok: fals
   return { ok: true, value: next }
 }
 
-export function ConfigPage(props: {
+function ConfigPageImpl(props: {
   refreshKey: number
   notify: (kind: ToastMessage['kind'], text: string) => void
 }): ReactElement {
@@ -254,6 +254,8 @@ export function ConfigPage(props: {
   conflictRef.current = conflict
   const overwriteRef = useR(false)
   const forceNextRef = useR(false)
+  const envSigRef = useR('')
+  const poolSigRef = useR('')
 
   // v1.9：轮询不再覆盖未保存草稿；仅无草稿时同步服务端配置，有草稿且服务端 revision 变化时提示冲突。
   useE(() => {
@@ -266,6 +268,12 @@ export function ConfigPage(props: {
       .then((res) => {
         const prev = envRef.current
         if (overwrite || !dirtyRef.current || prev === null) {
+          const sig = JSON.stringify(res)
+          if (!overwrite && prev !== null && sig === envSigRef.current) {
+            setError(null)
+            return
+          }
+          envSigRef.current = sig
           setEnv(res)
           setDraft(JSON.parse(JSON.stringify(res.config)) as Obj)
           setError(null)
@@ -286,10 +294,15 @@ export function ConfigPage(props: {
   useE(() => {
     const ctrl = new AbortController()
     apiGet<PoolEntry[]>(`${API.pool}?limit=500`, { signal: ctrl.signal })
-      .then((list) => setPool(list))
+      .then((list) => {
+        const sig = JSON.stringify(list)
+        if (sig === poolSigRef.current) return
+        poolSigRef.current = sig
+        setPool(list)
+      })
       .catch(() => undefined)
     return () => ctrl.abort()
-  }, [])
+  }, [props.refreshKey])
 
   const reload = (): void => {
     overwriteRef.current = true
@@ -321,6 +334,7 @@ export function ConfigPage(props: {
             : {}),
         }
         setEnv(nextEnv)
+        envSigRef.current = JSON.stringify(nextEnv)
         setDraft(JSON.parse(JSON.stringify(res.config)) as Obj)
         setConflict(false)
         setRemoteRevision(null)
@@ -796,3 +810,5 @@ export function ConfigPage(props: {
     ),
   )
 }
+
+export const ConfigPage = memo(ConfigPageImpl)

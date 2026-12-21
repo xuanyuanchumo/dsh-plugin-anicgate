@@ -61,6 +61,21 @@ export function useR<T>(initial: T): { current: T } {
   return RL().useRef<T>(initial)
 }
 
+/** v1.18：稳定化页面组件，避免父级状态条轮询造成无关页面整树重渲染。 */
+export function memo<P extends object>(
+  component: (props: P) => ReactElement,
+): (props: P) => ReactElement {
+  // 模块顶层调用 memo() 时 React 运行时可能尚未由宿主注入：延迟到首次渲染再创建 React.memo，
+  // 外层包装函数保持模块稳定身份，内部元素类型缓存后由 React.memo 做 props 浅比较并跳过重渲染。
+  let wrapped: unknown = null
+  function Memoized(props: P): ReactElement {
+    const R = RL()
+    if (!wrapped) wrapped = R.memo(component as never)
+    return R.createElement(wrapped as never, props)
+  }
+  return Memoized
+}
+
 export function useId(prefix = 'tg'): string {
   const id = RL().useId()
   return `${prefix}-${id.replace(/[^a-zA-Z0-9_-]/g, '')}`

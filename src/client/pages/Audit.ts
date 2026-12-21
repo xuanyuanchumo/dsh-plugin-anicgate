@@ -1,5 +1,5 @@
 /** 审计页（v1.17）：服务端过滤/分页/统计/分面、事件详情、CSV/JSON 导出（脱敏字段）。 */
-import { h, useE, useM, useS, type ReactElement } from '../react.js'
+import { h, memo, useE, useM, useR, useS, type ReactElement } from '../react.js'
 import { t } from '../i18n/dict.js'
 import { API, apiGet, errorText, isAborted } from '../api.js'
 import { Button, Card, Empty, ErrorBox, Pagination, Skeleton, type ToastMessage } from '../ui.js'
@@ -61,7 +61,7 @@ function formatIso(ts: number): string {
   }
 }
 
-export function AuditPage(props: {
+function AuditPageImpl(props: {
   refreshKey: number
   initialTool?: string
   onOpenPool?: () => void
@@ -81,6 +81,7 @@ export function AuditPage(props: {
   const [pageSize, setPageSize] = useS<number>(DEFAULT_PAGE_SIZE)
   const [selectedIdx, setSelectedIdx] = useS<number | null>(null)
   const [exporting, setExporting] = useS<'csv' | 'json' | null>(null)
+  const resultSigRef = useR('')
 
   const filters: Filters = { kind, tool, actor, workspace, reasonCode, q, timeRange }
   const notify = props.notify ?? (() => undefined)
@@ -94,7 +95,11 @@ export function AuditPage(props: {
       params.set('order', 'desc')
       apiGet<AuditQueryResult>(`${API.audit}/query?${params.toString()}`, { signal: ctrl.signal })
         .then((res) => {
-          setResult(res)
+          const sig = JSON.stringify(res)
+          if (sig !== resultSigRef.current) {
+            resultSigRef.current = sig
+            setResult(res)
+          }
           setError(null)
         })
         .catch((err) => {
@@ -614,3 +619,5 @@ export function AuditPage(props: {
     ),
   )
 }
+
+export const AuditPage = memo(AuditPageImpl)

@@ -2,6 +2,39 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.18.0] - 2026-12-22
+
+v1.18 功能迭代（`feature/DSH-28-v118-flicker-owner-ui`）：针对“界面闪烁、GitHub 信息卡片完善、第三方 DSH 插件工具不能收纳”三项反馈完成修复与增强；`engines.dsh` 仍为 `>=0.2.3-alpha.2` 且不设上界，所有新增宿主读取均为可选、只读、fail-soft。
+
+### Added
+
+- **运行时第三方插件工具归属**：新增 `src/host/plugin-owners.ts`（`normalizePluginId`、`containsIdentifier`、`buildPluginOwnerCandidates`、`attributeToolOwners`、`resolveHostOwnershipSources`、`resolveHostToolOwners`），只读读取宿主 `loader.entries()`、`registry.values()`、`fiber.getEffects()` / `runtime.callback` / `entry.moduleNamespace`，按五级优先级（effect 标签精确匹配 → 源码精确标识符 → 描述独特片段 → 包名 token 前缀 → 唯一剩余注册槽位）推导无显式 `pluginId` 且不在官方目录的工具归属；归一化官方 scope 剥离、第三方保留 `@scope/pkg`，结果有界（600k 语料/600 标签/400 候选）且异常安全降级。
+- **GitHub 信息卡片增强**：顶栏卡片展示 `dsh-plugin-anicgate` 主标题、`GitHub · xuanyuanchumo` 副标题、动态版本胶囊（`data-github-version`，来自 `gateway.version`）、GitHub 图标底板与外链箭头；`title` 标注 MIT，`aria-label` 含当前版本（`gateway.github.ariaVersion`），保留 `noopener noreferrer`，≤480px 隐藏副标题、`prefers-reduced-motion` 禁用过渡。
+- **面板静默同步与签名去重**：`app.ts` 状态轮询改为静默（不切换刷新按钮 busy、`statusSigRef` 签名不变不替换状态）、仅手动刷新进入 busy、新增 `PAGE_SYNC_MS = 15_000` 低频页面同步与回前台静默同步；六个页面组件改为 `memo` 导出并加入响应 JSON 签名去重；`react.ts` 导出 `memo`；工作空间详情已有当前数据时静默刷新且不覆盖脏草稿/冲突态。
+- **测试**：新增 `test/v118.test.ts` 10 条用例（插件 ID 归一化、标识符边界、对象+uid 去重与循环 effect 防护、自身/非包名跳过与资源上限、五级归属与并列消歧、唯一残槽回退、可选服务容错、`collectHostToolDefs` 集成优先级、面板轮询/GitHub 卡片静态不变量）。
+
+### Changed
+
+- `src/host/tool-scopes.ts` 保留宿主显式 `pluginId` 到 `explicitPluginId`；仅对非显式、非 `SHIPPED_TOOL_OWNERS` 的未知工具应用动态归属；官方映射查询改用 `Object.prototype.hasOwnProperty.call`；`src/pool/pool.ts` 的 `HostToolDef` 新增内部可选 `explicitPluginId`（不写池记录/不对外）。
+- `src/index.ts` 解析 `resolveHostOwnershipSources(host)` 并传入 `collectHostToolDefs`；`src/client/i18n/dict.ts` 更新 zh/en GitHub 文案并新增 `gateway.github.ariaVersion`；`src/client/ui.ts` 增强 `.tg-github-card` 样式并新增 `ExternalLinkIcon`。
+- 版本同步至 `1.18.0`：`package.json`、`dsh-plugin.json`、`src/contracts.ts API_VERSION`、`src/gateway/core.ts VERSION`、`scripts/verify-real.mjs EXPECTED_VERSION`、`test/bridge.test.ts`；文档集 25 篇同步 v1.18（`docs/doc-manifest.json` `setVersion=1.18`），新增 FR-18/AC-18 与动态归属算法/数据结构/安全/UX 规范。
+
+### Fixed
+
+- 修复真实宿主隔离 UI 探针定位的界面闪烁：此前每 2s 轮询调用 `setRefreshing(true/false)` 与 `setTick`，导致刷新按钮文案/禁用状态切换及总览/工作空间/工具池/审计/配置页整页重渲染与表单属性抖动；现后台轮询静默、状态与各页面响应签名去重、15s 低频同步、稳定回调与 `memo` 隔离。
+- 修复第三方插件工具归为未归属的问题：真实 DSH 0.3.0-rc.4 隔离 profile 加载 7 个真实第三方插件后，`/pool` 84 个工具全部归属（`pluginId=null` 为 0；`dsh-free-search:11`、`dsh-mcp-connector:25`、`@yyfather/dsh-token-vault:7`、`dsh-plugin-dev-kb:2` 等）；期间修复 loader 根 fiber 与 registry 包装对象 `uid` 相同导致注册计数翻倍、源码语料提前触顶漏归属的问题（按对象 + `uid` 去重、namespace 只收录一次、effect 树节点去重防环）。
+
+### Security
+
+- 动态归属只读访问可选宿主服务与 fiber 元数据，不调用注册/修改/执行接口、不读取凭证或会话正文；源码仅按文本匹配，不 eval/动态 import；所有上限截断与独立 `try/catch` 避免大插件或异常结构拖慢/打断池重建；官方静态归属与显式 `pluginId` 永不覆盖，歧义保留 `null`；GitHub 卡片固定仓库外链并带 `noopener noreferrer`。
+
+### Verification
+
+- 单测：15 个测试文件 188 条通过（新增 `test/v118.test.ts` 10 条）；`pnpm run gate` 通过（格式/lint 0 warning、compat、selfcheck 22 项、typecheck、覆盖率 Stmts 90.71% / Branch 84.06% / Funcs 91.07% / Lines 93.94%、build、pack:check 6 组、docs:check 25 篇 0 warning、release:check 46 个闭包文件）。
+- 真机动态归属探针：DSH 0.3.0-rc.4 隔离临时 profile + 7 个第三方插件，`POOL_COUNT 84`、`BY_PLUGIN` 无 `NULL`（0 未归属）；UI 探针会话中宿主延迟加载官方 `@deepseek-ai/dsh-cua` 的 `cua_run_code`，已加入静态映射 `dsh-cua`，最终 `/pool` 87 工具、0 个 `pluginId=null`。
+- 沙箱（先）：`pnpm run e2e:sandbox` 32/32 通过；真机（后）：`pnpm run verify:real` 30/30 通过（version/apiVersion=1.18.0）；真实宿主隔离无头 Chrome UI 探针 12/12 通过（自动轮询刷新按钮恒为“刷新”且未禁用、配置页 5.2s DOM mutation=0 且焦点/输入值保留、手动刷新 busy 后恢复、GitHub 信息卡片与 480px 响应式、第三方插件分组与搜索、零控制台错误）。
+- 文档集：25 篇文档全部同步 v1.18（`docs/doc-manifest.json` `setVersion=1.18`、状态行与变更记录更新；新增 FR-18/AC-18 与动态归属算法/数据结构/安全/UX 规范）。
+
 ## [1.17.0] - 2026-12-21
 
 v1.17 功能迭代（`feature/DSH-27-pool-groups-host-workspaces-audit-ui`）：围绕用户 5 项需求补齐工具池插件分组、宿主工作区只读同步、审计服务端查询/统计/导出、GitHub 入口卡片与全界面打磨；`engines.dsh` 仍为 `>=0.2.3-alpha.2` 且不设上界，新增宿主能力全部 fail-soft。
