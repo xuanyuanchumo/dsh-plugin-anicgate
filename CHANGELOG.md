@@ -2,6 +2,30 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.12.0] - 2026-12-21
+
+审计迭代与边界加固版本（`feature/DSH-22-audit-v112`）：复核 `docs/` 25 篇规范、宿主能力与源码，修复工作空间幽灵观察项与 DELETE 误报 404、存储锁异常路径忙等、`maxPoolTools` 热缩容存量滞留与溢出可见性泄漏、配置词表静默截断与校验缺口、会话手动禁用上限误耦合；保持 `engines.dsh: ">=0.2.3-alpha.2"` 不设上界与协议向后兼容，`API_VERSION` 升至 `1.12.0`。
+
+### Added
+
+- **契约增量**：`WorkspaceResult.summary?: WorkspaceSummary`（`src/contracts.ts` 与桥侧结构类型同步）；DELETE 工作空间在无活跃观察会话时返回删除前摘要，HTTP 200 + `WorkspaceSummary`，有活跃会话仍返回详情。
+- **回归测试**：新增 7 条单测（总计 9 文件 131 条）并扩展配置校验断言，覆盖空观察项清理与 DELETE 摘要契约、锁路径目录占位退避超时、池缩容裁剪与扩容补回、手动禁用上限固定 64、池缩容旧溢出可见性与桥 DELETE summary 响应。
+
+### Changed
+
+- **工具池**：`rebuild` 按 `registrationOrder` 与宿主定义顺序统一裁剪至 `maxPoolTools`，热调低立即删除超限既有记录并纳入 `overflow`，热调高按宿主顺序补回（被淘汰记录需插件重新声明）；`visibleSetOf` 仅将 `pass-through` 且通过禁用/范围过滤的溢出名加入可见集，旧 `activeSet` 中溢出工具不再绕过 `unmanagedPolicy='deny'`/手动禁止/范围过滤。
+- **工作空间生命周期**：`releaseSessionAt` / `releaseSession` 在会话集合为空时一律移除观察项，仅未配置键消失时触发索引重建；`deleteWorkspace` 删除前清理同键空观察项并在提交失败时恢复，彻底消除删除后复活的幽灵工作空间。
+- **会话手动禁用**：`deny()` 上限改用共享常量 `SESSION_MAX_DENIED=64`，不再受 `workspace.maxDeniedTools` 配置影响。
+
+### Fixed
+
+- **存储锁**：`acquireLock` 每轮检查 deadline，陈旧锁使用 `lstat` 判定后仅 `unlink` 锁路径（不递归目录），`lstat`/`unlink` 异常统一进入 25 ms 退避直至返回 `lock-timeout`，修复锁路径被旧目录占位或权限不足时的无界忙等与事件循环阻塞。
+- **文档集**：全部 25 篇规范、`docs/doc-manifest.json`、`docs/README.md`、根 `README.md` 同步 v1.12 基线、131 条单测与产物体积（`lib/index.js` 225.9 KB / 231,309 B，`client.js` 212.5 KB / 217,649 B，`lib/contracts.js` 136 B）。
+
+### Security
+
+- **配置校验**：`pickKeywordMap` 支持键正则、最小词长与词正则校验，`synonyms`/`toolKeywords` 超过 `maxWords` 直接报错回退而非静默截断；`toolKeywords` 词长下限 2、上限 24，键须匹配工具名规范；`workspace.storeDir` 拒绝控制字符。
+
 ## [1.11.0] - 2026-12-21
 
 审计迭代与边界加固版本（`feature/DSH-21-audit-v111`）：结合 `docs/` 25 篇规范、DSH 宿主能力与源码逐项核查，修复满容量工具池整批替换溢出、目录切换观察项泄漏、PTC 放宽预算口径、档案删除快照滞留、远程 host 缺 cwd 错绑、初始化失败不可重试、ETag 缓存竞态等缺口；保持 `engines.dsh: ">=0.2.3-alpha.2"` 不设上界与协议向后兼容，`API_VERSION` 升至 `1.11.0`。

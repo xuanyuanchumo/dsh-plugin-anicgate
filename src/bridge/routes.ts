@@ -231,6 +231,7 @@ async function handleWorkspaces(ws: WorkspaceClass, ctx: RouteContext): Promise<
     const result = await service.deleteWorkspace(idx, { ifMatch })
     if (!result.ok) throw new BridgeError(result.code ?? 'GW-E-604')
     if (result.detail) return { data: workspaceSummaryOf(result.detail), etag: '' }
+    if (result.summary) return { data: result.summary, etag: '' }
     const found =
       typeof service.listWorkspaces === 'function'
         ? service.listWorkspaces().find((w) => w.index === idx)

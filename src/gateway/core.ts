@@ -30,13 +30,14 @@ import type { Decision, PoolSnapshot, SessionState, StepContext } from '../model
 import { buildKeywords, PoolRegistry, type HostToolDef } from '../pool/pool.js'
 import { decideStep } from '../policy/decide.js'
 import { SessionStore, type SessionEntry } from '../session/session.js'
+import { SESSION_MAX_DENIED } from '../shared/limits.js'
 import { sha256Hex } from '../cache/sha256.js'
 import { cmpStr, dedupe } from '../util/text.js'
 import { WorkspaceManager, type ResolvedWorkspace } from '../workspace/manager.js'
 import { hashKey, sessionHash } from '../workspace/usage.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.11.0'
+const VERSION = '1.12.0'
 const HINT_CAP = 16
 const PROBE_BASE_MS = 60_000
 const PROBE_MAX_MS = 600_000
@@ -882,17 +883,23 @@ export class GatewayCore implements ToolGatewayService {
       }
     }
     const overflowSet = new Set(pool.overflowNames)
+    const overflowVisible = new Set<string>()
     if (this.cfg.unmanagedPolicy === 'pass-through') {
       // v1.8：池溢出被忽略的工具在 pass-through 下按未纳管放行（hiddenCallVerdict 允许），可见集须一致
+      // v1.12：与 activeSet 解耦；被缩容淘汰但仍留在旧 activeSet 中的溢出工具不得绕过禁止/范围过滤
       for (const n of overflowSet) {
         if (state.denied.has(n)) continue
         if (custom && view && (view.denied.has(n) || !view.allowed.has(n))) continue
+        overflowVisible.add(n)
         visible.add(n)
       }
     }
     // 未注册但活跃的（避免残留）：仅保留池中存在且可用的（溢出工具不在池中，按上面规则单独处理）
     for (const n of visible) {
-      if (overflowSet.has(n)) continue
+      if (overflowSet.has(n)) {
+        if (!overflowVisible.has(n)) visible.delete(n)
+        continue
+      }
       const rec = pool.byName.get(n)
       if (!rec || !rec.registered) visible.delete(n)
     }
@@ -1201,8 +1208,8 @@ export class GatewayCore implements ToolGatewayService {
     if (!rec || !rec.registered) return { ok: false, code: 'GW-E-305' }
     if (rec.availability !== null && !rec.availability.available)
       return { ok: false, code: 'GW-E-302' }
-    const deniedLimit = Math.min(64, this.cfg.workspace.maxDeniedTools)
-    if (!entry.state.denied.has(toolName) && entry.state.denied.size >= deniedLimit)
+    // v1.12：会话手动禁用上限固定为 SESSION_MAX_DENIED(64)，与工作空间档案的 maxDeniedTools 解耦
+    if (!entry.state.denied.has(toolName) && entry.state.denied.size >= SESSION_MAX_DENIED)
       return { ok: false, code: 'GW-E-306' }
     entry.state.denied.add(toolName)
     entry.state.activeSet.delete(toolName)

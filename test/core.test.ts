@@ -199,8 +199,8 @@ describe('pre-step / workspace scenario A,B with a,b,c,d plugins', () => {
 
     // 状态 / 解释
     const status = core.status('A2')
-    expect(status.gateway.version).toBe('1.11.0')
-    expect(status.gateway.apiVersion).toBe('1.11.0')
+    expect(status.gateway.version).toBe('1.12.0')
+    expect(status.gateway.apiVersion).toBe('1.12.0')
     expect(status.pool.total).toBe(6)
     expect(status.pool.managed).toBe(6)
     expect(status.session?.workspace).toMatchObject({
@@ -905,5 +905,90 @@ describe('v1.10 reliability, host discovery and protocol hardening', () => {
     expect(core.metrics.counter('workspace_init_failed_total')).toBe(1)
     await core.ready()
     expect(spy).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('v1.12 workspace delete summary, session deny cap and overflow visibility', () => {
+  it('returns a workspace summary after deleting the last configured workspace with no active sessions', async () => {
+    const core = makeCore({
+      baseTools: ['a1'],
+      workspace: { autoPull: { mode: 'off' } },
+    })
+    await core.init()
+    const ag = makeAgent('DS1', 'C:\\W\\DeleteSummary')
+    await core.onPreStep(ag, { messages: [], stepKey: 'ds1' })
+    const idx = core.listWorkspaces()[0]!.index
+    const put = await core.putWorkspace(
+      idx,
+      { mode: 'custom', displayName: 'Keep', pinned: ['a1'] },
+      { ifMatch: 0 },
+    )
+    expect(put.ok).toBe(true)
+    await core.onAgentDisposed(ag)
+    expect(core.listWorkspaces().find((w) => w.index === idx)).toMatchObject({
+      configured: true,
+      sessionCount: 0,
+    })
+    const del = await core.deleteWorkspace(idx, {
+      ifMatch: core.getWorkspace(idx)!.revision,
+    })
+    expect(del.ok).toBe(true)
+    expect(del.detail).toBeUndefined()
+    expect(del.summary).toMatchObject({
+      index: idx,
+      displayName: 'Keep',
+      configured: true,
+      sessionCount: 0,
+    })
+    expect(core.listWorkspaces()).toHaveLength(0)
+  })
+
+  it('keeps the session manual deny cap at 64 regardless of workspace.maxDeniedTools (v1.12)', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'tg-core-'))
+    tmpDirs.push(home)
+    const defs: HostToolDef[] = Array.from({ length: 66 }, (_, i) => ({
+      name: `tool${i}`,
+      description: `tool ${i}`,
+      parameters: {},
+    }))
+    const core = new GatewayCore({
+      config: {
+        baseTools: ['tool0'],
+        maxActiveTools: 10,
+        workspace: { maxDeniedTools: 16, autoPull: { mode: 'off' } },
+      },
+      env: { DSH_HOME: home } as NodeJS.ProcessEnv,
+      capabilities: CAPS,
+      toolsSource: () => defs,
+      now: () => 1_700_000_000_000,
+    })
+    core.refreshPoolFromTools()
+    await core.init()
+    const ag = makeAgent('DL1', 'C:\\W\\DenyCap')
+    await core.onPreStep(ag, { messages: [], stepKey: 'dl1' })
+    for (let i = 0; i < 64; i += 1) {
+      expect(core.deny('DL1', `tool${i}`).ok).toBe(true)
+    }
+    expect(core.deny('DL1', 'tool64')).toEqual({ ok: false, code: 'GW-E-306' })
+  })
+
+  it('hides evicted overflow tools that remain in a stale active set under unmanagedPolicy=deny (v1.12)', async () => {
+    const core = makeCore({
+      unmanagedPolicy: 'deny',
+      maxPoolTools: 3,
+      maxActiveTools: 10,
+      baseTools: ['a1', 'a2', 'b1'],
+      workspace: { autoPull: { mode: 'off' } },
+    })
+    await core.init()
+    const ag = makeAgent('OV1', 'C:\\W\\Overflow')
+    await core.onPreStep(ag, { messages: [], stepKey: 'ov1' })
+    expect(core.sessionState('OV1')!.activeSet.has('b1')).toBe(true)
+    expect(core.patchConfig({ maxPoolTools: 2 }).ok).toBe(true)
+    expect(core.status().pool.total).toBe(2)
+    expect(core.status().pool.overflowNames).toContain('b1')
+    expect(core.deny('OV1', 'a2').ok).toBe(true)
+    // 手动重施约束时，溢出且未通过 pass-through 过滤的旧 active 工具必须进入宿主 deny 集
+    expect(ag.log.deny.at(-1)).toContain('b1')
   })
 })

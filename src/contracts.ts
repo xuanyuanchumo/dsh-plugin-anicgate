@@ -164,6 +164,8 @@ export interface WorkspaceResult {
   ok: boolean
   code?: string
   detail?: WorkspaceDetail
+  /** v1.12：DELETE 成功后目标条目已从索引消失（无活跃会话）时返回已删除档案摘要，保证响应形状稳定。 */
+  summary?: WorkspaceSummary
   /** 冲突时的当前 revision（GW-E-609 时返回，供面板刷新）。 */
   currentRevision?: number
 }
@@ -402,5 +404,5 @@ export interface ToolGatewayService {
   updateConfig?(patch: unknown, opts: { ifMatch: number }): ConfigUpdateResult
 }
 
-export const API_VERSION = '1.11.0'
+export const API_VERSION = '1.12.0'
 export const CONTRACTS_SCHEMA_VERSION = 1 as const

@@ -306,18 +306,19 @@ export class PoolRegistry {
   rebuild(defs: readonly HostToolDef[]): PoolSnapshot {
     this.lastDefs = [...defs]
     const now = this.opts.now()
-    const seen = new Set<string>()
-    const overflowNames: string[] = []
     // v1.9：新记录从现有最大登记序 +1 递增，保留既有顺序（修复增量 rebuild 把新工具插回 0 导致池序抖动）
     let nextOrder = 0
     for (const rec of this.records.values())
       nextOrder = Math.max(nextOrder, rec.registrationOrder + 1)
     // v1.11：先确定本轮有效定义集合并剔除陈旧记录，再新增记录；
     // 否则旧记录仍占用容量，整批工具替换（旧工具消失、新工具出现）会被误判溢出而丢光新工具。
+    const validOrder: string[] = []
     const validNames = new Set<string>()
     for (const def of defs) {
       if (typeof def?.name !== 'string' || !TOOL_NAME_RE.test(def.name)) continue
+      if (validNames.has(def.name)) continue
       validNames.add(def.name)
+      validOrder.push(def.name)
     }
     for (const [name, rec] of this.records) {
       if (!validNames.has(name)) {
@@ -326,17 +327,31 @@ export class PoolRegistry {
         this.hostTags.delete(name)
       }
     }
-    let overflow = 0
+    // v1.12：保留既有登记序记录，按 maxPoolTools 统一裁剪（热调低上限时立即淘汰多余记录），
+    // 剩余有效定义按宿主顺序补入；未保留者全部计入 overflow，保证 pool 尺寸严格 ≤ maxPoolTools。
+    const existingOrdered = [...this.records.values()].sort(
+      (a, b) => a.registrationOrder - b.registrationOrder,
+    )
+    const existingNames = new Set(existingOrdered.map((r) => r.name))
+    const candidateNames = [
+      ...existingOrdered.map((r) => r.name),
+      ...validOrder.filter((n) => !existingNames.has(n)),
+    ]
+    const keepNames = new Set(candidateNames.slice(0, Math.max(0, this.cfg.maxPoolTools)))
+    for (const rec of existingOrdered) {
+      if (keepNames.has(rec.name)) continue
+      rec.registered = false
+      this.records.delete(rec.name)
+      this.hostTags.delete(rec.name)
+      this.pendingAvailability.delete(rec.name)
+    }
+    const overflowNames = candidateNames.slice(keepNames.size)
+    const seen = new Set<string>()
     for (const def of defs) {
       if (typeof def?.name !== 'string' || !TOOL_NAME_RE.test(def.name)) continue
-      if (seen.has(def.name)) continue
+      if (!keepNames.has(def.name) || seen.has(def.name)) continue
       seen.add(def.name)
       const existing = this.records.get(def.name)
-      if (!existing && this.records.size >= this.cfg.maxPoolTools) {
-        overflow += 1
-        overflowNames.push(def.name)
-        continue
-      }
       const hostTags = sanitizeHostTags(def.tags)
       this.hostTags.set(def.name, hostTags)
       const guidance =
@@ -434,8 +449,8 @@ export class PoolRegistry {
         this.records.set(def.name, rec)
       }
     }
-    this.overflow = overflow
-    this.overflowNames = dedupe(overflowNames).sort(cmpStr)
+    this.overflow = overflowNames.length
+    this.overflowNames = overflowNames.sort(cmpStr)
     const snapNow = this.opts.now()
     for (const [name, pendingAvail] of this.pendingAvailability) {
       if (

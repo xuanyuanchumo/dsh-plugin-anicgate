@@ -36,6 +36,8 @@ export interface WorkspaceResult {
     ok: boolean;
     code?: string;
     detail?: WorkspaceDetail;
+    /** v1.12：DELETE 后条目已不在索引（无活跃会话）时的已删除档案摘要。 */
+    summary?: WorkspaceSummary;
     currentRevision?: number;
 }
 export interface ConfigEnvelope {

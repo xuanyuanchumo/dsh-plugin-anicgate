@@ -269,20 +269,29 @@ async function sleep(ms: number): Promise<void> {
 async function acquireLock(lockPath: string): Promise<boolean> {
   const deadline = Date.now() + LOCK_WAIT_MS
   for (;;) {
+    // v1.12：所有重试分支都受 deadline 约束并退避，避免 lstat/unlink 失败时忙等或永久阻塞事件循环
+    if (Date.now() >= deadline) return false
     let fh: Awaited<ReturnType<typeof fs.open>> | null = null
     try {
       fh = await fs.open(lockPath, 'wx', 0o600)
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') return false
+      let removed = false
       try {
         const st = await fs.lstat(lockPath)
         if (Date.now() - st.mtimeMs > LOCK_STALE_MS) {
-          await fs.rm(lockPath, { force: true })
-          continue
+          try {
+            // unlink 仅移除锁文件/符号链接本身，不递归目录、不跟随目标
+            await fs.unlink(lockPath)
+            removed = true
+          } catch {
+            // 锁路径不可移除（例如被替换为目录/权限不足）：退避等待直至超时
+          }
         }
       } catch {
-        continue // 锁刚被释放
+        // 锁刚被释放；短暂退避后重试 open
       }
+      if (removed) continue
       if (Date.now() >= deadline) return false
       await sleep(25)
       continue

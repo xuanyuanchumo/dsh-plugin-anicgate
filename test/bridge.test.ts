@@ -111,11 +111,11 @@ function makeService(overrides: Partial<GatewayServiceFace> & Record<string, unk
     deleted: false,
   }
   const svc: GatewayServiceFace & Record<string, unknown> = {
-    apiVersion: '1.11.0',
+    apiVersion: '1.12.0',
     status(agentId?: string) {
       calls.push(`status:${agentId ?? ''}`)
       return {
-        gateway: { version: '1.11.0', apiVersion: '1.11.0' },
+        gateway: { version: '1.12.0', apiVersion: '1.12.0' },
         pool: { total: 6 },
         sessions: [{ index: 's1', startedAt: 1, steps: 2, activeCount: 1 }],
         session: agentId === 'agent-1' ? { index: 's1', activeSet: ['c1'] } : null,
@@ -379,7 +379,7 @@ describe('bridge read routes', () => {
     const res = await call(bridge, 'GET', `${API_BASE}/status`)
     expect(res.statusCode).toBe(200)
     expect(res.json().ok).toBe(true)
-    expect(res.json().data.gateway.version).toBe('1.11.0')
+    expect(res.json().data.gateway.version).toBe('1.12.0')
     expect(res.headers.etag).toBeTruthy()
     expect(res.headers['x-content-type-options']).toBe('nosniff')
     expect(res.headers['x-frame-options']).toBe('DENY')
@@ -1106,5 +1106,26 @@ describe('bridge mount helper and HMR cleanup', () => {
     expect(tooBig.statusCode).toBe(413)
     expect(tooBig.json().code).toBe('GW-E-602')
     expect(bridge.config.maxBodyBytes).toBe(1024)
+  })
+})
+
+describe('v1.12 workspace delete response contract', () => {
+  it('returns the deleted summary when no live index entry remains', async () => {
+    const { svc, state } = makeService()
+    svc.deleteWorkspace = async (_index, opts) => {
+      if (opts.ifMatch !== state.detail.revision)
+        return { ok: false, code: 'GW-E-609', currentRevision: state.detail.revision }
+      state.deleted = true
+      return { ok: true, summary: summary(state.detail.revision) }
+    }
+    const bridge = bridgeFor(svc)
+    const res = await call(bridge, 'DELETE', `${WORKSPACES_BASE}/w1`, {
+      headers: { 'if-match': '2' },
+    })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toMatchObject({
+      ok: true,
+      data: { index: 'w1', displayName: 'proj-a', configured: true, sessionCount: 1 },
+    })
   })
 })

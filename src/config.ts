@@ -215,6 +215,8 @@ function pickKeywordMap(
   errors: string[],
   maxKeys: number,
   maxWords: number,
+  keyPattern?: RegExp,
+  minWordLen = 1,
   wordPattern?: RegExp,
 ): Record<string, string[]> {
   if (v === undefined) return fb
@@ -235,14 +237,34 @@ function pickKeywordMap(
       hadError = true
       continue
     }
+    if (keyPattern && !keyPattern.test(key)) {
+      errors.push(`${path}.${key.slice(0, 64)}: invalid key`)
+      hadError = true
+      continue
+    }
     const list = v[key]
     if (!Array.isArray(list) || list.some((x) => typeof x !== 'string')) {
       errors.push(`${path}.${key}: expected string array`)
       hadError = true
       continue
     }
-    const words = (list as string[]).slice(0, maxWords)
-    if (words.some((w) => w.length < 1 || w.length > 24 || (wordPattern && !wordPattern.test(w)))) {
+    // v1.12：超长词表必须报错而非静默截断；词长与键格式与契约上限一致
+    if (list.length > maxWords) {
+      errors.push(`${path}.${key}: too many words`)
+      hadError = true
+      continue
+    }
+    const words = list as string[]
+    if (
+      words.some(
+        (w) =>
+          w.length < minWordLen ||
+          w.length > 24 ||
+          // eslint-disable-next-line no-control-regex
+          /[\u0000-\u001f\u007f]/.test(w) ||
+          (wordPattern && !wordPattern.test(w)),
+      )
+    ) {
       errors.push(`${path}.${key}: invalid word`)
       hadError = true
       continue
@@ -280,7 +302,12 @@ function pickWorkspace(
   )
   let storeDir = fb.storeDir
   if (v.storeDir !== undefined) {
-    if (typeof v.storeDir !== 'string' || v.storeDir.length > 512)
+    if (
+      typeof v.storeDir !== 'string' ||
+      v.storeDir.length > 512 ||
+      // eslint-disable-next-line no-control-regex
+      /[\u0000-\u001f\u007f]/.test(v.storeDir)
+    )
       errors.push(`${path}.storeDir: invalid`)
     else storeDir = v.storeDir
   }
@@ -587,6 +614,8 @@ export function normalizeConfig(input: unknown, fallback: Config = DEFAULT_CONFI
     errors,
     2000,
     16,
+    /^[a-z][a-z0-9-]{0,31}$/,
+    1,
   )
   const toolKeywords = pickKeywordMap(
     input.toolKeywords,
@@ -595,6 +624,8 @@ export function normalizeConfig(input: unknown, fallback: Config = DEFAULT_CONFI
     errors,
     200,
     16,
+    TOOL_NAME_RE,
+    2,
   )
 
   const config: Config = {

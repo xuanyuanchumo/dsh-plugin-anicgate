@@ -331,25 +331,31 @@ export class WorkspaceManager {
 
   /**
    * v1.11：仅解绑指定工作空间观察项（用于目录切换），保留该会话在其他键上的观察关系。
-   * 最后一个会话离开且该键未配置时移除观察项并重建索引（索引变化仅在此时发生）。
+   * v1.12：空观察项一律移除（已配置键由 profile 保证索引，不保留会制造“幽灵工作空间”）；
+   * 仅在移除的是未配置键（索引条目随之消失）时重建索引。
    */
   releaseSessionAt(key: string, sessionId: string): boolean {
     const obs = this.observed.get(key)
     if (!obs || !obs.sessions.delete(sessionId)) return false
-    if (obs.sessions.size === 0 && this.profileByKey(key) === null) {
+    if (obs.sessions.size === 0) {
       this.observed.delete(key)
-      this.rebuildIndex()
+      if (this.profileByKey(key) === null) this.rebuildIndex()
     }
     return true
   }
 
   releaseSession(sessionId: string): string[] {
     const released: string[] = []
+    let indexChanged = false
     for (const [key, obs] of this.observed) {
-      if (obs.sessions.delete(sessionId)) released.push(key)
-      if (obs.sessions.size === 0 && this.profileByKey(key) === null) this.observed.delete(key)
+      if (!obs.sessions.delete(sessionId)) continue
+      released.push(key)
+      if (obs.sessions.size === 0) {
+        this.observed.delete(key)
+        if (this.profileByKey(key) === null) indexChanged = true
+      }
     }
-    if (released.length > 0) this.rebuildIndex()
+    if (indexChanged) this.rebuildIndex()
     return released
   }
 
@@ -535,9 +541,23 @@ export class WorkspaceManager {
       if (!prof) return { ok: false, code: 'GW-E-612' }
       if (opts.ifMatch !== prof.revision)
         return { ok: false, code: 'GW-E-609', currentRevision: prof.revision }
+      // v1.12：无活跃会话时删除后索引条目会消失，预先构造已删除档案摘要，保证 DELETE 契约始终返回摘要
+      const deletedSummary = projectSummary(
+        entry,
+        prof,
+        this.viewFor(entry, prof),
+        this.sessionCountOf(entry.key),
+      )
+      // 空观察项在删除前移除，避免 commitProfiles 重建索引时把刚删除的已配置键复活为未配置观察项
+      const emptyObserved = this.observed.get(entry.key)
+      const removedEmptyObserved = emptyObserved !== undefined && emptyObserved.sessions.size === 0
+      if (removedEmptyObserved) this.observed.delete(entry.key)
       const nextProfiles = this.store.profiles.filter((p) => p.key !== entry.key)
       const saved = await this.commitProfiles(nextProfiles, now)
-      if (!saved.ok) return { ok: false, code: saved.code }
+      if (!saved.ok) {
+        if (removedEmptyObserved && emptyObserved) this.observed.set(entry.key, emptyObserved)
+        return { ok: false, code: saved.code }
+      }
       this.opts.audit({
         kind: 'workspace_profile_changed',
         actor: 'user',
@@ -553,7 +573,7 @@ export class WorkspaceManager {
         tighten: true,
       })
       const detail = newEntry ? this.getWorkspace(newEntry.index) : null
-      return { ok: true, ...(detail ? { detail } : {}) }
+      return { ok: true, ...(detail ? { detail } : { summary: deletedSummary }) }
     })
   }
 

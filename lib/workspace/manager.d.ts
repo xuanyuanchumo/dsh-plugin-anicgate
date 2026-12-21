@@ -70,7 +70,8 @@ export declare class WorkspaceManager {
     observe(keyObj: WorkspaceKey, sessionId?: string): void;
     /**
      * v1.11：仅解绑指定工作空间观察项（用于目录切换），保留该会话在其他键上的观察关系。
-     * 最后一个会话离开且该键未配置时移除观察项并重建索引（索引变化仅在此时发生）。
+     * v1.12：空观察项一律移除（已配置键由 profile 保证索引，不保留会制造“幽灵工作空间”）；
+     * 仅在移除的是未配置键（索引条目随之消失）时重建索引。
      */
     releaseSessionAt(key: string, sessionId: string): boolean;
     releaseSession(sessionId: string): string[];

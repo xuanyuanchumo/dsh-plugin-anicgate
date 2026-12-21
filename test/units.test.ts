@@ -98,14 +98,22 @@ describe('config validation', () => {
   it('validates maps and workspace fields', () => {
     const r = normalizeConfig({
       synonyms: { a: ['b'] },
-      toolKeywords: { t: ['k'] },
+      toolKeywords: { t: ['kk'] },
       workspace: { matchMode: 'bad', applyMode: 'bad' },
     })
     expect(r.ok).toBe(false)
     expect(r.config.synonyms.a).toEqual(['b'])
-    expect(r.config.toolKeywords.t).toEqual(['k'])
+    expect(r.config.toolKeywords.t).toEqual(['kk'])
     expect(normalizeConfig(JSON.parse('{"toolKeywords":{"__proto__":["x"]}}')).ok).toBe(false)
     expect(normalizeConfig({ synonyms: { a: [1] } }).ok).toBe(false)
+    // v1.12：词表超量/非法键/词长与 storeDir 控制字符均严格拒绝（不再静默截断）
+    expect(normalizeConfig({ toolKeywords: { t: ['k'] } }).ok).toBe(false)
+    expect(normalizeConfig({ toolKeywords: { t: Array(17).fill('kw') } }).ok).toBe(false)
+    expect(normalizeConfig({ toolKeywords: { Bad: ['kw'] } }).ok).toBe(false)
+    expect(normalizeConfig({ synonyms: { Bad: ['x'] } }).ok).toBe(false)
+    expect(normalizeConfig({ synonyms: { a: Array(17).fill('x') } }).ok).toBe(false)
+    expect(normalizeConfig({ synonyms: { a: ['x\ny'] } }).ok).toBe(false)
+    expect(normalizeConfig({ workspace: { storeDir: 'a\u0000b' } }).ok).toBe(false)
     expect(
       normalizeConfig({
         synonyms: { a: ['x'] },
