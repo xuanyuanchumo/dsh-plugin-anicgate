@@ -2,6 +2,32 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.16.1] - 2026-12-21
+
+v1.16 补丁版本（`fix/linux-ci-path-portability`）：修复 Linux（ubuntu-latest）CI 下的跨平台测试断言，使 `CI` 与标签驱动的 `Release` 工作流在 Ubuntu 与 Windows 双平台全绿；不改变运行时行为、HTTP 契约或 `engines.dsh` 兼容范围（仍为 `>=0.2.3-alpha.2` 无上界）。
+
+### Fixed
+
+- **Linux CI 跨平台测试**：`test/workspace.test.ts` 的 `DSH_HOME` 存储目录断言改用 `path.join('C:\\dsh', 'tool-gateway')` 计算期望，兼容 POSIX 上 `join` 产生 `C:\dsh/tool-gateway` 的真实行为；绝对路径用例改用平台原生绝对路径（Windows `C:\abs\dir` / POSIX `/abs/dir`），不再把 Windows 盘符绝对路径假设套到 Linux。此前 Ubuntu job 在 Gate 阶段失败，Windows job 通过。
+- **版本同步**：`package.json`、`dsh-plugin.json`、`src/contracts.ts API_VERSION`、`src/gateway/core.ts VERSION`、`scripts/verify-real.mjs EXPECTED_VERSION` 与测试断言升至 `1.16.1`；文档集版本仍为 v1.16（minor 基线），发布示例与验证记录同步 1.16.1。
+
+### Verification
+
+- `pnpm run gate` 全绿（13 文件 159 条、覆盖率 lines 90.48% / branches 83.45% / functions 90.34% / statements 93.82%，selfcheck 22 项，release closure 43 文件）。
+- GitHub Actions：PR 分支 `verify (ubuntu-latest)` 与 `verify (windows-latest)` 均通过；`main` 合并后 CI 通过，`v1.16.1` 标签触发 Release 工作流。
+
+### Changed
+
+- 文档集 `06` 验收记录、`09` 工程示例与 `16` 发布清单中的当前包版本同步为 `1.16.1`，其余 v1.16 功能基线不变。
+
+### Security
+
+- 无安全策略变更；本轮仅修正测试断言与版本/文档同步。
+
+### Added
+
+- 无运行时新增能力（补丁版本）。
+
 ## [1.16.0] - 2026-12-21
 
 配置持久化与发布成熟度迭代版本（`feature/DSH-26-config-persistence-and-release-maturity`）：面板保存的配置在真实宿主上经官方可选 `ctx.configEditor.edit()` 持久化到 profile patch 并由 Loader 触发热重载，旧宿主/歧义回退运行时热更新且诚实提示；配置修订号跨热重载延续防止旧窗口误命中；补齐 500 工具性能基准、包面文件、自检门禁与 CI/Release/Publish 工作流；保持 `engines.dsh: ">=0.2.3-alpha.2"` 无上界与协议向后兼容，`API_VERSION` 升至 `1.16.0`。
