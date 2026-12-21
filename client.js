@@ -103,6 +103,21 @@
         'gateway.overview.stability.none': '尚无会话数据',
         'gateway.overview.capOn': '可用',
         'gateway.overview.capOff': '缺失',
+        'gateway.overview.action.pool': '查看工具池',
+        'gateway.overview.action.workspaces': '管理工作空间',
+        'gateway.overview.action.session': '查看当前会话',
+        'gateway.overview.action.audit': '查看审计',
+        'gateway.overview.action.config': '编辑配置',
+        'gateway.pagination.label': '分页',
+        'gateway.pagination.summary': '第 {from}–{to} 条 · 共 {total} 条 · 第 {page}/{pages} 页',
+        'gateway.pagination.first': '首页',
+        'gateway.pagination.prev': '上一页',
+        'gateway.pagination.next': '下一页',
+        'gateway.pagination.last': '末页',
+        'gateway.pagination.pageSize': '每页',
+        'gateway.pagination.sizeOption': '{n} 条',
+        'gateway.pagination.pageAria': '第 {page} 页',
+        'gateway.pagination.totalOnly': '共 {total} 条',
         'gateway.ws.empty': '该工作空间继承默认工具集，尚未配置最小工具集。',
         'gateway.ws.inherit': '继承默认',
         'gateway.ws.custom': '自定义',
@@ -168,7 +183,11 @@
         'gateway.pool.search': '搜索工具名 / 插件 / 标签',
         'gateway.pool.filterState': '状态筛选',
         'gateway.pool.all': '全部',
-        'gateway.pool.pagination': '仅过滤已加载行 · 已显示 {shown}/{total}',
+        'gateway.pool.pagination': '共 {total} 条',
+        'gateway.pool.openAudit': '查看审计事件',
+        'gateway.pool.openWorkspaces': '工作空间策略',
+        'gateway.pool.audit': '审计',
+        'gateway.pool.pickSession': '使用会话 {idx} 查看 / 解锁',
         'gateway.pool.col.name': '名称',
         'gateway.pool.col.state': '状态',
         'gateway.pool.col.tags': '标签',
@@ -204,6 +223,8 @@
         'gateway.explain.blocked': '阻塞',
         'gateway.explain.noSession': '请先选择会话，再打开工具解释。',
         'gateway.session.title': '当前会话',
+        'gateway.session.openPool': '查看工具池',
+        'gateway.session.openWorkspaces': '管理工作空间',
         'gateway.session.none': '尚无会话。发起一次对话后即可查看可见工具与决策。',
         'gateway.session.workspace': '所属工作空间',
         'gateway.session.inherit': '继承默认',
@@ -233,6 +254,8 @@
         'gateway.audit.col.detail': '详情',
         'gateway.audit.note': '仅保留脱敏字段（不含用户消息原文、路径与 agentId）。',
         'gateway.audit.empty': '暂无审计事件。',
+        'gateway.audit.openPool': '前往工具池',
+        'gateway.audit.clearFilters': '清空筛选',
         'gateway.config.title': '当前生效配置',
         'gateway.config.revision': '配置版本 revision {revision}',
         'gateway.config.group.basic': '基础',
@@ -343,6 +366,21 @@
         'gateway.overview.stability.none': 'No session data yet',
         'gateway.overview.capOn': 'available',
         'gateway.overview.capOff': 'missing',
+        'gateway.overview.action.pool': 'Open tool pool',
+        'gateway.overview.action.workspaces': 'Manage workspaces',
+        'gateway.overview.action.session': 'Open current session',
+        'gateway.overview.action.audit': 'Open audit',
+        'gateway.overview.action.config': 'Edit config',
+        'gateway.pagination.label': 'Pagination',
+        'gateway.pagination.summary': 'Items {from}–{to} of {total} · page {page}/{pages}',
+        'gateway.pagination.first': 'First page',
+        'gateway.pagination.prev': 'Previous page',
+        'gateway.pagination.next': 'Next page',
+        'gateway.pagination.last': 'Last page',
+        'gateway.pagination.pageSize': 'Per page',
+        'gateway.pagination.sizeOption': '{n} / page',
+        'gateway.pagination.pageAria': 'Page {page}',
+        'gateway.pagination.totalOnly': '{total} items',
         'gateway.ws.empty':
           'This workspace inherits the default tool set; no minimal tool set configured yet.',
         'gateway.ws.inherit': 'Inherit default',
@@ -412,7 +450,11 @@
         'gateway.pool.search': 'Search tool name / plugin / tag',
         'gateway.pool.filterState': 'State filter',
         'gateway.pool.all': 'All',
-        'gateway.pool.pagination': 'Client filter on loaded rows only · showing {shown}/{total}',
+        'gateway.pool.pagination': '{total} tools',
+        'gateway.pool.openAudit': 'Open audit events',
+        'gateway.pool.openWorkspaces': 'Workspace policies',
+        'gateway.pool.audit': 'Audit',
+        'gateway.pool.pickSession': 'Use session {idx} to explain / unlock',
         'gateway.pool.col.name': 'Name',
         'gateway.pool.col.state': 'State',
         'gateway.pool.col.tags': 'Tags',
@@ -449,6 +491,8 @@
         'gateway.explain.blocked': 'blocked',
         'gateway.explain.noSession': 'Select a session before opening tool explain.',
         'gateway.session.title': 'Current session',
+        'gateway.session.openPool': 'Open tool pool',
+        'gateway.session.openWorkspaces': 'Manage workspaces',
         'gateway.session.none':
           'No sessions yet. Start a conversation to inspect visible tools and decisions.',
         'gateway.session.workspace': 'Workspace',
@@ -479,6 +523,8 @@
         'gateway.audit.col.detail': 'Detail',
         'gateway.audit.note': 'Sanitized fields only (no message text, paths or agentId).',
         'gateway.audit.empty': 'No audit events.',
+        'gateway.audit.openPool': 'Open tool pool',
+        'gateway.audit.clearFilters': 'Clear filters',
         'gateway.config.title': 'Effective configuration',
         'gateway.config.revision': 'Config revision {revision}',
         'gateway.config.group.basic': 'Basic',
@@ -782,6 +828,58 @@
         status: 0,
       }
     }
+    // src/client/pagination.ts
+    /**
+     * v1.15：列表面板分页纯函数（与 React 无关，便于单测）。
+     * 页码从 1 开始；空列表始终返回 page=1 / pageCount=1，避免 UI 出现第 0 页。
+     */
+    /** 可选的每页条数（客户端缓存上限 500，因此不提供超过 100 的选项）。 */
+    var PAGE_SIZES = [20, 50, 100]
+    function normalizePageSize(value) {
+      if (!Number.isFinite(value)) return 20
+      const size = Math.trunc(value)
+      if (size < 1) return 20
+      return Math.min(500, size)
+    }
+    function pageCountOf(total, pageSize) {
+      const size = normalizePageSize(pageSize)
+      return Math.max(
+        1,
+        Math.ceil((Number.isFinite(total) && total > 0 ? Math.trunc(total) : 0) / size),
+      )
+    }
+    function clampPage(page, pageCount) {
+      const max = Math.max(1, Number.isFinite(pageCount) ? Math.trunc(pageCount) : 1)
+      if (!Number.isFinite(page)) return 1
+      return Math.min(max, Math.max(1, Math.trunc(page)))
+    }
+    function paginate(items, page, pageSize) {
+      const size = normalizePageSize(pageSize)
+      const total = items.length
+      const pageCount = pageCountOf(total, size)
+      const current = clampPage(page, pageCount)
+      const start = (current - 1) * size
+      const end = Math.min(total, start + size)
+      return {
+        page: current,
+        pageCount,
+        total,
+        start: total === 0 ? 0 : start,
+        end,
+        items: total === 0 ? [] : items.slice(start, end),
+      }
+    }
+    /** 生成页码窗口（最多 5 个连续页码，始终贴近首尾与当前页）。 */
+    function pageWindow(page, pageCount, radius = 2) {
+      const max = Math.max(1, Number.isFinite(pageCount) ? Math.trunc(pageCount) : 1)
+      const current = clampPage(page, max)
+      const span = Math.max(0, Math.trunc(radius)) * 2 + 1
+      if (max <= span) return Array.from({ length: max }, (_, i) => i + 1)
+      let start = Math.max(1, current - Math.trunc(span / 2))
+      const end = Math.min(max, start + span - 1)
+      start = Math.max(1, end - span + 1)
+      return Array.from({ length: end - start + 1 }, (_, i) => start + i)
+    }
     // src/client/ui.ts
     /** 通用 UI 基元 + 宿主主题语义 token 样式（由 client.js 的 meta.stylesheets 安装，不手工写 DOM 样式）。 */
     function Badge(props) {
@@ -889,6 +987,110 @@
           className: `tg-progress-fill${props.warn || ratio >= 0.8 ? ' tg-progress-fill--warn' : ''}`,
           style: { width: `${pct}%` },
         }),
+      )
+    }
+    /** v1.15：统一分页条（页码窗口 + 首末页 + 每页条数），用于工具池 / 审计等长列表。 */
+    function Pagination(props) {
+      if (props.total <= 0) return null
+      const size = normalizePageSize(props.pageSize)
+      const pageCount = Math.max(1, Math.trunc(props.pageCount))
+      const page = Math.min(pageCount, Math.max(1, Math.trunc(props.page)))
+      const from = (page - 1) * size + 1
+      const to = Math.min(props.total, page * size)
+      const go = (target) => {
+        const next = Math.min(pageCount, Math.max(1, Math.trunc(target)))
+        if (props.disabled || next === page) return
+        props.onPageChange(next)
+      }
+      const pages = pageWindow(page, pageCount)
+      const sizes = props.pageSizes && props.pageSizes.length > 0 ? props.pageSizes : PAGE_SIZES
+      const stepButton = (key, label, glyph, target, disabled) =>
+        h(
+          'button',
+          {
+            key,
+            type: 'button',
+            className: 'tg-btn tg-btn--default tg-pager-btn',
+            'aria-label': label,
+            title: label,
+            disabled: props.disabled || disabled,
+            onClick: () => go(target),
+          },
+          glyph,
+        )
+      return h(
+        'nav',
+        {
+          className: 'tg-pager',
+          'aria-label': t('gateway.pagination.label'),
+        },
+        h(
+          'span',
+          { className: 'tg-pager-info' },
+          t('gateway.pagination.summary', {
+            from,
+            to,
+            total: props.total,
+            page,
+            pages: pageCount,
+          }),
+        ),
+        h(
+          'div',
+          { className: 'tg-pager-controls' },
+          props.onPageSizeChange
+            ? h(
+                'label',
+                { className: 'tg-pager-size' },
+                h('span', { className: 'tg-pager-size-label' }, t('gateway.pagination.pageSize')),
+                h(
+                  'select',
+                  {
+                    className: 'tg-select tg-pager-select',
+                    'aria-label': t('gateway.pagination.pageSize'),
+                    value: String(size),
+                    onChange: (ev) => {
+                      const next = normalizePageSize(Number(ev.target.value))
+                      if (next !== size) props.onPageSizeChange?.(next)
+                    },
+                  },
+                  sizes.map((n) =>
+                    h(
+                      'option',
+                      {
+                        key: String(n),
+                        value: String(n),
+                      },
+                      t('gateway.pagination.sizeOption', { n }),
+                    ),
+                  ),
+                ),
+              )
+            : null,
+          h(
+            'div',
+            { className: 'tg-pager-pages' },
+            stepButton('first', t('gateway.pagination.first'), '«', 1, page <= 1),
+            stepButton('prev', t('gateway.pagination.prev'), '‹', page - 1, page <= 1),
+            pages.map((p) =>
+              h(
+                'button',
+                {
+                  key: `p-${p}`,
+                  type: 'button',
+                  className: `tg-btn tg-pager-btn${p === page ? ' tg-pager-btn--current' : ' tg-btn--default'}`,
+                  'aria-label': t('gateway.pagination.pageAria', { page: p }),
+                  'aria-current': p === page ? 'page' : void 0,
+                  disabled: props.disabled,
+                  onClick: () => go(p),
+                },
+                String(p),
+              ),
+            ),
+            stepButton('next', t('gateway.pagination.next'), '›', page + 1, page >= pageCount),
+            stepButton('last', t('gateway.pagination.last'), '»', pageCount, page >= pageCount),
+          ),
+        ),
       )
     }
     var FOCUSABLE_SELECTOR =
@@ -1118,7 +1320,7 @@
      * 由 ModuleLoader `meta.stylesheets` 安装，随插件卸载/更新自动替换，不再手工创建 <style> 元素。
      */
     var PANEL_CSS = `
-.tg-root { width: 100%; min-width: 0; max-width: 1200px; margin: 0 auto; padding: 16px 24px 88px; box-sizing: border-box; color: var(--dsw-alias-label-primary, CanvasText); font-size: 14px; line-height: 1.5; }
+.tg-root { width: 100%; min-width: 0; max-width: 1200px; margin: 0 auto; padding: 16px 24px 88px; box-sizing: border-box; flex: 1 1 auto; align-self: stretch; height: 100%; max-height: 100%; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; color: var(--dsw-alias-label-primary, CanvasText); font-size: 14px; line-height: 1.5; }
 .tg-root *, .tg-overlay *, .tg-drawer-overlay * { box-sizing: border-box; }
 .tg-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .tg-title { font-size: 20px; line-height: 28px; font-weight: 600; margin: 0 8px 0 0; }
@@ -1127,7 +1329,7 @@
 .tg-select, .tg-input, .tg-textarea { background: var(--dsw-alias-bg-layer-1, Canvas); color: var(--dsw-alias-label-primary, CanvasText); border: 0.5px solid var(--dsw-alias-border-l3, GrayText); border-radius: var(--dsw-radius-md, 12px); padding: 6px 10px; font: inherit; min-height: 32px; max-width: 100%; }
 .tg-textarea { min-height: 80px; resize: vertical; }
 .tg-input--invalid { border-color: var(--dsw-alias-state-error-primary); border-width: 1px; }
-.tg-input:focus-visible, .tg-select:focus-visible, .tg-textarea:focus-visible, .tg-btn:focus-visible, .tg-tab:focus-visible, .tg-iconbtn:focus-visible, .tg-row:focus-visible, .tg-group:focus-visible, .tg-ws-pill:focus-visible, .tg-seg-btn:focus-visible, .tg-scope summary:focus-visible, .tg-vrow:focus-visible, .tg-chip input:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
+.tg-input:focus-visible, .tg-select:focus-visible, .tg-textarea:focus-visible, .tg-btn:focus-visible, .tg-tab:focus-visible, .tg-iconbtn:focus-visible, .tg-row:focus-visible, .tg-group:focus-visible, .tg-ws-pill:focus-visible, .tg-seg-btn:focus-visible, .tg-scope summary:focus-visible, .tg-vrow:focus-visible, .tg-chip input:focus-visible, .tg-table-wrap:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
 .tg-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .tg-inline-note { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary, GrayText); margin: 4px 0 0; }
 .tg-card { background: var(--dsw-alias-card-fill, Canvas); color: var(--dsw-alias-label-primary, CanvasText); border: 0.5px solid var(--dsw-alias-border-l4, GrayText); border-radius: var(--dsw-radius-xl, 20px); padding: 14px 16px; margin-bottom: 12px; }
@@ -1136,8 +1338,8 @@
 .tg-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
 .tg-kv { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; font-size: 13px; line-height: 20px; }
 .tg-kv-k { color: var(--dsw-alias-label-tertiary, GrayText); }
-.tg-kv-v { font-variant-numeric: tabular-nums; text-align: right; }
-.tg-badge { display: inline-flex; align-items: center; gap: 2px; padding: 1px 8px; border-radius: 999px; corner-shape: round; font-size: 12px; line-height: 18px; border: 1px solid currentColor; white-space: nowrap; }
+.tg-kv-v { font-variant-numeric: tabular-nums; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+.tg-badge { display: inline-flex; align-items: center; gap: 2px; padding: 1px 8px; border-radius: 999px; corner-shape: round; font-size: 12px; line-height: 18px; border: 1px solid currentColor; white-space: normal; overflow-wrap: anywhere; text-align: left; max-width: 100%; }
 .tg-badge--success { color: var(--dsw-alias-state-success-primary); }
 .tg-badge--warning { color: var(--dsw-alias-state-warn-label, var(--dsw-alias-state-warn-primary)); }
 .tg-badge--danger { color: var(--dsw-alias-state-error-primary); }
@@ -1162,10 +1364,20 @@
 .tg-progress { height: 8px; border-radius: 999px; corner-shape: round; background: var(--dsw-alias-bg-skeleton); overflow: hidden; }
 .tg-progress-fill { height: 100%; background: var(--dsw-alias-state-success-primary); transition: width 0.2s ease; }
 .tg-progress-fill--warn { background: var(--dsw-alias-state-warn-primary); }
-.tg-table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; }
+.tg-table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 13px; line-height: 20px; }
 .tg-table th, .tg-table td { text-align: left; padding: 6px 8px; border-bottom: 0.5px solid var(--dsw-alias-border-l2, GrayText); vertical-align: top; }
 .tg-table th { color: var(--dsw-alias-label-tertiary, GrayText); font-weight: 500; white-space: nowrap; }
-.tg-table-wrap { overflow-x: auto; }
+.tg-table td { overflow-wrap: break-word; }
+.tg-cell-wrap { overflow-wrap: anywhere; word-break: break-word; }
+.tg-table-wrap { overflow-x: auto; max-width: 100%; overscroll-behavior-x: contain; }
+.tg-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 10px; padding-top: 8px; border-top: 0.5px solid var(--dsw-alias-border-l2, GrayText); }
+.tg-pager-info { color: var(--dsw-alias-label-tertiary, GrayText); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.tg-pager-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tg-pager-size { display: inline-flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-tertiary, GrayText); font-size: 12px; line-height: 18px; }
+.tg-pager-select { min-height: 28px; padding: 2px 6px; font-size: 12px; line-height: 18px; border-radius: var(--dsw-radius-sm, 8px); }
+.tg-pager-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.tg-pager-btn { min-width: 28px; justify-content: center; padding: 3px 8px; font-variant-numeric: tabular-nums; }
+.tg-pager-btn--current { background: var(--dsw-alias-interactive-bg-active); border-color: var(--dsw-alias-state-business-primary); color: var(--dsw-alias-label-primary, CanvasText); font-weight: 600; }
 .tg-row-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .tg-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 .tg-overlay, .tg-drawer-overlay { position: fixed; inset: 0; background: var(--dsw-alias-bg-mask-1); z-index: 1000; display: flex; align-items: center; justify-content: center; }
@@ -1236,6 +1448,8 @@
   .tg-title { font-size: 18px; line-height: 26px; }
   .tg-savebar { padding: 8px; }
   .tg-btn { min-height: 36px; }
+  .tg-pager-btn { min-height: 36px; min-width: 36px; }
+  .tg-pager-select { min-height: 36px; }
   .tg-iconbtn { min-height: 36px; min-width: 36px; }
   .tg-seg-btn { min-height: 32px; }
   .tg-ws-pill { min-height: 32px; }
@@ -1246,6 +1460,9 @@
   .tg-vrow-tokens { display: none; }
   .tg-modal { width: 96vw; }
   .tg-drawer { width: 100vw; border-radius: 0; }
+  .tg-pager { flex-direction: column; align-items: stretch; }
+  .tg-pager-controls { justify-content: space-between; }
+  .tg-pager-select { min-height: 36px; }
   .tg-toast-host { left: 8px; right: 8px; bottom: 8px; }
   .tg-toast { max-width: none; }
 }
@@ -1304,6 +1521,17 @@
     }
     function OverviewPage(props) {
       const { status, refreshKey } = props
+      const navButton = (tab, labelKey) =>
+        props.onNavigate
+          ? h(
+              Button,
+              {
+                variant: 'ghost',
+                onClick: () => props.onNavigate?.(tab),
+              },
+              t(labelKey),
+            )
+          : void 0
       const [cfg, setCfg] = useS(null)
       const [cfgErr, setCfgErr] = useS(null)
       const [retryIn, setRetryIn] = useS(0)
@@ -1381,7 +1609,10 @@
           { className: 'tg-grid' },
           h(
             Card,
-            { title: t('gateway.overview.caps') },
+            {
+              title: t('gateway.overview.caps'),
+              actions: navButton('config', 'gateway.overview.action.config'),
+            },
             h(
               'div',
               { className: 'tg-kv' },
@@ -1442,7 +1673,10 @@
           ),
           h(
             Card,
-            { title: t('gateway.overview.pool') },
+            {
+              title: t('gateway.overview.pool'),
+              actions: navButton('pool', 'gateway.overview.action.pool'),
+            },
             h(
               'div',
               { className: 'tg-kv' },
@@ -1503,7 +1737,10 @@
           ),
           h(
             Card,
-            { title: t('gateway.overview.workspaces') },
+            {
+              title: t('gateway.overview.workspaces'),
+              actions: navButton('workspaces', 'gateway.overview.action.workspaces'),
+            },
             h(
               'div',
               { className: 'tg-kv' },
@@ -1531,7 +1768,10 @@
           ),
           h(
             Card,
-            { title: t('gateway.overview.budget') },
+            {
+              title: t('gateway.overview.budget'),
+              actions: navButton('session', 'gateway.overview.action.session'),
+            },
             session
               ? [
                   h(
@@ -1604,7 +1844,10 @@
           ),
           h(
             Card,
-            { title: t('gateway.overview.stability') },
+            {
+              title: t('gateway.overview.stability'),
+              actions: navButton('audit', 'gateway.overview.action.audit'),
+            },
             session
               ? [
                   h(
@@ -3369,6 +3612,28 @@
               actions: h(
                 'div',
                 { className: 'tg-row-actions' },
+                props.onNavigate
+                  ? h(
+                      Button,
+                      {
+                        key: 'pool',
+                        variant: 'ghost',
+                        onClick: () => props.onNavigate?.('pool'),
+                      },
+                      t('gateway.session.openPool'),
+                    )
+                  : null,
+                props.onNavigate
+                  ? h(
+                      Button,
+                      {
+                        key: 'session',
+                        variant: 'ghost',
+                        onClick: () => props.onNavigate?.('session'),
+                      },
+                      t('gateway.overview.action.session'),
+                    )
+                  : null,
                 dirty
                   ? h(
                       Badge,
@@ -3770,8 +4035,7 @@
       )
     }
     // src/client/pages/Pool.ts
-    /** 工具池页：搜索 / 状态筛选 / 分页加载 / 行操作（解锁、禁用、取消禁用、为什么）。 */
-    var PAGE_SIZE = 100
+    /** 工具池页：搜索 / 状态筛选 / 分页 / 行操作（解锁、禁用、取消禁用、为什么、审计联动）。 */
     var STATE_ORDER = ['active', 'manual', 'suspended', 'denied', 'absent']
     function stateKind(state) {
       if (state === 'active') return 'success'
@@ -3785,7 +4049,8 @@
       const [error, setError] = useS(null)
       const [q, setQ] = useS('')
       const [stateFilter, setStateFilter] = useS('')
-      const [shown, setShown] = useS(PAGE_SIZE)
+      const [page, setPage] = useS(1)
+      const [pageSize, setPageSize] = useS(20)
       const [localKey, setLocalKey] = useS(0)
       const [busy, setBusy] = useS(null)
       const [confirm, setConfirm] = useS(null)
@@ -3820,9 +4085,13 @@
               e.tags.some((tag) => tag.toLowerCase().includes(needle))
             )
           })
-          .sort((a, b) => a.name.localeCompare(b.name))
+          .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
       }, [entries, q, stateFilter])
-      const visible = filtered.slice(0, shown)
+      const slice = useM(() => paginate(filtered, page, pageSize), [filtered, page, pageSize])
+      const visible = slice.items
+      useE(() => {
+        if (page !== slice.page) setPage(slice.page)
+      }, [page, slice.page])
       const refresh = () => setLocalKey((k) => k + 1)
       const closeDrawer = () => {
         requestSeq.current += 1
@@ -3968,7 +4237,36 @@
         null,
         h(
           Card,
-          { title: t('gateway.tab.pool') },
+          {
+            title: t('gateway.tab.pool'),
+            actions:
+              props.onOpenAudit || props.onOpenWorkspaces
+                ? [
+                    props.onOpenWorkspaces
+                      ? h(
+                          Button,
+                          {
+                            key: 'ws',
+                            variant: 'ghost',
+                            onClick: props.onOpenWorkspaces,
+                          },
+                          t('gateway.pool.openWorkspaces'),
+                        )
+                      : null,
+                    props.onOpenAudit
+                      ? h(
+                          Button,
+                          {
+                            key: 'audit',
+                            variant: 'ghost',
+                            onClick: () => props.onOpenAudit?.(),
+                          },
+                          t('gateway.pool.openAudit'),
+                        )
+                      : null,
+                  ]
+                : void 0,
+          },
           h(
             'div',
             { className: 'tg-toolbar' },
@@ -3980,7 +4278,7 @@
               value: q,
               onChange: (ev) => {
                 setQ(ev.target.value)
-                setShown(PAGE_SIZE)
+                setPage(1)
               },
             }),
             h(
@@ -3991,7 +4289,7 @@
                 value: stateFilter,
                 onChange: (ev) => {
                   setStateFilter(ev.target.value)
-                  setShown(PAGE_SIZE)
+                  setPage(1)
                 },
               },
               h(
@@ -4016,14 +4314,25 @@
             h(
               'span',
               { className: 'tg-muted' },
-              t('gateway.pool.pagination', {
-                shown: visible.length,
-                total: filtered.length,
-              }),
+              t('gateway.pagination.totalOnly', { total: filtered.length }),
             ),
           ),
           !props.sessionIdx
-            ? h('p', { className: 'tg-muted' }, t('gateway.pool.needSession'))
+            ? h(
+                'div',
+                { className: 'tg-toolbar' },
+                h('span', { className: 'tg-muted' }, t('gateway.pool.needSession')),
+                props.defaultSessionIdx && props.onPickSession
+                  ? h(
+                      Button,
+                      {
+                        variant: 'default',
+                        onClick: props.onPickSession,
+                      },
+                      t('gateway.pool.pickSession', { idx: props.defaultSessionIdx }),
+                    )
+                  : null,
+              )
             : null,
           error
             ? h(ErrorBox, {
@@ -4037,7 +4346,12 @@
               ? h(Empty, { text: t('gateway.pool.empty') })
               : h(
                   'div',
-                  { className: 'tg-table-wrap' },
+                  {
+                    className: 'tg-table-wrap',
+                    tabIndex: 0,
+                    role: 'region',
+                    'aria-label': t('gateway.tab.pool'),
+                  },
                   h(
                     'table',
                     { className: 'tg-table' },
@@ -4084,7 +4398,7 @@
                           h(
                             'td',
                             null,
-                            h('strong', null, e.name),
+                            h('strong', { title: e.name }, e.name),
                             e.managed
                               ? null
                               : h(
@@ -4108,7 +4422,11 @@
                               t(`gateway.pool.state.${e.state}`),
                             ),
                           ),
-                          h('td', null, e.tags.length > 0 ? e.tags.join(', ') : '—'),
+                          h(
+                            'td',
+                            { title: e.tags.length > 0 ? e.tags.join(', ') : void 0 },
+                            e.tags.length > 0 ? e.tags.join(', ') : '—',
+                          ),
                           h('td', null, e.tokens === null ? '—' : String(e.tokens)),
                           h(
                             'td',
@@ -4136,6 +4454,17 @@
                                 },
                                 t('gateway.action.why'),
                               ),
+                              props.onOpenAudit
+                                ? h(
+                                    Button,
+                                    {
+                                      key: 'audit',
+                                      variant: 'ghost',
+                                      onClick: () => props.onOpenAudit?.(e.name),
+                                    },
+                                    t('gateway.pool.audit'),
+                                  )
+                                : null,
                               e.state !== 'active' && e.state !== 'denied'
                                 ? h(
                                     Button,
@@ -4191,20 +4520,18 @@
                     ),
                   ),
                 ),
-          visible.length < filtered.length
-            ? h(
-                'div',
-                { style: { marginTop: '8px' } },
-                h(
-                  Button,
-                  {
-                    variant: 'default',
-                    onClick: () => setShown((n) => n + PAGE_SIZE),
-                  },
-                  t('gateway.action.loadMore'),
-                ),
-              )
-            : null,
+          h(Pagination, {
+            page: slice.page,
+            pageCount: slice.pageCount,
+            total: filtered.length,
+            pageSize,
+            pageSizes: PAGE_SIZES,
+            onPageChange: setPage,
+            onPageSizeChange: (next) => {
+              setPageSize(next)
+              setPage(1)
+            },
+          }),
         ),
         confirm
           ? h(ConfirmModal, {
@@ -4256,17 +4583,43 @@
           {
             key: n,
             kind: 'muted',
+            title: n,
           },
           n,
         ),
       )
     }
     function SessionPage(props) {
+      const actions = props.onNavigate
+        ? [
+            h(
+              Button,
+              {
+                key: 'pool',
+                variant: 'ghost',
+                onClick: () => props.onNavigate?.('pool'),
+              },
+              t('gateway.session.openPool'),
+            ),
+            h(
+              Button,
+              {
+                key: 'workspaces',
+                variant: 'ghost',
+                onClick: () => props.onNavigate?.('workspaces'),
+              },
+              t('gateway.session.openWorkspaces'),
+            ),
+          ]
+        : void 0
       const s = props.status.session
       if (!s)
         return h(
           Card,
-          { title: t('gateway.session.title') },
+          {
+            title: t('gateway.session.title'),
+            actions,
+          },
           h(Empty, { text: t('gateway.session.none') }),
         )
       const ws = s.workspace
@@ -4275,7 +4628,10 @@
         null,
         h(
           Card,
-          { title: t('gateway.session.title') },
+          {
+            title: t('gateway.session.title'),
+            actions,
+          },
           h(
             'div',
             {
@@ -4446,17 +4802,20 @@
       )
     }
     // src/client/pages/Audit.ts
-    /** 审计页：最近事件表（类型前缀 / 工具过滤），仅展示脱敏字段。 */
+    /** 审计页：最近事件表（类型前缀 / 工具过滤 / 分页），仅展示脱敏字段。 */
+    var AUDIT_FETCH_LIMIT = 500
     function AuditPage(props) {
       const [kind, setKind] = useS('')
-      const [tool, setTool] = useS('')
+      const [tool, setTool] = useS(props.initialTool ?? '')
       const [events, setEvents] = useS(null)
       const [error, setError] = useS(null)
       const [localKey, setLocalKey] = useS(0)
+      const [page, setPage] = useS(1)
+      const [pageSize, setPageSize] = useS(20)
       useE(() => {
         const ctrl = new AbortController()
         const timer = setTimeout(() => {
-          const params = new URLSearchParams({ limit: '200' })
+          const params = new URLSearchParams({ limit: String(AUDIT_FETCH_LIMIT) })
           if (kind.trim() !== '') params.set('kind', kind.trim())
           apiGet(`${API.audit}?${params.toString()}`, { signal: ctrl.signal })
             .then((list) => {
@@ -4472,17 +4831,43 @@
           ctrl.abort()
         }
       }, [props.refreshKey, kind, localKey])
-      const filtered = (events ?? []).filter((ev) =>
-        tool.trim() === ''
-          ? true
-          : (ev.tool ?? '').toLowerCase().includes(tool.trim().toLowerCase()),
+      const filtered = useM(
+        () =>
+          (events ?? []).filter((ev) =>
+            tool.trim() === ''
+              ? true
+              : (ev.tool ?? '').toLowerCase().includes(tool.trim().toLowerCase()),
+          ),
+        [events, tool],
       )
+      const slice = useM(() => paginate(filtered, page, pageSize), [filtered, page, pageSize])
+      useE(() => {
+        if (page !== slice.page) setPage(slice.page)
+      }, [page, slice.page])
+      const hasFilters = kind.trim() !== '' || tool.trim() !== ''
+      const clearFilters = () => {
+        setKind('')
+        setTool('')
+        setPage(1)
+      }
       return h(
         'div',
         null,
         h(
           Card,
-          { title: t('gateway.audit.title') },
+          {
+            title: t('gateway.audit.title'),
+            actions: props.onOpenPool
+              ? h(
+                  Button,
+                  {
+                    variant: 'ghost',
+                    onClick: props.onOpenPool,
+                  },
+                  t('gateway.audit.openPool'),
+                )
+              : void 0,
+          },
           h(
             'div',
             { className: 'tg-toolbar' },
@@ -4491,26 +4876,46 @@
               placeholder: t('gateway.audit.filterKind'),
               'aria-label': t('gateway.audit.filterKind'),
               value: kind,
-              onChange: (ev) => setKind(ev.target.value),
+              onChange: (ev) => {
+                setKind(ev.target.value)
+                setPage(1)
+              },
             }),
             h('input', {
               className: 'tg-input',
               placeholder: t('gateway.audit.filterTool'),
               'aria-label': t('gateway.audit.filterTool'),
               value: tool,
-              onChange: (ev) => setTool(ev.target.value),
+              onChange: (ev) => {
+                setTool(ev.target.value)
+                setPage(1)
+              },
             }),
             h(
-              'button',
+              Button,
               {
-                type: 'button',
-                className: 'tg-btn tg-btn--default',
+                variant: 'default',
                 onClick: () => setLocalKey((k) => k + 1),
               },
               t('gateway.nav.refresh'),
             ),
-            h('span', { className: 'tg-muted' }, t('gateway.audit.note')),
+            hasFilters
+              ? h(
+                  Button,
+                  {
+                    variant: 'ghost',
+                    onClick: clearFilters,
+                  },
+                  t('gateway.audit.clearFilters'),
+                )
+              : null,
+            h(
+              'span',
+              { className: 'tg-muted' },
+              t('gateway.pagination.totalOnly', { total: filtered.length }),
+            ),
           ),
+          h('p', { className: 'tg-inline-note' }, t('gateway.audit.note')),
           error
             ? h(ErrorBox, {
                 code: error,
@@ -4523,7 +4928,12 @@
               ? h(Empty, { text: t('gateway.audit.empty') })
               : h(
                   'div',
-                  { className: 'tg-table-wrap' },
+                  {
+                    className: 'tg-table-wrap',
+                    tabIndex: 0,
+                    role: 'region',
+                    'aria-label': t('gateway.audit.title'),
+                  },
                   h(
                     'table',
                     { className: 'tg-table' },
@@ -4545,30 +4955,46 @@
                     h(
                       'tbody',
                       null,
-                      filtered.map((ev, i) =>
-                        h(
+                      slice.items.map((ev, i) => {
+                        const detail = ev.detail
+                          ? Object.entries(ev.detail)
+                              .map(([k, v]) => `${k}=${String(v)}`)
+                              .join(' ')
+                          : '—'
+                        return h(
                           'tr',
-                          { key: `${ev.ts}-${i}` },
-                          h('td', null, new Date(ev.ts).toLocaleTimeString()),
+                          { key: `${ev.ts}-${(slice.start + i).toString()}` },
+                          h('td', null, new Date(ev.ts).toLocaleString()),
                           h('td', null, ev.kind),
                           h('td', null, ev.actor),
-                          h('td', null, ev.tool ?? '—'),
+                          h('td', { title: ev.tool }, ev.tool ?? '—'),
                           h('td', null, ev.reasonCode ?? '—'),
-                          h('td', null, ev.workspace ?? '—'),
+                          h('td', { title: ev.workspace }, ev.workspace ?? '—'),
                           h(
                             'td',
-                            null,
-                            ev.detail
-                              ? Object.entries(ev.detail)
-                                  .map(([k, v]) => `${k}=${String(v)}`)
-                                  .join(' ')
-                              : '—',
+                            {
+                              className: 'tg-cell-wrap',
+                              title: detail,
+                            },
+                            detail,
                           ),
-                        ),
-                      ),
+                        )
+                      }),
                     ),
                   ),
                 ),
+          h(Pagination, {
+            page: slice.page,
+            pageCount: slice.pageCount,
+            total: filtered.length,
+            pageSize,
+            pageSizes: PAGE_SIZES,
+            onPageChange: setPage,
+            onPageSizeChange: (next) => {
+              setPageSize(next)
+              setPage(1)
+            },
+          }),
         ),
       )
     }
@@ -5036,7 +5462,7 @@
         : []
       const filteredNames = pool
         .map((p) => p.name)
-        .sort((a, b) => a.localeCompare(b))
+        .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
         .filter(
           (n) =>
             baseQuery.trim() === '' || n.toLowerCase().includes(baseQuery.trim().toLowerCase()),
@@ -5423,6 +5849,7 @@
       const [tick, setTick] = useS(0)
       const [reloadKey, setReloadKey] = useS(0)
       const [tab, setTab] = useS('overview')
+      const [auditSeed, setAuditSeed] = useS({ nonce: 0 })
       const [sessionIdx, setSessionIdx] = useS('')
       const [toast, setToast] = useS(null)
       const [refreshing, setRefreshing] = useS(false)
@@ -5536,6 +5963,22 @@
         setReloadKey((k) => k + 1)
         setTick((v) => v + 1)
       }
+      const goTab = (id) => {
+        if (id === tab) return
+        if (id === 'audit')
+          setAuditSeed((prev) => ({
+            tool: void 0,
+            nonce: prev.nonce + 1,
+          }))
+        setTab(id)
+      }
+      const openAudit = (tool) => {
+        setAuditSeed((prev) => ({
+          tool,
+          nonce: prev.nonce + 1,
+        }))
+        setTab('audit')
+      }
       const onTabKeyDown = (ev, current) => {
         const idx = TABS.indexOf(current)
         let next = -1
@@ -5546,7 +5989,7 @@
         if (next < 0) return
         ev.preventDefault()
         const id = TABS[next]
-        setTab(id)
+        goTab(id)
         const el = typeof document !== 'undefined' ? document.getElementById(`tg-tab-${id}`) : null
         if (el) el.focus()
       }
@@ -5575,6 +6018,7 @@
           liveRef.current.text = text
         }
       }
+      const defaultSessionIdx = status?.sessions[0]?.index ?? ''
       let content
       if (!status)
         content = error
@@ -5587,21 +6031,37 @@
         content = h(OverviewPage, {
           status,
           refreshKey: tick,
+          onNavigate: (next) => goTab(next),
         })
       else if (tab === 'workspaces')
         content = h(WorkspacesPage, {
           refreshKey: tick,
           status,
           notify,
+          onNavigate: (next) => goTab(next),
         })
       else if (tab === 'pool')
         content = h(PoolPage, {
           refreshKey: tick,
           sessionIdx,
+          defaultSessionIdx,
+          onPickSession: defaultSessionIdx !== '' ? () => setSessionIdx(defaultSessionIdx) : void 0,
+          onOpenAudit: (tool) => openAudit(tool),
+          onOpenWorkspaces: () => goTab('workspaces'),
           notify,
         })
-      else if (tab === 'session') content = h(SessionPage, { status })
-      else if (tab === 'audit') content = h(AuditPage, { refreshKey: tick })
+      else if (tab === 'session')
+        content = h(SessionPage, {
+          status,
+          onNavigate: (next) => goTab(next),
+        })
+      else if (tab === 'audit')
+        content = h(AuditPage, {
+          key: `audit-${auditSeed.nonce}`,
+          refreshKey: tick,
+          initialTool: auditSeed.tool,
+          onOpenPool: () => goTab('pool'),
+        })
       else
         content = h(ConfigPage, {
           refreshKey: tick,
@@ -5739,7 +6199,7 @@
                 'aria-selected': tab === id ? 'true' : 'false',
                 'aria-controls': `tg-panel-${id}`,
                 tabIndex: tab === id ? 0 : -1,
-                onClick: () => setTab(id),
+                onClick: () => goTab(id),
                 onKeyDown: (ev) => onTabKeyDown(ev, id),
               },
               t(`gateway.tab.${id}`),

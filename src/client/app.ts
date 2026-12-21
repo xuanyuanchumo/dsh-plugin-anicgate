@@ -21,6 +21,7 @@ export function App(): ReactElement {
   const [tick, setTick] = useS(0)
   const [reloadKey, setReloadKey] = useS(0)
   const [tab, setTab] = useS<TabId>('overview')
+  const [auditSeed, setAuditSeed] = useS<{ tool?: string; nonce: number }>({ nonce: 0 })
   const [sessionIdx, setSessionIdx] = useS('')
   const [toast, setToast] = useS<ToastMessage | null>(null)
   const [refreshing, setRefreshing] = useS(false)
@@ -140,6 +141,17 @@ export function App(): ReactElement {
     setTick((v) => v + 1)
   }
 
+  const goTab = (id: TabId): void => {
+    if (id === tab) return
+    if (id === 'audit') setAuditSeed((prev) => ({ tool: undefined, nonce: prev.nonce + 1 }))
+    setTab(id)
+  }
+
+  const openAudit = (tool?: string): void => {
+    setAuditSeed((prev) => ({ tool, nonce: prev.nonce + 1 }))
+    setTab('audit')
+  }
+
   const onTabKeyDown = (ev: { key: string; preventDefault: () => void }, current: TabId): void => {
     const idx = TABS.indexOf(current)
     let next = -1
@@ -150,7 +162,7 @@ export function App(): ReactElement {
     if (next < 0) return
     ev.preventDefault()
     const id = TABS[next] as TabId
-    setTab(id)
+    goTab(id)
     const el = typeof document !== 'undefined' ? document.getElementById(`tg-tab-${id}`) : null
     if (el) el.focus()
   }
@@ -178,16 +190,47 @@ export function App(): ReactElement {
     }
   }
 
+  const defaultSessionIdx = status?.sessions[0]?.index ?? ''
   let content: unknown
   if (!status) {
     content = error
       ? h(ErrorBox, { code: error, onRetry: manualRefresh })
       : h(Skeleton, { cards: 4 })
-  } else if (tab === 'overview') content = h(OverviewPage, { status, refreshKey: tick })
-  else if (tab === 'workspaces') content = h(WorkspacesPage, { refreshKey: tick, status, notify })
-  else if (tab === 'pool') content = h(PoolPage, { refreshKey: tick, sessionIdx, notify })
-  else if (tab === 'session') content = h(SessionPage, { status })
-  else if (tab === 'audit') content = h(AuditPage, { refreshKey: tick })
+  } else if (tab === 'overview')
+    content = h(OverviewPage, {
+      status,
+      refreshKey: tick,
+      onNavigate: (next: 'workspaces' | 'pool' | 'session' | 'audit' | 'config') => goTab(next),
+    })
+  else if (tab === 'workspaces')
+    content = h(WorkspacesPage, {
+      refreshKey: tick,
+      status,
+      notify,
+      onNavigate: (next: 'pool' | 'session') => goTab(next),
+    })
+  else if (tab === 'pool')
+    content = h(PoolPage, {
+      refreshKey: tick,
+      sessionIdx,
+      defaultSessionIdx,
+      onPickSession: defaultSessionIdx !== '' ? () => setSessionIdx(defaultSessionIdx) : undefined,
+      onOpenAudit: (tool?: string) => openAudit(tool),
+      onOpenWorkspaces: () => goTab('workspaces'),
+      notify,
+    })
+  else if (tab === 'session')
+    content = h(SessionPage, {
+      status,
+      onNavigate: (next: 'pool' | 'workspaces') => goTab(next),
+    })
+  else if (tab === 'audit')
+    content = h(AuditPage, {
+      key: `audit-${auditSeed.nonce}`,
+      refreshKey: tick,
+      initialTool: auditSeed.tool,
+      onOpenPool: () => goTab('pool'),
+    })
   else content = h(ConfigPage, { refreshKey: tick, notify })
 
   return h(
@@ -294,7 +337,7 @@ export function App(): ReactElement {
             'aria-selected': tab === id ? 'true' : 'false',
             'aria-controls': `tg-panel-${id}`,
             tabIndex: tab === id ? 0 : -1,
-            onClick: () => setTab(id),
+            onClick: () => goTab(id),
             onKeyDown: (ev: { key: string; preventDefault: () => void }) => onTabKeyDown(ev, id),
           },
           t(`gateway.tab.${id}`),

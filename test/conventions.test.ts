@@ -39,14 +39,43 @@ describe('engineering conventions (static)', () => {
         violations.push(`${rel}: host private package import`)
       if (/\beval\s*\(|\bnew\s+Function\s*\(|dangerouslySetInnerHTML/.test(text))
         violations.push(`${rel}: dynamic code or unsafe HTML sink`)
+      // AL-03：客户端排序必须使用 UTF-16 码元比较，禁用依赖 locale 的 localeCompare。
+      if (/\blocaleCompare\b/.test(text)) violations.push(`${rel}: localeCompare breaks AL-03`)
     }
     expect(violations).toEqual([])
     // 宿主 main 插槽经 display:contents 把 .tg-root 暴露为 flex 主面板的直接 flex item：
     // width:auto + margin:auto 会按各标签内容固有宽度收缩，必须显式 width:100% + min-width:0。
+    // 宿主 centerCol/frame 为固定视口高度且 overflow:hidden，.tg-root 必须自身成为纵向滚动容器。
     const ui = await fs.readFile(join(SRC_ROOT, 'client', 'ui.ts'), 'utf8')
     const rootRule = ui.match(/\.tg-root\s*\{[^}]*\}/)?.[0] ?? ''
     expect(rootRule).toMatch(/\bwidth:\s*100%/)
     expect(rootRule).toMatch(/\bmin-width:\s*0/)
+    expect(rootRule).toMatch(/\bheight:\s*100%/)
+    expect(rootRule).toMatch(/\bmin-height:\s*0/)
+    expect(rootRule).toMatch(/\bflex:\s*1 1 auto/)
+    expect(rootRule).toMatch(/\boverflow-y:\s*auto/)
+    expect(rootRule).toMatch(/\boverscroll-behavior:\s*contain/)
+  })
+
+  it('keeps long tables on shared pagination primitives and cross-tab shortcuts', async () => {
+    const pool = await fs.readFile(join(SRC_ROOT, 'client', 'pages', 'Pool.ts'), 'utf8')
+    const audit = await fs.readFile(join(SRC_ROOT, 'client', 'pages', 'Audit.ts'), 'utf8')
+    const overview = await fs.readFile(join(SRC_ROOT, 'client', 'pages', 'Overview.ts'), 'utf8')
+    const session = await fs.readFile(join(SRC_ROOT, 'client', 'pages', 'Session.ts'), 'utf8')
+    const app = await fs.readFile(join(SRC_ROOT, 'client', 'app.ts'), 'utf8')
+    expect(pool).toContain('Pagination')
+    expect(pool).toContain('paginate(')
+    expect(pool).not.toContain('loadMore')
+    expect(pool).toContain('onOpenAudit')
+    expect(pool).toContain('onPickSession')
+    expect(audit).toContain('Pagination')
+    expect(audit).toContain('AUDIT_FETCH_LIMIT = 500')
+    expect(audit).toContain('initialTool')
+    expect(overview).toContain('onNavigate')
+    expect(session).toContain('onNavigate')
+    expect(app).toContain('openAudit')
+    expect(app).toContain('onPickSession')
+    expect(app).toContain('auditSeed')
   })
 
   it('keeps panel CSS on official theme tokens and host-managed meta stylesheets', async () => {
@@ -88,6 +117,9 @@ describe('engineering conventions (static)', () => {
       if (/font-size:\s*/u.test(body)) expect(body).toMatch(/line-height:\s*/u)
     }
     expect(css).not.toMatch(/\b1px\s+solid\s+var\(--dsw-alias-border-/u)
+    expect(css).toContain('.tg-pager')
+    expect(css).toContain('.tg-pager-btn--current')
+    expect(css).toContain('overflow-wrap: anywhere')
     expect(css).not.toContain('document.createElement')
     expect(ui).not.toContain('ensureStyles')
     expect(ui).not.toContain('STYLE_ID')

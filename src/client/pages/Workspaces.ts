@@ -345,6 +345,7 @@ export function WorkspacesPage(props: {
   refreshKey: number
   status: GatewayStatus
   notify: (kind: ToastMessage['kind'], text: string) => void
+  onNavigate?: (tab: 'pool' | 'session') => void
 }): ReactElement {
   const [list, setList] = useS<WorkspaceSummary[] | null>(null)
   const [listErr, setListErr] = useS<string | null>(null)
@@ -1291,6 +1292,24 @@ export function WorkspacesPage(props: {
           actions: h(
             'div',
             { className: 'tg-row-actions' },
+            props.onNavigate
+              ? h(
+                  Button,
+                  { key: 'pool', variant: 'ghost', onClick: () => props.onNavigate?.('pool') },
+                  t('gateway.session.openPool'),
+                )
+              : null,
+            props.onNavigate
+              ? h(
+                  Button,
+                  {
+                    key: 'session',
+                    variant: 'ghost',
+                    onClick: () => props.onNavigate?.('session'),
+                  },
+                  t('gateway.overview.action.session'),
+                )
+              : null,
             dirty
               ? h(Badge, { key: 'paused', kind: 'warning' }, t('gateway.ws.save.paused'))
               : null,

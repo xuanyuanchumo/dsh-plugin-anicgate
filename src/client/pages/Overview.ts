@@ -24,8 +24,19 @@ function num(v: unknown, fallback: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback
 }
 
-export function OverviewPage(props: { status: GatewayStatus; refreshKey: number }): ReactElement {
+export function OverviewPage(props: {
+  status: GatewayStatus
+  refreshKey: number
+  onNavigate?: (tab: 'workspaces' | 'pool' | 'session' | 'audit' | 'config') => void
+}): ReactElement {
   const { status, refreshKey } = props
+  const navButton = (
+    tab: 'workspaces' | 'pool' | 'session' | 'audit' | 'config',
+    labelKey: string,
+  ): ReactElement | undefined =>
+    props.onNavigate
+      ? h(Button, { variant: 'ghost', onClick: () => props.onNavigate?.(tab) }, t(labelKey))
+      : undefined
   const [cfg, setCfg] = useS<ConfigEnvelope | null>(null)
   const [cfgErr, setCfgErr] = useS<string | null>(null)
   const [retryIn, setRetryIn] = useS<number>(0)
@@ -100,7 +111,10 @@ export function OverviewPage(props: { status: GatewayStatus; refreshKey: number 
       { className: 'tg-grid' },
       h(
         Card,
-        { title: t('gateway.overview.caps') },
+        {
+          title: t('gateway.overview.caps'),
+          actions: navButton('config', 'gateway.overview.action.config'),
+        },
         h(
           'div',
           { className: 'tg-kv' },
@@ -142,7 +156,10 @@ export function OverviewPage(props: { status: GatewayStatus; refreshKey: number 
       ),
       h(
         Card,
-        { title: t('gateway.overview.pool') },
+        {
+          title: t('gateway.overview.pool'),
+          actions: navButton('pool', 'gateway.overview.action.pool'),
+        },
         h(
           'div',
           { className: 'tg-kv' },
@@ -203,7 +220,10 @@ export function OverviewPage(props: { status: GatewayStatus; refreshKey: number 
       ),
       h(
         Card,
-        { title: t('gateway.overview.workspaces') },
+        {
+          title: t('gateway.overview.workspaces'),
+          actions: navButton('workspaces', 'gateway.overview.action.workspaces'),
+        },
         h(
           'div',
           { className: 'tg-kv' },
@@ -231,7 +251,10 @@ export function OverviewPage(props: { status: GatewayStatus; refreshKey: number 
       ),
       h(
         Card,
-        { title: t('gateway.overview.budget') },
+        {
+          title: t('gateway.overview.budget'),
+          actions: navButton('session', 'gateway.overview.action.session'),
+        },
         session
           ? [
               h(
@@ -280,7 +303,10 @@ export function OverviewPage(props: { status: GatewayStatus; refreshKey: number 
       ),
       h(
         Card,
-        { title: t('gateway.overview.stability') },
+        {
+          title: t('gateway.overview.stability'),
+          actions: navButton('audit', 'gateway.overview.action.audit'),
+        },
         session
           ? [
               h(

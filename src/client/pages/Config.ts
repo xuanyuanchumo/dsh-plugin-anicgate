@@ -443,7 +443,8 @@ export function ConfigPage(props: {
   const baseTools = Array.isArray(getPath(draft, 'baseTools'))
     ? (getPath(draft, 'baseTools') as string[])
     : []
-  const poolNames = pool.map((p) => p.name).sort((a, b) => a.localeCompare(b))
+  // AL-03：禁用 localeCompare，使用 UTF-16 码元比较保证跨 locale 顺序确定。
+  const poolNames = pool.map((p) => p.name).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
   const filteredNames = poolNames.filter(
     (n) => baseQuery.trim() === '' || n.toLowerCase().includes(baseQuery.trim().toLowerCase()),
   )

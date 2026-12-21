@@ -2,6 +2,35 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.15.0] - 2026-12-21
+
+面板滚动、分页与跨页连通迭代版本（`feature/DSH-25-panel-scroll-pagination`）：针对真实宿主固定视口高度导致长内容被裁切、工具池/审计信息截断与列表过长难以定位的问题，修复面板独立滚动容器，新增统一客户端分页组件与纯函数、表格容器横向滚动与长文本换行，并补齐六标签快捷入口与工具池↔审计预筛选联动；保持 `engines.dsh: ">=0.2.3-alpha.2"` 不设上界与协议向后兼容，`API_VERSION` 升至 `1.15.0`。
+
+### Added
+
+- **分页纯函数与组件**：新增 `src/client/pagination.ts`（`PAGE_SIZES=[20,50,100]`、`DEFAULT_PAGE_SIZE=20`、`MAX_PAGE_SIZE=500`、`normalizePageSize`、`pageCountOf`、`clampPage`、`paginate`、`pageWindow`）与 `ui.ts#Pagination`（摘要、每页条数选择、首页/上一页/5 页窗口/下一页/末页、`aria-label` 与 `aria-current="page"`、空数据不渲染）；`test/pagination.test.ts` 新增 7 条边界/空态/越界/全量无遗漏单测。
+- **跨页连通**：总览五张卡片增加快捷入口（编辑配置/查看工具池/管理工作空间/查看当前会话/查看审计）；工具池卡片头增加“工作空间策略/查看审计事件”、行内增加“审计”并预筛选审计工具、无会话时一键绑定默认会话；审计页增加“前往工具池/清空筛选”；当前会话与工作空间页互跳到工具池和会话；`app.ts` 增加 `goTab`/`openAudit(tool?)`/`auditSeed` 与 `onNavigate`/`onPickSession` 回调。
+- **i18n 与静态契约**：中英文同步新增分页/快捷入口/清空筛选等键；`conventions.test.ts` 扩展为 5 条，扫描客户端禁止 `localeCompare`，锁定 `.tg-root` 滚动规则、分页接线、跨页导航与 `.tg-pager*`/长文本换行/表格最小宽度 CSS。
+
+### Changed
+
+- **面板独立纵向滚动容器**：`.tg-root` 增加 `flex:1 1 auto; align-self:stretch; height:100%; max-height:100%; min-height:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; scrollbar-gutter:stable; scrollbar-width:thin`，解决真实宿主 `.mP3x-q_centerCol`/`.mP3x-q_frame` 固定 1000px 且 `overflow:hidden` 时配置页/工具池内容被裁切、滚轮无效的问题；六标签宽度保持恒等（1440px 视口均 1160px）。
+- **工具池分页与展示**：移除“加载更多”累积渲染与 `shown` 状态，改为对客户端全部 ≤500 行过滤/排序后的 20 条/页分页；搜索/状态筛选/每页条数变化回第 1 页，数据变化页码自动收敛；排序改为 UTF-16 码元比较（同步修复 `Config.ts` 的 `localeCompare`）。
+- **审计分页与展示**：拉取上限由 200 提至 500；kind 服务端过滤（250ms 防抖）与 tool 客户端精确过滤后分页；时间显示完整 `toLocaleString()` 日期时间；长详情保留完整 `title` 并用 `.tg-cell-wrap` 换行；过滤/页大小变化回第 1 页、清空筛选重置过滤。
+- **响应式与文档**：≤720px 分页按钮与每页条数选择均 ≥36px 触控高度，≤480px 分页条纵排；表格最小宽度 720px 在 `.tg-table-wrap` 内横向滚动（区域可聚焦、`role="region"`、焦点环、`overscroll-behavior-x:contain`），避免窄屏逐字换行/截断。25 篇文档、`docs/doc-manifest.json`、根 `README.md` 与 `CHANGELOG.md` 同步 v1.15。
+
+### Fixed
+
+- **长内容被宿主裁切且无法滚动**：`.tg-root` 无自身滚动导致配置页 `scrollHeight=2003` 超出视口的内容不可达；v1.15 后真实宿主滚轮实测 `scrollTop=420`，工具池注入长内容后 `scrollTop=380`。
+- **信息截断与逐字换行**：徽标改为可换行 `overflow-wrap:anywhere` 不再硬截断；`.tg-kv-v` 长值可换行；审计长详情 `.tg-cell-wrap`/`title` 全量展示；480px 下表格保持 720px 最小宽度并在容器内横向滚动，不再被挤成逐字换行。
+- **只过滤已加载行**：工具池/审计搜索过滤作用于全部已拉取数据并重置分页，不再受“仅过滤已加载行”限制；`gateway.action.loadMore` 不再被 UI 使用。
+- **跨页断点**：Overview 卡片原为纯展示、工具池与审计/工作空间孤立、无会话时无从选择；v1.15 全部补齐联动入口与一键绑定。
+
+### Security
+
+- **无新增攻击面**：分页/过滤/排序全部在客户端基于既有 `GET /pool`、`GET /audit` 脱敏响应计算，不新增 HTTP 路由、请求参数或服务端查询面；`pageSize` 经 `normalizePageSize` 仅接受 20/50/100，页码经 `clampPage` 钳制，空列表返回安全默认值（SEC-22）。
+- **安全渲染**：新增筛选值、工具名、长详情仅作为 React 文本节点与 `title` 属性输出，无 `dangerouslySetInnerHTML`/HTML 拼接；排序无 locale 依赖；滚动与分页 CSS/组件不引入外部资源或依赖。
+
 ## [1.14.0] - 2026-12-21
 
 官方 API、展示元数据与面板主题契约对齐版本（`feature/DSH-24-audit-v114`）：对照 `dsh-plugin-dev-kb`、`dsh-plugin-git-dev-kb` 与真实 DSH 0.3.0-rc.4 随包官方文档/类型，补齐插件展示资源、宿主 `meta.stylesheets` 样式通道、`ToolErrorInfo`/`ToolGuard` 结构化拒绝与事件监听器防抛；修复面板沿用已不存在的旧主题变量导致暗色主题失效的问题；保持 `engines.dsh: ">=0.2.3-alpha.2"` 不设上界与协议向后兼容，`API_VERSION` 升至 `1.14.0`。

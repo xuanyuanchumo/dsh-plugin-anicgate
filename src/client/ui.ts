@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from './react.js'
 import { t } from './i18n/dict.js'
+import { PAGE_SIZES, normalizePageSize, pageWindow } from './pagination.js'
 
 export type BadgeKind = 'success' | 'warning' | 'danger' | 'muted' | 'info'
 
@@ -127,6 +128,120 @@ export function ProgressBar(props: {
       className: `tg-progress-fill${props.warn || ratio >= 0.8 ? ' tg-progress-fill--warn' : ''}`,
       style: { width: `${pct}%` } as CSSProperties,
     }),
+  )
+}
+
+/** v1.15：统一分页条（页码窗口 + 首末页 + 每页条数），用于工具池 / 审计等长列表。 */
+export function Pagination(props: {
+  page: number
+  pageCount: number
+  total: number
+  pageSize: number
+  onPageChange: (page: number) => void
+  onPageSizeChange?: (pageSize: number) => void
+  pageSizes?: readonly number[]
+  disabled?: boolean
+}): ReactElement | null {
+  if (props.total <= 0) return null
+  const size = normalizePageSize(props.pageSize)
+  const pageCount = Math.max(1, Math.trunc(props.pageCount))
+  const page = Math.min(pageCount, Math.max(1, Math.trunc(props.page)))
+  const from = (page - 1) * size + 1
+  const to = Math.min(props.total, page * size)
+  const go = (target: number): void => {
+    const next = Math.min(pageCount, Math.max(1, Math.trunc(target)))
+    if (props.disabled || next === page) return
+    props.onPageChange(next)
+  }
+  const pages = pageWindow(page, pageCount)
+  const sizes = props.pageSizes && props.pageSizes.length > 0 ? props.pageSizes : PAGE_SIZES
+  const stepButton = (
+    key: string,
+    label: string,
+    glyph: string,
+    target: number,
+    disabled: boolean,
+  ): ReactElement =>
+    h(
+      'button',
+      {
+        key,
+        type: 'button',
+        className: 'tg-btn tg-btn--default tg-pager-btn',
+        'aria-label': label,
+        title: label,
+        disabled: props.disabled || disabled,
+        onClick: () => go(target),
+      },
+      glyph,
+    )
+  return h(
+    'nav',
+    { className: 'tg-pager', 'aria-label': t('gateway.pagination.label') },
+    h(
+      'span',
+      { className: 'tg-pager-info' },
+      t('gateway.pagination.summary', {
+        from,
+        to,
+        total: props.total,
+        page,
+        pages: pageCount,
+      }),
+    ),
+    h(
+      'div',
+      { className: 'tg-pager-controls' },
+      props.onPageSizeChange
+        ? h(
+            'label',
+            { className: 'tg-pager-size' },
+            h('span', { className: 'tg-pager-size-label' }, t('gateway.pagination.pageSize')),
+            h(
+              'select',
+              {
+                className: 'tg-select tg-pager-select',
+                'aria-label': t('gateway.pagination.pageSize'),
+                value: String(size),
+                onChange: (ev: { target: { value: string } }) => {
+                  const next = normalizePageSize(Number(ev.target.value))
+                  if (next !== size) props.onPageSizeChange?.(next)
+                },
+              },
+              sizes.map((n) =>
+                h(
+                  'option',
+                  { key: String(n), value: String(n) },
+                  t('gateway.pagination.sizeOption', { n }),
+                ),
+              ),
+            ),
+          )
+        : null,
+      h(
+        'div',
+        { className: 'tg-pager-pages' },
+        stepButton('first', t('gateway.pagination.first'), '«', 1, page <= 1),
+        stepButton('prev', t('gateway.pagination.prev'), '‹', page - 1, page <= 1),
+        pages.map((p) =>
+          h(
+            'button',
+            {
+              key: `p-${p}`,
+              type: 'button',
+              className: `tg-btn tg-pager-btn${p === page ? ' tg-pager-btn--current' : ' tg-btn--default'}`,
+              'aria-label': t('gateway.pagination.pageAria', { page: p }),
+              'aria-current': p === page ? 'page' : undefined,
+              disabled: props.disabled,
+              onClick: () => go(p),
+            },
+            String(p),
+          ),
+        ),
+        stepButton('next', t('gateway.pagination.next'), '›', page + 1, page >= pageCount),
+        stepButton('last', t('gateway.pagination.last'), '»', pageCount, page >= pageCount),
+      ),
+    ),
   )
 }
 
@@ -373,7 +488,7 @@ export function Drawer(props: {
  * 由 ModuleLoader `meta.stylesheets` 安装，随插件卸载/更新自动替换，不再手工创建 <style> 元素。
  */
 export const PANEL_CSS = `
-.tg-root { width: 100%; min-width: 0; max-width: 1200px; margin: 0 auto; padding: 16px 24px 88px; box-sizing: border-box; color: var(--dsw-alias-label-primary, CanvasText); font-size: 14px; line-height: 1.5; }
+.tg-root { width: 100%; min-width: 0; max-width: 1200px; margin: 0 auto; padding: 16px 24px 88px; box-sizing: border-box; flex: 1 1 auto; align-self: stretch; height: 100%; max-height: 100%; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; color: var(--dsw-alias-label-primary, CanvasText); font-size: 14px; line-height: 1.5; }
 .tg-root *, .tg-overlay *, .tg-drawer-overlay * { box-sizing: border-box; }
 .tg-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .tg-title { font-size: 20px; line-height: 28px; font-weight: 600; margin: 0 8px 0 0; }
@@ -382,7 +497,7 @@ export const PANEL_CSS = `
 .tg-select, .tg-input, .tg-textarea { background: var(--dsw-alias-bg-layer-1, Canvas); color: var(--dsw-alias-label-primary, CanvasText); border: 0.5px solid var(--dsw-alias-border-l3, GrayText); border-radius: var(--dsw-radius-md, 12px); padding: 6px 10px; font: inherit; min-height: 32px; max-width: 100%; }
 .tg-textarea { min-height: 80px; resize: vertical; }
 .tg-input--invalid { border-color: var(--dsw-alias-state-error-primary); border-width: 1px; }
-.tg-input:focus-visible, .tg-select:focus-visible, .tg-textarea:focus-visible, .tg-btn:focus-visible, .tg-tab:focus-visible, .tg-iconbtn:focus-visible, .tg-row:focus-visible, .tg-group:focus-visible, .tg-ws-pill:focus-visible, .tg-seg-btn:focus-visible, .tg-scope summary:focus-visible, .tg-vrow:focus-visible, .tg-chip input:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
+.tg-input:focus-visible, .tg-select:focus-visible, .tg-textarea:focus-visible, .tg-btn:focus-visible, .tg-tab:focus-visible, .tg-iconbtn:focus-visible, .tg-row:focus-visible, .tg-group:focus-visible, .tg-ws-pill:focus-visible, .tg-seg-btn:focus-visible, .tg-scope summary:focus-visible, .tg-vrow:focus-visible, .tg-chip input:focus-visible, .tg-table-wrap:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
 .tg-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .tg-inline-note { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary, GrayText); margin: 4px 0 0; }
 .tg-card { background: var(--dsw-alias-card-fill, Canvas); color: var(--dsw-alias-label-primary, CanvasText); border: 0.5px solid var(--dsw-alias-border-l4, GrayText); border-radius: var(--dsw-radius-xl, 20px); padding: 14px 16px; margin-bottom: 12px; }
@@ -391,8 +506,8 @@ export const PANEL_CSS = `
 .tg-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
 .tg-kv { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; font-size: 13px; line-height: 20px; }
 .tg-kv-k { color: var(--dsw-alias-label-tertiary, GrayText); }
-.tg-kv-v { font-variant-numeric: tabular-nums; text-align: right; }
-.tg-badge { display: inline-flex; align-items: center; gap: 2px; padding: 1px 8px; border-radius: 999px; corner-shape: round; font-size: 12px; line-height: 18px; border: 1px solid currentColor; white-space: nowrap; }
+.tg-kv-v { font-variant-numeric: tabular-nums; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+.tg-badge { display: inline-flex; align-items: center; gap: 2px; padding: 1px 8px; border-radius: 999px; corner-shape: round; font-size: 12px; line-height: 18px; border: 1px solid currentColor; white-space: normal; overflow-wrap: anywhere; text-align: left; max-width: 100%; }
 .tg-badge--success { color: var(--dsw-alias-state-success-primary); }
 .tg-badge--warning { color: var(--dsw-alias-state-warn-label, var(--dsw-alias-state-warn-primary)); }
 .tg-badge--danger { color: var(--dsw-alias-state-error-primary); }
@@ -417,10 +532,20 @@ export const PANEL_CSS = `
 .tg-progress { height: 8px; border-radius: 999px; corner-shape: round; background: var(--dsw-alias-bg-skeleton); overflow: hidden; }
 .tg-progress-fill { height: 100%; background: var(--dsw-alias-state-success-primary); transition: width 0.2s ease; }
 .tg-progress-fill--warn { background: var(--dsw-alias-state-warn-primary); }
-.tg-table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; }
+.tg-table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 13px; line-height: 20px; }
 .tg-table th, .tg-table td { text-align: left; padding: 6px 8px; border-bottom: 0.5px solid var(--dsw-alias-border-l2, GrayText); vertical-align: top; }
 .tg-table th { color: var(--dsw-alias-label-tertiary, GrayText); font-weight: 500; white-space: nowrap; }
-.tg-table-wrap { overflow-x: auto; }
+.tg-table td { overflow-wrap: break-word; }
+.tg-cell-wrap { overflow-wrap: anywhere; word-break: break-word; }
+.tg-table-wrap { overflow-x: auto; max-width: 100%; overscroll-behavior-x: contain; }
+.tg-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 10px; padding-top: 8px; border-top: 0.5px solid var(--dsw-alias-border-l2, GrayText); }
+.tg-pager-info { color: var(--dsw-alias-label-tertiary, GrayText); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.tg-pager-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tg-pager-size { display: inline-flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-tertiary, GrayText); font-size: 12px; line-height: 18px; }
+.tg-pager-select { min-height: 28px; padding: 2px 6px; font-size: 12px; line-height: 18px; border-radius: var(--dsw-radius-sm, 8px); }
+.tg-pager-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.tg-pager-btn { min-width: 28px; justify-content: center; padding: 3px 8px; font-variant-numeric: tabular-nums; }
+.tg-pager-btn--current { background: var(--dsw-alias-interactive-bg-active); border-color: var(--dsw-alias-state-business-primary); color: var(--dsw-alias-label-primary, CanvasText); font-weight: 600; }
 .tg-row-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .tg-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 .tg-overlay, .tg-drawer-overlay { position: fixed; inset: 0; background: var(--dsw-alias-bg-mask-1); z-index: 1000; display: flex; align-items: center; justify-content: center; }
@@ -491,6 +616,8 @@ export const PANEL_CSS = `
   .tg-title { font-size: 18px; line-height: 26px; }
   .tg-savebar { padding: 8px; }
   .tg-btn { min-height: 36px; }
+  .tg-pager-btn { min-height: 36px; min-width: 36px; }
+  .tg-pager-select { min-height: 36px; }
   .tg-iconbtn { min-height: 36px; min-width: 36px; }
   .tg-seg-btn { min-height: 32px; }
   .tg-ws-pill { min-height: 32px; }
@@ -501,6 +628,9 @@ export const PANEL_CSS = `
   .tg-vrow-tokens { display: none; }
   .tg-modal { width: 96vw; }
   .tg-drawer { width: 100vw; border-radius: 0; }
+  .tg-pager { flex-direction: column; align-items: stretch; }
+  .tg-pager-controls { justify-content: space-between; }
+  .tg-pager-select { min-height: 36px; }
   .tg-toast-host { left: 8px; right: 8px; bottom: 8px; }
   .tg-toast { max-width: none; }
 }

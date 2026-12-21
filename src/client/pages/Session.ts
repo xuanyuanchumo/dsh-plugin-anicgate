@@ -2,21 +2,38 @@
 import { h, type ReactElement } from '../react.js'
 import { t } from '../i18n/dict.js'
 import { reasonLabel } from '../i18n/reasons.js'
-import { Badge, Card, Empty } from '../ui.js'
+import { Badge, Button, Card, Empty } from '../ui.js'
 import type { GatewayStatus } from '../types.js'
 
 function nameList(names: string[] | undefined): ReactElement[] {
   if (!names || names.length === 0)
     return [h('span', { key: 'empty', className: 'tg-muted' }, t('gateway.session.emptyList'))]
-  return names.map((n) => h(Badge, { key: n, kind: 'muted' }, n))
+  return names.map((n) => h(Badge, { key: n, kind: 'muted', title: n }, n))
 }
 
-export function SessionPage(props: { status: GatewayStatus }): ReactElement {
+export function SessionPage(props: {
+  status: GatewayStatus
+  onNavigate?: (tab: 'pool' | 'workspaces') => void
+}): ReactElement {
+  const actions = props.onNavigate
+    ? [
+        h(
+          Button,
+          { key: 'pool', variant: 'ghost', onClick: () => props.onNavigate?.('pool') },
+          t('gateway.session.openPool'),
+        ),
+        h(
+          Button,
+          { key: 'workspaces', variant: 'ghost', onClick: () => props.onNavigate?.('workspaces') },
+          t('gateway.session.openWorkspaces'),
+        ),
+      ]
+    : undefined
   const s = props.status.session
   if (!s) {
     return h(
       Card,
-      { title: t('gateway.session.title') },
+      { title: t('gateway.session.title'), actions },
       h(Empty, { text: t('gateway.session.none') }),
     )
   }
@@ -26,7 +43,7 @@ export function SessionPage(props: { status: GatewayStatus }): ReactElement {
     null,
     h(
       Card,
-      { title: t('gateway.session.title') },
+      { title: t('gateway.session.title'), actions },
       h(
         'div',
         { className: 'tg-row-actions', style: { marginBottom: '8px' } },

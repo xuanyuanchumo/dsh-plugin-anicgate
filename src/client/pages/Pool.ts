@@ -1,4 +1,4 @@
-/** 工具池页：搜索 / 状态筛选 / 分页加载 / 行操作（解锁、禁用、取消禁用、为什么）。 */
+/** 工具池页：搜索 / 状态筛选 / 分页 / 行操作（解锁、禁用、取消禁用、为什么、审计联动）。 */
 import { h, useE, useM, useR, useS, type ReactElement } from '../react.js'
 import { t } from '../i18n/dict.js'
 import { reasonLabel } from '../i18n/reasons.js'
@@ -10,14 +10,15 @@ import {
   ConfirmModal,
   Empty,
   ErrorBox,
+  Pagination,
   Skeleton,
   type BadgeKind,
   type ToastMessage,
 } from '../ui.js'
+import { DEFAULT_PAGE_SIZE, PAGE_SIZES, paginate } from '../pagination.js'
 import { ExplainDrawer, type ExplainAction } from '../drawer.js'
 import type { ManualResult, PoolEntry, ToolExplain } from '../types.js'
 
-const PAGE_SIZE = 100
 const STATE_ORDER = ['active', 'manual', 'suspended', 'denied', 'absent'] as const
 
 function stateKind(state: PoolEntry['state']): BadgeKind {
@@ -33,13 +34,18 @@ type ActionKind = 'unlock' | 'deny' | 'undeny'
 export function PoolPage(props: {
   refreshKey: number
   sessionIdx: string
+  defaultSessionIdx?: string
+  onPickSession?: () => void
+  onOpenAudit?: (tool?: string) => void
+  onOpenWorkspaces?: () => void
   notify: (kind: ToastMessage['kind'], text: string) => void
 }): ReactElement {
   const [entries, setEntries] = useS<PoolEntry[] | null>(null)
   const [error, setError] = useS<string | null>(null)
   const [q, setQ] = useS('')
   const [stateFilter, setStateFilter] = useS('')
-  const [shown, setShown] = useS(PAGE_SIZE)
+  const [page, setPage] = useS(1)
+  const [pageSize, setPageSize] = useS<number>(DEFAULT_PAGE_SIZE)
   const [localKey, setLocalKey] = useS(0)
   const [busy, setBusy] = useS<string | null>(null)
   const [confirm, setConfirm] = useS<{ kind: ActionKind; tool: string } | null>(null)
@@ -80,10 +86,16 @@ export function PoolPage(props: {
         e.tags.some((tag) => tag.toLowerCase().includes(needle))
       )
     })
-    return list.sort((a, b) => a.name.localeCompare(b.name))
+    return list.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
   }, [entries, q, stateFilter])
 
-  const visible = filtered.slice(0, shown)
+  const slice = useM(() => paginate(filtered, page, pageSize), [filtered, page, pageSize])
+  const visible = slice.items
+
+  useE(() => {
+    if (page !== slice.page) setPage(slice.page)
+  }, [page, slice.page])
+
   const refresh = (): void => setLocalKey((k) => k + 1)
 
   const closeDrawer = (): void => {
@@ -214,7 +226,28 @@ export function PoolPage(props: {
     null,
     h(
       Card,
-      { title: t('gateway.tab.pool') },
+      {
+        title: t('gateway.tab.pool'),
+        actions:
+          props.onOpenAudit || props.onOpenWorkspaces
+            ? [
+                props.onOpenWorkspaces
+                  ? h(
+                      Button,
+                      { key: 'ws', variant: 'ghost', onClick: props.onOpenWorkspaces },
+                      t('gateway.pool.openWorkspaces'),
+                    )
+                  : null,
+                props.onOpenAudit
+                  ? h(
+                      Button,
+                      { key: 'audit', variant: 'ghost', onClick: () => props.onOpenAudit?.() },
+                      t('gateway.pool.openAudit'),
+                    )
+                  : null,
+              ]
+            : undefined,
+      },
       h(
         'div',
         { className: 'tg-toolbar' },
@@ -226,7 +259,7 @@ export function PoolPage(props: {
           value: q,
           onChange: (ev: { target: { value: string } }) => {
             setQ(ev.target.value)
-            setShown(PAGE_SIZE)
+            setPage(1)
           },
         }),
         h(
@@ -237,7 +270,7 @@ export function PoolPage(props: {
             value: stateFilter,
             onChange: (ev: { target: { value: string } }) => {
               setStateFilter(ev.target.value)
-              setShown(PAGE_SIZE)
+              setPage(1)
             },
           },
           h(
@@ -250,10 +283,23 @@ export function PoolPage(props: {
         h(
           'span',
           { className: 'tg-muted' },
-          t('gateway.pool.pagination', { shown: visible.length, total: filtered.length }),
+          t('gateway.pagination.totalOnly', { total: filtered.length }),
         ),
       ),
-      !props.sessionIdx ? h('p', { className: 'tg-muted' }, t('gateway.pool.needSession')) : null,
+      !props.sessionIdx
+        ? h(
+            'div',
+            { className: 'tg-toolbar' },
+            h('span', { className: 'tg-muted' }, t('gateway.pool.needSession')),
+            props.defaultSessionIdx && props.onPickSession
+              ? h(
+                  Button,
+                  { variant: 'default', onClick: props.onPickSession },
+                  t('gateway.pool.pickSession', { idx: props.defaultSessionIdx }),
+                )
+              : null,
+          )
+        : null,
       error ? h(ErrorBox, { code: error, onRetry: refresh }) : null,
       entries === null && !error
         ? h(Skeleton, { cards: 2 })
@@ -261,7 +307,12 @@ export function PoolPage(props: {
           ? h(Empty, { text: t('gateway.pool.empty') })
           : h(
               'div',
-              { className: 'tg-table-wrap' },
+              {
+                className: 'tg-table-wrap',
+                tabIndex: 0,
+                role: 'region',
+                'aria-label': t('gateway.tab.pool'),
+              },
               h(
                 'table',
                 { className: 'tg-table' },
@@ -308,7 +359,7 @@ export function PoolPage(props: {
                       h(
                         'td',
                         null,
-                        h('strong', null, e.name),
+                        h('strong', { title: e.name }, e.name),
                         e.managed
                           ? null
                           : h(
@@ -332,7 +383,11 @@ export function PoolPage(props: {
                           t(`gateway.pool.state.${e.state}`),
                         ),
                       ),
-                      h('td', null, e.tags.length > 0 ? e.tags.join(', ') : '—'),
+                      h(
+                        'td',
+                        { title: e.tags.length > 0 ? e.tags.join(', ') : undefined },
+                        e.tags.length > 0 ? e.tags.join(', ') : '—',
+                      ),
                       h('td', null, e.tokens === null ? '—' : String(e.tokens)),
                       h(
                         'td',
@@ -356,6 +411,17 @@ export function PoolPage(props: {
                             { key: 'why', variant: 'ghost', onClick: () => openExplain(e.name) },
                             t('gateway.action.why'),
                           ),
+                          props.onOpenAudit
+                            ? h(
+                                Button,
+                                {
+                                  key: 'audit',
+                                  variant: 'ghost',
+                                  onClick: () => props.onOpenAudit?.(e.name),
+                                },
+                                t('gateway.pool.audit'),
+                              )
+                            : null,
                           e.state !== 'active' && e.state !== 'denied'
                             ? h(
                                 Button,
@@ -399,17 +465,18 @@ export function PoolPage(props: {
                 ),
               ),
             ),
-      visible.length < filtered.length
-        ? h(
-            'div',
-            { style: { marginTop: '8px' } },
-            h(
-              Button,
-              { variant: 'default', onClick: () => setShown((n) => n + PAGE_SIZE) },
-              t('gateway.action.loadMore'),
-            ),
-          )
-        : null,
+      h(Pagination, {
+        page: slice.page,
+        pageCount: slice.pageCount,
+        total: filtered.length,
+        pageSize,
+        pageSizes: PAGE_SIZES,
+        onPageChange: setPage,
+        onPageSizeChange: (next: number) => {
+          setPageSize(next)
+          setPage(1)
+        },
+      }),
     ),
     confirm
       ? h(ConfirmModal, {
