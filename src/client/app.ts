@@ -2,7 +2,15 @@
 import { h, useE, useR, useS, type ReactElement } from './react.js'
 import { subscribeLocaleChange, t } from './i18n/dict.js'
 import { API, apiGet, errorText, isAborted } from './api.js'
-import { Badge, Button, ErrorBox, Skeleton, ToastHost, type ToastMessage } from './ui.js'
+import {
+  Badge,
+  Button,
+  ErrorBox,
+  GithubIcon,
+  Skeleton,
+  ToastHost,
+  type ToastMessage,
+} from './ui.js'
 import { OverviewPage } from './pages/Overview.js'
 import { WorkspacesPage } from './pages/Workspaces.js'
 import { PoolPage } from './pages/Pool.js'
@@ -13,6 +21,7 @@ import type { GatewayStatus } from './types.js'
 
 type TabId = 'overview' | 'workspaces' | 'pool' | 'session' | 'audit' | 'config'
 const TABS: TabId[] = ['overview', 'workspaces', 'pool', 'session', 'audit', 'config']
+const GITHUB_REPO_URL = 'https://github.com/xuanyuanchumo/dsh-plugin-anicgate'
 
 export function App(): ReactElement {
   const [status, setStatus] = useS<GatewayStatus | null>(null)
@@ -230,6 +239,7 @@ export function App(): ReactElement {
       refreshKey: tick,
       initialTool: auditSeed.tool,
       onOpenPool: () => goTab('pool'),
+      notify,
     })
   else content = h(ConfigPage, { refreshKey: tick, notify })
 
@@ -293,6 +303,30 @@ export function App(): ReactElement {
         Button,
         { key: 'refresh', variant: 'default', disabled: refreshing, onClick: manualRefresh },
         refreshing ? '…' : t('gateway.nav.refresh'),
+      ),
+      h(
+        'a',
+        {
+          key: 'github',
+          className: 'tg-github-card',
+          href: GITHUB_REPO_URL,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          title: t('gateway.github.title'),
+          'aria-label': t('gateway.github.aria'),
+          'data-github-card': 'true',
+        },
+        h(
+          'span',
+          { className: 'tg-github-card__icon', 'aria-hidden': 'true' },
+          h(GithubIcon, { size: 18 }),
+        ),
+        h(
+          'span',
+          { className: 'tg-github-card__text' },
+          h('span', { className: 'tg-github-card__label' }, t('gateway.github.label')),
+          h('span', { className: 'tg-github-card__repo' }, t('gateway.github.repo')),
+        ),
       ),
     ),
     status?.gateway.degraded

@@ -1,9 +1,12 @@
 export type {
   AutoPullMode,
+  HostWorkspaceMeta,
+  HostWorkspaceSyncInfo,
   WorkspaceConflict,
   WorkspaceConflictCode,
   WorkspaceDetail,
   WorkspaceDetailTool,
+  WorkspaceListEnvelope,
   WorkspaceMode,
   WorkspacePatch,
   WorkspacePreview,
@@ -18,6 +21,7 @@ export type {
 
 import type {
   AutoPullMode,
+  HostWorkspaceMeta,
   WorkspaceConflict,
   WorkspaceMode,
   WorkspaceProfile,
@@ -63,6 +67,8 @@ export interface WorkspaceIndexEntry {
   readonly canonical: string
   readonly kind: 'local' | 'host'
   readonly configured: boolean
+  /** v1.17：匹配到的 DSH 宿主工作区（只读元数据；不持久化）。 */
+  readonly hostWorkspace?: HostWorkspaceMeta
 }
 
 export interface WorkspaceStoreFile {

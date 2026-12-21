@@ -18,6 +18,22 @@ export interface GatewayCapabilities {
   tokenCounter: boolean
   webServer: boolean
   workingDirectory: boolean
+  /** v1.17：宿主 agentPresets 作用域枚举 / workspaceRegistry 能力（旧宿主可能缺省）。 */
+  agentPresets?: boolean
+  workspaceRegistry?: boolean
+}
+
+export interface HostWorkspaceMeta {
+  id: string
+  title: string
+  sessionCount: number
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface HostWorkspaceSyncInfo {
+  supported: boolean
+  synced: number
 }
 
 export interface BlockedItem {
@@ -81,6 +97,8 @@ export interface GatewayStatus {
       total: number
       configured: number
       degraded: null | 'backup' | 'reset'
+      hostSupported?: boolean
+      hostSynced?: number
     }
     capabilities: GatewayCapabilities
   }
@@ -93,6 +111,8 @@ export interface GatewayStatus {
     overflow: number
     overflowNames?: string[]
     tokenEstimateTotal: number
+    /** v1.17：插件分组数。 */
+    plugins?: number
   }
   sessions: SessionSummary[]
   session: SessionView | null
@@ -138,6 +158,38 @@ export interface AuditEvent {
   detail?: Record<string, string | number | boolean>
 }
 
+/** v1.17：审计查询结果与分面。 */
+export interface AuditQueryResult {
+  items: AuditEvent[]
+  total: number
+  offset: number
+  limit: number
+  stats: {
+    stored: number
+    matched: number
+    dropped: number
+    retentionDays: number
+    maxEntries: number
+  }
+  facets: {
+    kinds: Array<{ value: string; count: number }>
+    actors: Array<{ value: string; count: number }>
+    workspaces: Array<{ value: string; count: number }>
+    tools: Array<{ value: string; count: number }>
+    reasonCodes: Array<{ value: string; count: number }>
+  }
+}
+
+export interface AuditExportResult {
+  format: 'csv' | 'json'
+  filename: string
+  mime: string
+  content: string
+  total: number
+  exported: number
+  truncated: boolean
+}
+
 export interface WorkspaceScope {
   restrict: boolean
   allowPlugins: string[]
@@ -174,6 +226,14 @@ export interface WorkspaceSummary {
   pinnedCount: number
   deniedCount: number
   pendingSuggestions: number
+  /** v1.17：匹配到的 DSH 宿主工作区元数据。 */
+  hostWorkspace?: HostWorkspaceMeta
+}
+
+/** v1.17：GET /workspaces 响应形状（兼容旧响应的 hostSync 缺失）。 */
+export interface WorkspaceListResponse {
+  workspaces?: WorkspaceSummary[]
+  hostSync?: HostWorkspaceSyncInfo
 }
 
 export interface WorkspaceDetailTool {

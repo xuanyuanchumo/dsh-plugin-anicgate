@@ -37,7 +37,12 @@
       zh: {
         'app.title': '工具网关',
         'app.subtitle': '渐进披露 · 动态筛选 · 缓存优先',
+        'gateway.github.label': 'GitHub',
+        'gateway.github.repo': 'xuanyuanchumo/dsh-plugin-anicgate',
+        'gateway.github.title': '在 GitHub 打开 dsh-plugin-anicgate 仓库',
+        'gateway.github.aria': '打开 GitHub 仓库 dsh-plugin-anicgate（新窗口）',
         'gateway.nav.refresh': '刷新',
+        'gateway.nav.github': 'GitHub',
         'gateway.state.enabled': '已启用',
         'gateway.state.disabled': '已停用',
         'gateway.mode.scope-restrict': '作用域限制',
@@ -88,11 +93,15 @@
         'gateway.overview.pool.unmanaged': '未纳管',
         'gateway.overview.pool.pending': '声明挂起',
         'gateway.overview.pool.overflow': '超限',
+        'gateway.overview.pool.plugins': '插件分组',
         'gateway.overview.pool.tokens': '全量 token 估算',
         'gateway.overview.ws.total': '工作空间总数',
         'gateway.overview.ws.configured': '已配置',
         'gateway.overview.ws.degraded': '存储状态',
         'gateway.overview.ws.normal': '正常',
+        'gateway.overview.ws.hostSync': '宿主工作区同步',
+        'gateway.overview.ws.hostSynced': '已同步 {count} 个',
+        'gateway.overview.ws.hostUnsupported': '宿主未提供',
         'gateway.overview.budget.used': '当前会话估算 {used} / 上限 {max} tokens',
         'gateway.overview.budget.over': '已超出预算',
         'gateway.overview.budget.noData': '当前未选中会话，无法计算预算占用',
@@ -127,6 +136,13 @@
         'gateway.ws.configured': '已配置',
         'gateway.ws.unconfigured': '继承默认',
         'gateway.ws.current': '当前会话',
+        'gateway.ws.hostWorkspace': 'DSH 宿主',
+        'gateway.ws.hostWorkspaceTitle': 'DSH 宿主工作区 {id} · {sessions} 个会话',
+        'gateway.ws.hostWorkspaceDetail':
+          '来自 DSH 宿主工作区「{title}」，宿主记录 {sessions} 个会话；网关仅只读同步，不修改宿主记录。',
+        'gateway.ws.sessionCount': '{count} 会话',
+        'gateway.ws.hostSync.supported': '已同步宿主工作区 {count} 个',
+        'gateway.ws.hostSync.unsupported': '当前宿主未提供工作区服务',
         'gateway.ws.scope': '限制允许范围（scope）',
         'gateway.ws.scope.restrict': '开启范围限制',
         'gateway.ws.scope.plugins': '允许的插件',
@@ -183,6 +199,19 @@
         'gateway.pool.search': '搜索工具名 / 插件 / 标签',
         'gateway.pool.filterState': '状态筛选',
         'gateway.pool.all': '全部',
+        'gateway.pool.clearFilters': '清空筛选',
+        'gateway.pool.totalSummary': '{plugins} 个插件 · {tools} 个工具',
+        'gateway.pool.unownedPlugin': '未归属插件',
+        'gateway.pool.group.count': '{count} 个工具',
+        'gateway.pool.group.active': '已可见 {count}',
+        'gateway.pool.group.suspended': '挂起 {count}',
+        'gateway.pool.group.denied': '禁用 {count}',
+        'gateway.pool.group.expand': '展开该插件分组',
+        'gateway.pool.group.collapse': '收起该插件分组',
+        'gateway.pool.group.expandAll': '全部展开',
+        'gateway.pool.group.collapseAll': '全部收起',
+        'gateway.pool.group.pager':
+          '共 {groups} 个插件分组 / {tools} 个工具 · 第 {page}/{pages} 页',
         'gateway.pool.pagination': '共 {total} 条',
         'gateway.pool.openAudit': '查看审计事件',
         'gateway.pool.openWorkspaces': '工作空间策略',
@@ -227,6 +256,10 @@
         'gateway.session.openWorkspaces': '管理工作空间',
         'gateway.session.none': '尚无会话。发起一次对话后即可查看可见工具与决策。',
         'gateway.session.workspace': '所属工作空间',
+        'gateway.session.workspaceMeta': '来源：{source} · 同步版本：{revision}',
+        'gateway.session.source.workingDirectory': '宿主工作目录',
+        'gateway.session.source.sessionHeader': '会话头 cwd',
+        'gateway.session.source.none': '未解析',
         'gateway.session.inherit': '继承默认',
         'gateway.session.baseSet': '基础集（baseSet）',
         'gateway.session.pinnedSnapshot': '常驻快照（pinnedSnapshot）',
@@ -243,8 +276,42 @@
         'gateway.session.candidateHint': '候选提示',
         'gateway.session.emptyList': '（空）',
         'gateway.audit.title': '审计事件',
+        'gateway.audit.filterQ': '全文搜索',
+        'gateway.audit.filterQPlaceholder': '类型 / 工具 / 原因码 / 详情',
         'gateway.audit.filterKind': '类型过滤（前缀）',
-        'gateway.audit.filterTool': '工具过滤',
+        'gateway.audit.filterKindPlaceholder': '如 policy 或 workspace_profile',
+        'gateway.audit.filterTool': '工具',
+        'gateway.audit.filterToolPlaceholder': '如 bash',
+        'gateway.audit.filterActor': '行为者',
+        'gateway.audit.allActors': '全部行为者',
+        'gateway.audit.filterWorkspace': '工作空间',
+        'gateway.audit.allWorkspaces': '全部工作空间',
+        'gateway.audit.filterReasonCode': '原因码',
+        'gateway.audit.allReasonCodes': '全部原因码',
+        'gateway.audit.filterTime': '时间范围',
+        'gateway.audit.time.all': '全部时间',
+        'gateway.audit.time.15m': '最近 15 分钟',
+        'gateway.audit.time.1h': '最近 1 小时',
+        'gateway.audit.time.24h': '最近 24 小时',
+        'gateway.audit.time.7d': '最近 7 天',
+        'gateway.audit.time.30d': '最近 30 天',
+        'gateway.audit.actor.policy': '策略',
+        'gateway.audit.actor.user': '用户',
+        'gateway.audit.actor.guard': '守卫',
+        'gateway.audit.actor.system': '系统',
+        'gateway.audit.optionWithCount': '{value}（{count}）',
+        'gateway.audit.summary.stored': '留存事件',
+        'gateway.audit.summary.matched': '匹配结果',
+        'gateway.audit.summary.dropped': '已淘汰',
+        'gateway.audit.summary.retention': '保留期',
+        'gateway.audit.summary.days': '{days} 天',
+        'gateway.audit.summary.maxEntries': '容量上限',
+        'gateway.audit.exportCsv': '导出 CSV',
+        'gateway.audit.exportJson': '导出 JSON',
+        'gateway.audit.exporting': '导出中…',
+        'gateway.audit.export.done': '已导出 {count} 条事件',
+        'gateway.audit.export.doneTruncated': '已导出 {count} / {total} 条事件（超出上限已截断）',
+        'gateway.audit.export.failed': '导出失败',
         'gateway.audit.col.time': '时间',
         'gateway.audit.col.kind': '类型',
         'gateway.audit.col.actor': '行为者',
@@ -252,8 +319,14 @@
         'gateway.audit.col.code': '原因码',
         'gateway.audit.col.workspace': '工作空间',
         'gateway.audit.col.detail': '详情',
-        'gateway.audit.note': '仅保留脱敏字段（不含用户消息原文、路径与 agentId）。',
-        'gateway.audit.empty': '暂无审计事件。',
+        'gateway.audit.col.actions': '操作',
+        'gateway.audit.action.detail': '详情',
+        'gateway.audit.detail.title': '事件详情',
+        'gateway.audit.detail.close': '收起',
+        'gateway.audit.detail.raw': '原始脱敏字段（detail）',
+        'gateway.audit.note':
+          '仅保留脱敏字段（不含用户消息原文、路径与 agentId）；筛选、分页与导出均由服务端处理。',
+        'gateway.audit.empty': '暂无匹配的审计事件。',
         'gateway.audit.openPool': '前往工具池',
         'gateway.audit.clearFilters': '清空筛选',
         'gateway.config.title': '当前生效配置',
@@ -303,7 +376,12 @@
       en: {
         'app.title': 'Tool Gateway',
         'app.subtitle': 'Progressive disclosure · Dynamic filtering · Cache-first',
+        'gateway.github.label': 'GitHub',
+        'gateway.github.repo': 'xuanyuanchumo/dsh-plugin-anicgate',
+        'gateway.github.title': 'Open dsh-plugin-anicgate on GitHub',
+        'gateway.github.aria': 'Open dsh-plugin-anicgate repository on GitHub (new window)',
         'gateway.nav.refresh': 'Refresh',
+        'gateway.nav.github': 'GitHub',
         'gateway.state.enabled': 'Enabled',
         'gateway.state.disabled': 'Disabled',
         'gateway.mode.scope-restrict': 'Scope restrict',
@@ -356,11 +434,15 @@
         'gateway.overview.pool.unmanaged': 'Unmanaged',
         'gateway.overview.pool.pending': 'Pending',
         'gateway.overview.pool.overflow': 'Overflow',
+        'gateway.overview.pool.plugins': 'Plugin groups',
         'gateway.overview.pool.tokens': 'All-tools token estimate',
         'gateway.overview.ws.total': 'Workspaces',
         'gateway.overview.ws.configured': 'Configured',
         'gateway.overview.ws.degraded': 'Store state',
         'gateway.overview.ws.normal': 'Normal',
+        'gateway.overview.ws.hostSync': 'Host workspace sync',
+        'gateway.overview.ws.hostSynced': '{count} synced',
+        'gateway.overview.ws.hostUnsupported': 'Not provided',
         'gateway.overview.budget.used': 'Session estimate {used} / limit {max} tokens',
         'gateway.overview.budget.over': 'Over budget',
         'gateway.overview.budget.noData': 'No session selected; budget usage unavailable',
@@ -396,6 +478,13 @@
         'gateway.ws.configured': 'Configured',
         'gateway.ws.unconfigured': 'Inherit default',
         'gateway.ws.current': 'Current session',
+        'gateway.ws.hostWorkspace': 'DSH host',
+        'gateway.ws.hostWorkspaceTitle': 'DSH host workspace {id} · {sessions} sessions',
+        'gateway.ws.hostWorkspaceDetail':
+          'Synced read-only from DSH host workspace "{title}" ({sessions} host sessions); the gateway never modifies host records.',
+        'gateway.ws.sessionCount': '{count} sessions',
+        'gateway.ws.hostSync.supported': 'Synced {count} host workspaces',
+        'gateway.ws.hostSync.unsupported': 'Host workspace service unavailable',
         'gateway.ws.scope': 'Restrict allowed scope',
         'gateway.ws.scope.restrict': 'Enable scope restriction',
         'gateway.ws.scope.plugins': 'Allowed plugins',
@@ -455,6 +544,18 @@
         'gateway.pool.search': 'Search tool name / plugin / tag',
         'gateway.pool.filterState': 'State filter',
         'gateway.pool.all': 'All',
+        'gateway.pool.clearFilters': 'Clear filters',
+        'gateway.pool.totalSummary': '{plugins} plugins · {tools} tools',
+        'gateway.pool.unownedPlugin': 'Unattributed plugin',
+        'gateway.pool.group.count': '{count} tools',
+        'gateway.pool.group.active': 'Active {count}',
+        'gateway.pool.group.suspended': 'Suspended {count}',
+        'gateway.pool.group.denied': 'Denied {count}',
+        'gateway.pool.group.expand': 'Expand plugin group',
+        'gateway.pool.group.collapse': 'Collapse plugin group',
+        'gateway.pool.group.expandAll': 'Expand all',
+        'gateway.pool.group.collapseAll': 'Collapse all',
+        'gateway.pool.group.pager': '{groups} plugin groups / {tools} tools · page {page}/{pages}',
         'gateway.pool.pagination': '{total} tools',
         'gateway.pool.openAudit': 'Open audit events',
         'gateway.pool.openWorkspaces': 'Workspace policies',
@@ -501,6 +602,10 @@
         'gateway.session.none':
           'No sessions yet. Start a conversation to inspect visible tools and decisions.',
         'gateway.session.workspace': 'Workspace',
+        'gateway.session.workspaceMeta': 'Source: {source} · synced revision: {revision}',
+        'gateway.session.source.workingDirectory': 'Host working directory',
+        'gateway.session.source.sessionHeader': 'Session header cwd',
+        'gateway.session.source.none': 'Unresolved',
         'gateway.session.inherit': 'Inherit default',
         'gateway.session.baseSet': 'Base set',
         'gateway.session.pinnedSnapshot': 'Pinned snapshot',
@@ -517,8 +622,43 @@
         'gateway.session.candidateHint': 'Candidate hints',
         'gateway.session.emptyList': '(empty)',
         'gateway.audit.title': 'Audit events',
-        'gateway.audit.filterKind': 'Kind filter (prefix)',
-        'gateway.audit.filterTool': 'Tool filter',
+        'gateway.audit.filterQ': 'Full-text search',
+        'gateway.audit.filterQPlaceholder': 'Kind / tool / reason code / detail',
+        'gateway.audit.filterKind': 'Kind (prefix)',
+        'gateway.audit.filterKindPlaceholder': 'e.g. policy or workspace_profile',
+        'gateway.audit.filterTool': 'Tool',
+        'gateway.audit.filterToolPlaceholder': 'e.g. bash',
+        'gateway.audit.filterActor': 'Actor',
+        'gateway.audit.allActors': 'All actors',
+        'gateway.audit.filterWorkspace': 'Workspace',
+        'gateway.audit.allWorkspaces': 'All workspaces',
+        'gateway.audit.filterReasonCode': 'Reason code',
+        'gateway.audit.allReasonCodes': 'All reason codes',
+        'gateway.audit.filterTime': 'Time range',
+        'gateway.audit.time.all': 'All time',
+        'gateway.audit.time.15m': 'Last 15 minutes',
+        'gateway.audit.time.1h': 'Last hour',
+        'gateway.audit.time.24h': 'Last 24 hours',
+        'gateway.audit.time.7d': 'Last 7 days',
+        'gateway.audit.time.30d': 'Last 30 days',
+        'gateway.audit.actor.policy': 'Policy',
+        'gateway.audit.actor.user': 'User',
+        'gateway.audit.actor.guard': 'Guard',
+        'gateway.audit.actor.system': 'System',
+        'gateway.audit.optionWithCount': '{value} ({count})',
+        'gateway.audit.summary.stored': 'Stored events',
+        'gateway.audit.summary.matched': 'Matched',
+        'gateway.audit.summary.dropped': 'Dropped',
+        'gateway.audit.summary.retention': 'Retention',
+        'gateway.audit.summary.days': '{days} days',
+        'gateway.audit.summary.maxEntries': 'Capacity',
+        'gateway.audit.exportCsv': 'Export CSV',
+        'gateway.audit.exportJson': 'Export JSON',
+        'gateway.audit.exporting': 'Exporting…',
+        'gateway.audit.export.done': 'Exported {count} events',
+        'gateway.audit.export.doneTruncated':
+          'Exported {count} of {total} events (truncated at cap)',
+        'gateway.audit.export.failed': 'Export failed',
         'gateway.audit.col.time': 'Time',
         'gateway.audit.col.kind': 'Kind',
         'gateway.audit.col.actor': 'Actor',
@@ -526,8 +666,14 @@
         'gateway.audit.col.code': 'Reason code',
         'gateway.audit.col.workspace': 'Workspace',
         'gateway.audit.col.detail': 'Detail',
-        'gateway.audit.note': 'Sanitized fields only (no message text, paths or agentId).',
-        'gateway.audit.empty': 'No audit events.',
+        'gateway.audit.col.actions': 'Actions',
+        'gateway.audit.action.detail': 'Details',
+        'gateway.audit.detail.title': 'Event detail',
+        'gateway.audit.detail.close': 'Collapse',
+        'gateway.audit.detail.raw': 'Raw sanitized fields (detail)',
+        'gateway.audit.note':
+          'Sanitized fields only (no message text, paths or agentId); filtering, pagination and export are handled server-side.',
+        'gateway.audit.empty': 'No matching audit events.',
         'gateway.audit.openPool': 'Open tool pool',
         'gateway.audit.clearFilters': 'Clear filters',
         'gateway.config.title': 'Effective configuration',
@@ -1038,13 +1184,14 @@
         h(
           'span',
           { className: 'tg-pager-info' },
-          t('gateway.pagination.summary', {
-            from,
-            to,
-            total: props.total,
-            page,
-            pages: pageCount,
-          }),
+          props.summary ??
+            t('gateway.pagination.summary', {
+              from,
+              to,
+              total: props.total,
+              page,
+              pages: pageCount,
+            }),
         ),
         h(
           'div',
@@ -1438,6 +1585,38 @@
 .tg-field-label { color: var(--dsw-alias-label-secondary, GrayText); }
 .tg-diff-add { color: var(--dsw-alias-state-success-primary); }
 .tg-diff-del { color: var(--dsw-alias-state-error-primary); }
+.tg-github-card { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 10px; border: 0.5px solid var(--dsw-alias-border-l3, GrayText); border-radius: var(--dsw-radius-md, 12px); color: var(--dsw-alias-label-primary, CanvasText); text-decoration: none; background: var(--dsw-alias-bg-layer-1, Canvas); max-width: 100%; }
+.tg-github-card__icon { display: inline-flex; flex: 0 0 auto; }
+.tg-github-card__text { display: flex; flex-direction: column; min-width: 0; line-height: 16px; }
+.tg-github-card__label { font-size: 12px; line-height: 16px; font-weight: 600; }
+.tg-github-card__repo { font-size: 11px; line-height: 14px; color: var(--dsw-alias-label-tertiary, GrayText); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.tg-pool-groups { display: flex; flex-direction: column; gap: 10px; }
+.tg-pool-group { border: 0.5px solid var(--dsw-alias-border-l4, GrayText); border-radius: var(--dsw-radius-lg, 16px); background: var(--dsw-alias-card-fill, Canvas); overflow: hidden; }
+.tg-pool-group-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; background: var(--dsw-alias-bg-layer-2, Canvas); border-bottom: 0.5px solid var(--dsw-alias-border-l4, GrayText); }
+.tg-group-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 6px; border: 0; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: left; max-width: 100%; }
+.tg-pool-group-name { font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.tg-caret { flex: 0 0 auto; transition: transform 0.15s ease; }
+.tg-caret--open { transform: rotate(90deg); }
+.tg-pool-group-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tg-pool-group-table { max-height: 460px; overflow: auto; border: 0; border-radius: 0; margin: 0; }
+.tg-pool-group-table thead th { position: sticky; top: 0; z-index: 1; background: var(--dsw-alias-card-fill, Canvas); }
+.tg-pool-group-controls { gap: 4px; align-items: center; }
+.tg-audit-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.tg-audit-stat { border: 0.5px solid var(--dsw-alias-border-l4, GrayText); border-radius: var(--dsw-radius-md, 12px); padding: 8px 10px; background: var(--dsw-alias-bg-layer-1, Canvas); min-width: 0; }
+.tg-audit-stat-k { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary, GrayText); }
+.tg-audit-stat-v { font-size: 16px; line-height: 22px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tg-audit-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-bottom: 8px; }
+.tg-audit-field { display: flex; flex-direction: column; gap: 2px; font-size: 12px; line-height: 16px; color: var(--dsw-alias-label-secondary, GrayText); min-width: 0; flex: 1 1 140px; }
+.tg-audit-field .tg-input, .tg-audit-field .tg-select { width: 100%; }
+.tg-audit-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; }
+.tg-audit-detail { margin-top: 10px; border: 0.5px solid var(--dsw-alias-border-l3, GrayText); border-radius: var(--dsw-radius-lg, 16px); padding: 10px 12px; background: var(--dsw-alias-bg-layer-1, Canvas); }
+.tg-audit-detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.tg-audit-detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 6px 16px; font-size: 13px; line-height: 20px; }
+.tg-audit-detail-k { font-size: 12px; line-height: 16px; color: var(--dsw-alias-label-tertiary, GrayText); }
+.tg-audit-detail-v { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.tg-audit-detail-detail { margin-top: 8px; }
+.tg-row--selected { outline: 1px solid var(--dsw-alias-state-business-primary); outline-offset: -1px; }
+.tg-group-toggle:focus-visible, .tg-github-card:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
 @media (hover: hover) {
   .tg-btn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
   .tg-btn--primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover, var(--dsw-alias-button-primary-fill)); }
@@ -1449,6 +1628,9 @@
   .tg-vrow:hover { background: var(--dsw-alias-interactive-bg-hover); }
   .tg-vrow--group:hover { background: var(--dsw-alias-card-fill-hover, var(--dsw-alias-card-fill)); }
   .tg-seg-btn:hover { color: var(--dsw-alias-label-primary, CanvasText); }
+  .tg-group-toggle:hover { background: var(--dsw-alias-interactive-bg-hover); }
+  .tg-github-card:hover { background: var(--dsw-alias-interactive-bg-hover); }
+  .tg-audit-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
 }
 @media (prefers-reduced-motion: reduce) { .tg-progress-fill, .tg-skeleton { transition: none; animation: none; } }
 @media (max-width: 720px) {
@@ -1463,7 +1645,8 @@
   .tg-pager-select { min-height: 36px; }
   .tg-iconbtn { min-height: 36px; min-width: 36px; }
   .tg-seg-btn { min-height: 32px; }
-  .tg-ws-pill { min-height: 32px; }
+  .tg-group-toggle, .tg-github-card { min-height: 36px; }
+  .tg-ws-pill { min-height: 36px; }
 }
 @media (max-width: 480px) {
   .tg-header { gap: 6px; }
@@ -1476,6 +1659,9 @@
   .tg-pager-select { min-height: 36px; }
   .tg-toast-host { left: 8px; right: 8px; bottom: 8px; }
   .tg-toast { max-width: none; }
+  .tg-github-card { padding: 4px 8px; }
+  .tg-github-card__repo { display: none; }
+  .tg-audit-field { flex: 1 1 100%; }
 }
 `
     function GatewayIcon(props) {
@@ -1511,6 +1697,23 @@
         }),
       )
     }
+    /** v1.17：GitHub 链接卡片图标（内联 SVG，currentColor）。 */
+    function GithubIcon(props) {
+      const size = props.size ?? 18
+      return h(
+        'svg',
+        {
+          width: size,
+          height: size,
+          viewBox: '0 0 24 24',
+          fill: 'currentColor',
+          'aria-hidden': 'true',
+        },
+        h('path', {
+          d: 'M12 2C6.48 2 2 6.58 2 12.26c0 4.54 2.87 8.39 6.84 9.75.5.09.68-.22.68-.49 0-.24-.01-.87-.01-1.71-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.05 1.53 1.05.89 1.57 2.34 1.12 2.91.85.09-.66.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05a9.38 9.38 0 0 1 5 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.94-2.34 4.8-4.57 5.06.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.26 10.26 0 0 0 22 12.26C22 6.58 17.52 2 12 2z',
+        }),
+      )
+    }
     // src/client/pages/Overview.ts
     /** 总览页：网关状态与能力、池统计、工作空间概况、预算仪表、稳定度。 */
     var CAP_KEYS = [
@@ -1526,6 +1729,8 @@
       'tokenCounter',
       'webServer',
       'workingDirectory',
+      'agentPresets',
+      'workspaceRegistry',
     ]
     function num(v, fallback) {
       return typeof v === 'number' && Number.isFinite(v) ? v : fallback
@@ -1737,6 +1942,19 @@
             h(
               'div',
               { className: 'tg-kv' },
+              h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.plugins')),
+              h(
+                'span',
+                {
+                  className: 'tg-kv-v',
+                  'data-pool-plugins': 'true',
+                },
+                String(pool.plugins ?? 0),
+              ),
+            ),
+            h(
+              'div',
+              { className: 'tg-kv' },
               h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.tokens')),
               h('span', { className: 'tg-kv-v' }, String(pool.tokenEstimateTotal)),
             ),
@@ -1774,6 +1992,25 @@
                 ws?.degraded
                   ? h(Badge, { kind: 'danger' }, ws.degraded)
                   : t('gateway.overview.ws.normal'),
+              ),
+            ),
+            h(
+              'div',
+              { className: 'tg-kv' },
+              h('span', { className: 'tg-kv-k' }, t('gateway.overview.ws.hostSync')),
+              h(
+                'span',
+                {
+                  className: 'tg-kv-v',
+                  'data-ws-host-sync': ws?.hostSupported ? 'supported' : 'unsupported',
+                },
+                ws?.hostSupported
+                  ? h(
+                      Badge,
+                      { kind: 'info' },
+                      t('gateway.overview.ws.hostSynced', { count: ws.hostSynced ?? 0 }),
+                    )
+                  : h(Badge, { kind: 'muted' }, t('gateway.overview.ws.hostUnsupported')),
               ),
             ),
           ),
@@ -2579,6 +2816,7 @@
     }
     function WorkspacesPage(props) {
       const [list, setList] = useS(null)
+      const [hostSync, setHostSync] = useS(null)
       const [listErr, setListErr] = useS(null)
       const [selected, setSelected] = useS('')
       const [detail, setDetail] = useS(null)
@@ -2644,13 +2882,20 @@
         apiGet(API.workspaces, { signal: ctrl.signal })
           .then((res) => {
             loadedRef.current = true
-            setList(res.workspaces)
+            const workspaces = res.workspaces ?? []
+            setList(workspaces)
+            setHostSync(
+              res.hostSync ?? {
+                supported: false,
+                synced: 0,
+              },
+            )
             setListErr(null)
             setSelected((prev) => {
-              if (prev !== '' && res.workspaces.some((w) => w.index === prev)) return prev
+              if (prev !== '' && workspaces.some((w) => w.index === prev)) return prev
               const cur = props.status.session?.workspace?.index ?? ''
-              if (cur !== '' && res.workspaces.some((w) => w.index === cur)) return cur
-              return res.workspaces[0]?.index ?? ''
+              if (cur !== '' && workspaces.some((w) => w.index === cur)) return cur
+              return workspaces[0]?.index ?? ''
             })
           })
           .catch((err) => {
@@ -3113,15 +3358,41 @@
                         type: 'button',
                         className: 'tg-ws-pill',
                         'aria-pressed': w.index === selected,
-                        title: w.pathTail,
+                        title: w.hostWorkspace
+                          ? `${w.hostWorkspace.title} · ${w.pathTail}`
+                          : w.pathTail,
                         onClick: () => requestSwitch(w.index),
                       },
-                      h('span', null, `${w.index} · ${w.pathTail || '—'}`),
+                      h(
+                        'span',
+                        null,
+                        `${w.index} · ${w.hostWorkspace?.title || w.pathTail || '—'}`,
+                      ),
                       h(
                         Badge,
                         { kind: w.configured ? 'success' : 'muted' },
                         w.configured ? t('gateway.ws.configured') : t('gateway.ws.unconfigured'),
                       ),
+                      w.hostWorkspace
+                        ? h(
+                            Badge,
+                            {
+                              kind: 'info',
+                              title: t('gateway.ws.hostWorkspaceTitle', {
+                                id: w.hostWorkspace.id,
+                                sessions: w.hostWorkspace.sessionCount,
+                              }),
+                            },
+                            t('gateway.ws.hostWorkspace'),
+                          )
+                        : null,
+                      w.sessionCount > 0
+                        ? h(
+                            Badge,
+                            { kind: 'muted' },
+                            t('gateway.ws.sessionCount', { count: w.sessionCount }),
+                          )
+                        : null,
                       currentSessionWs === w.index
                         ? h(Badge, { kind: 'info' }, t('gateway.ws.current'))
                         : null,
@@ -3130,6 +3401,18 @@
                         : null,
                     ),
                   ),
+                  hostSync
+                    ? h(
+                        'span',
+                        {
+                          className: 'tg-muted tg-ws-hostsync',
+                          'data-ws-hostsync': hostSync.supported ? 'supported' : 'unsupported',
+                        },
+                        hostSync.supported
+                          ? t('gateway.ws.hostSync.supported', { count: hostSync.synced })
+                          : t('gateway.ws.hostSync.unsupported'),
+                      )
+                    : null,
                 )
       let editor = null
       if (selected !== '' && detailErr)
@@ -3147,6 +3430,19 @@
               key: 'empty',
               title: `${detail.index} · ${detail.displayName || detail.pathTail}`,
             },
+            detail.hostWorkspace
+              ? h(
+                  'p',
+                  {
+                    className: 'tg-inline-note',
+                    'data-ws-host-detail': 'true',
+                  },
+                  t('gateway.ws.hostWorkspaceDetail', {
+                    title: detail.hostWorkspace.title,
+                    sessions: detail.hostWorkspace.sessionCount,
+                  }),
+                )
+              : null,
             h(
               Empty,
               { text: t('gateway.ws.empty') },
@@ -4045,8 +4341,53 @@
         body,
       )
     }
+    function cmpName(a, b) {
+      return a < b ? -1 : a > b ? 1 : 0
+    }
+    /** 按 pluginId 分组；空 pluginId 归入未归属组并排在最后，组内与组间按名称稳定排序。 */
+    function buildPoolGroups(entries) {
+      const map = /* @__PURE__ */ new Map()
+      for (const entry of entries) {
+        const pluginId =
+          typeof entry.pluginId === 'string' && entry.pluginId.trim().length > 0
+            ? entry.pluginId.trim()
+            : null
+        const key = pluginId ?? '__unowned__'
+        let group = map.get(key)
+        if (!group) {
+          group = {
+            key,
+            pluginId,
+            entries: [],
+            counts: {
+              active: 0,
+              suspended: 0,
+              denied: 0,
+              absent: 0,
+              manual: 0,
+            },
+            availableCount: 0,
+            managedCount: 0,
+          }
+          map.set(key, group)
+        }
+        group.entries.push(entry)
+        group.counts[entry.state] += 1
+        if (entry.available) group.availableCount += 1
+        if (entry.managed) group.managedCount += 1
+      }
+      const groups = [...map.values()]
+      for (const g of groups) g.entries.sort((a, b) => cmpName(a.name, b.name))
+      groups.sort((a, b) => {
+        if (a.pluginId === null && b.pluginId === null) return 0
+        if (a.pluginId === null) return 1
+        if (b.pluginId === null) return -1
+        return cmpName(a.pluginId, b.pluginId)
+      })
+      return groups
+    }
     // src/client/pages/Pool.ts
-    /** 工具池页：搜索 / 状态筛选 / 分页 / 行操作（解锁、禁用、取消禁用、为什么、审计联动）。 */
+    /** 工具池页：搜索 / 状态筛选 / 按插件分组收纳 / 分页 / 行操作（解锁、禁用、取消禁用、为什么、审计联动）。 */
     var STATE_ORDER = ['active', 'manual', 'suspended', 'denied', 'absent']
     function stateKind(state) {
       if (state === 'active') return 'success'
@@ -4060,6 +4401,7 @@
       const [error, setError] = useS(null)
       const [q, setQ] = useS('')
       const [stateFilter, setStateFilter] = useS('')
+      const [collapsed, setCollapsed] = useS({})
       const [page, setPage] = useS(1)
       const [pageSize, setPageSize] = useS(20)
       const [localKey, setLocalKey] = useS(0)
@@ -4098,11 +4440,42 @@
           })
           .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
       }, [entries, q, stateFilter])
-      const slice = useM(() => paginate(filtered, page, pageSize), [filtered, page, pageSize])
-      const visible = slice.items
+      const groups = useM(() => buildPoolGroups(filtered), [filtered])
+      const slice = useM(() => paginate(groups, page, pageSize), [groups, page, pageSize])
       useE(() => {
         if (page !== slice.page) setPage(slice.page)
       }, [page, slice.page])
+      useE(() => {
+        setCollapsed({})
+        setPage(1)
+      }, [q, stateFilter])
+      const openByKey = useM(() => {
+        const map = /* @__PURE__ */ new Map()
+        for (const g of slice.items) map.set(g.key, !collapsed[g.key])
+        return map
+      }, [slice, collapsed])
+      const visibleRows = useM(() => {
+        const rows = []
+        for (const g of slice.items) if (openByKey.get(g.key)) rows.push(...g.entries)
+        return rows
+      }, [slice, openByKey])
+      const rowIndex = useM(() => {
+        const map = /* @__PURE__ */ new Map()
+        visibleRows.forEach((e, i) => map.set(e.name, i))
+        return map
+      }, [visibleRows])
+      const toggleGroup = (key) => {
+        setCollapsed((prev) => ({
+          ...prev,
+          [key]: !prev[key],
+        }))
+      }
+      const expandAll = () => setCollapsed({})
+      const collapseAll = () => {
+        const next = {}
+        for (const g of groups) next[g.key] = true
+        setCollapsed(next)
+      }
       const refresh = () => setLocalKey((k) => k + 1)
       const closeDrawer = () => {
         requestSeq.current += 1
@@ -4239,9 +4612,259 @@
       }
       const moveFocus = (index, delta) => {
         const next = index + delta
-        if (next < 0 || next >= visible.length) return
+        if (next < 0 || next >= visibleRows.length) return
         const el = rowRefs.current.get(next)
         if (el) el.focus()
+      }
+      const renderRow = (e) => {
+        const i = rowIndex.get(e.name) ?? 0
+        return h(
+          'tr',
+          {
+            key: e.name,
+            tabIndex: 0,
+            ref: (el) => {
+              if (el) rowRefs.current.set(i, el)
+              else rowRefs.current.delete(i)
+            },
+            onKeyDown: (ev) => {
+              if (ev.key === 'ArrowDown') {
+                ev.preventDefault()
+                moveFocus(i, 1)
+              } else if (ev.key === 'ArrowUp') {
+                ev.preventDefault()
+                moveFocus(i, -1)
+              } else if (ev.key === 'Enter') {
+                ev.preventDefault()
+                openExplain(e.name)
+              }
+            },
+          },
+          h(
+            'td',
+            null,
+            h('strong', { title: e.name }, e.name),
+            e.managed
+              ? null
+              : h('span', { className: 'tg-muted' }, ` · ${t('gateway.pool.unmanaged')}`),
+          ),
+          h(
+            'td',
+            null,
+            h(
+              Badge,
+              {
+                kind: stateKind(e.state),
+                title: e.deniedBy === 'workspace' ? reasonLabel('WORKSPACE_DENIED') : void 0,
+              },
+              t(`gateway.pool.state.${e.state}`),
+            ),
+          ),
+          h(
+            'td',
+            { title: e.tags.length > 0 ? e.tags.join(', ') : void 0 },
+            e.tags.length > 0 ? e.tags.join(', ') : '—',
+          ),
+          h('td', null, e.tokens === null ? '—' : String(e.tokens)),
+          h(
+            'td',
+            null,
+            e.available
+              ? h(Badge, { kind: 'success' }, t('gateway.overview.capOn'))
+              : h(
+                  Badge,
+                  { kind: 'warning' },
+                  e.reasonCode ? reasonLabel(e.reasonCode) : 'unavailable',
+                ),
+          ),
+          h(
+            'td',
+            null,
+            h(
+              'div',
+              { className: 'tg-row-actions' },
+              h(
+                Button,
+                {
+                  key: 'why',
+                  variant: 'ghost',
+                  onClick: () => openExplain(e.name),
+                },
+                t('gateway.action.why'),
+              ),
+              props.onOpenAudit
+                ? h(
+                    Button,
+                    {
+                      key: 'audit',
+                      variant: 'ghost',
+                      onClick: () => props.onOpenAudit?.(e.name),
+                    },
+                    t('gateway.pool.audit'),
+                  )
+                : null,
+              e.state !== 'active' && e.state !== 'denied'
+                ? h(
+                    Button,
+                    {
+                      key: 'unlock',
+                      variant: 'default',
+                      disabled: busy !== null || props.sessionIdx === '',
+                      onClick: () =>
+                        setConfirm({
+                          kind: 'unlock',
+                          tool: e.name,
+                        }),
+                    },
+                    t('gateway.action.unlock'),
+                  )
+                : null,
+              e.state === 'denied' && e.deniedBy !== 'workspace'
+                ? h(
+                    Button,
+                    {
+                      key: 'undeny',
+                      variant: 'default',
+                      disabled: busy !== null || props.sessionIdx === '',
+                      onClick: () =>
+                        setConfirm({
+                          kind: 'undeny',
+                          tool: e.name,
+                        }),
+                    },
+                    t('gateway.action.undeny'),
+                  )
+                : null,
+              e.state !== 'denied'
+                ? h(
+                    Button,
+                    {
+                      key: 'deny',
+                      variant: 'ghost',
+                      disabled: busy !== null || props.sessionIdx === '',
+                      onClick: () =>
+                        setConfirm({
+                          kind: 'deny',
+                          tool: e.name,
+                        }),
+                    },
+                    t('gateway.action.deny'),
+                  )
+                : null,
+            ),
+          ),
+        )
+      }
+      const renderGroup = (g) => {
+        const open = openByKey.get(g.key) === true
+        const panelId = `tg-pool-group-${g.pluginId === null ? 'unowned' : g.pluginId.replace(/[^A-Za-z0-9_-]/g, '_')}`
+        const label = g.pluginId ?? t('gateway.pool.unownedPlugin')
+        return h(
+          'section',
+          {
+            key: g.key,
+            className: 'tg-pool-group',
+            'data-plugin-id': g.pluginId ?? '',
+          },
+          h(
+            'div',
+            { className: 'tg-pool-group-head' },
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'tg-group-toggle',
+                'aria-expanded': open ? 'true' : 'false',
+                'aria-controls': panelId,
+                title: open ? t('gateway.pool.group.collapse') : t('gateway.pool.group.expand'),
+                onClick: () => toggleGroup(g.key),
+              },
+              h(
+                'svg',
+                {
+                  className: `tg-caret${open ? ' tg-caret--open' : ''}`,
+                  width: 12,
+                  height: 12,
+                  viewBox: '0 0 12 12',
+                  'aria-hidden': 'true',
+                },
+                h('path', {
+                  d: 'M3 2l6 4-6 4z',
+                  fill: 'currentColor',
+                }),
+              ),
+              h(
+                'strong',
+                {
+                  className: 'tg-pool-group-name',
+                  title: g.pluginId ?? void 0,
+                },
+                label,
+              ),
+              h(
+                Badge,
+                { kind: 'muted' },
+                t('gateway.pool.group.count', { count: g.entries.length }),
+              ),
+            ),
+            h(
+              'div',
+              { className: 'tg-pool-group-badges' },
+              g.counts.active > 0
+                ? h(
+                    Badge,
+                    { kind: 'success' },
+                    t('gateway.pool.group.active', { count: g.counts.active }),
+                  )
+                : null,
+              g.counts.suspended > 0
+                ? h(
+                    Badge,
+                    { kind: 'warning' },
+                    t('gateway.pool.group.suspended', { count: g.counts.suspended }),
+                  )
+                : null,
+              g.counts.denied > 0
+                ? h(
+                    Badge,
+                    { kind: 'danger' },
+                    t('gateway.pool.group.denied', { count: g.counts.denied }),
+                  )
+                : null,
+            ),
+          ),
+          open
+            ? h(
+                'div',
+                {
+                  id: panelId,
+                  className: 'tg-table-wrap tg-pool-group-table',
+                  tabIndex: 0,
+                  role: 'region',
+                  'aria-label': label,
+                },
+                h(
+                  'table',
+                  { className: 'tg-table' },
+                  h(
+                    'thead',
+                    null,
+                    h(
+                      'tr',
+                      null,
+                      h('th', null, t('gateway.pool.col.name')),
+                      h('th', null, t('gateway.pool.col.state')),
+                      h('th', null, t('gateway.pool.col.tags')),
+                      h('th', null, t('gateway.pool.col.tokens')),
+                      h('th', null, t('gateway.pool.col.availability')),
+                      h('th', null, t('gateway.pool.col.actions')),
+                    ),
+                  ),
+                  h('tbody', null, g.entries.map(renderRow)),
+                ),
+              )
+            : null,
+        )
       }
       return h(
         'div',
@@ -4287,10 +4910,7 @@
               placeholder: t('gateway.pool.search'),
               'aria-label': t('gateway.pool.search'),
               value: q,
-              onChange: (ev) => {
-                setQ(ev.target.value)
-                setPage(1)
-              },
+              onChange: (ev) => setQ(ev.target.value),
             }),
             h(
               'select',
@@ -4298,10 +4918,7 @@
                 className: 'tg-select',
                 'aria-label': t('gateway.pool.filterState'),
                 value: stateFilter,
-                onChange: (ev) => {
-                  setStateFilter(ev.target.value)
-                  setPage(1)
-                },
+                onChange: (ev) => setStateFilter(ev.target.value),
               },
               h(
                 'option',
@@ -4322,12 +4939,50 @@
                 ),
               ),
             ),
+            q !== '' || stateFilter !== ''
+              ? h(
+                  Button,
+                  {
+                    variant: 'ghost',
+                    onClick: () => {
+                      setQ('')
+                      setStateFilter('')
+                    },
+                  },
+                  t('gateway.pool.clearFilters'),
+                )
+              : null,
             h(
               'span',
               { className: 'tg-muted' },
-              t('gateway.pagination.totalOnly', { total: filtered.length }),
+              t('gateway.pool.totalSummary', {
+                tools: filtered.length,
+                plugins: groups.length,
+              }),
             ),
           ),
+          groups.length > 0
+            ? h(
+                'div',
+                { className: 'tg-toolbar tg-pool-group-controls' },
+                h(
+                  Button,
+                  {
+                    variant: 'ghost',
+                    onClick: expandAll,
+                  },
+                  t('gateway.pool.group.expandAll'),
+                ),
+                h(
+                  Button,
+                  {
+                    variant: 'ghost',
+                    onClick: collapseAll,
+                  },
+                  t('gateway.pool.group.collapseAll'),
+                ),
+              )
+            : null,
           !props.sessionIdx
             ? h(
                 'div',
@@ -4355,188 +5010,19 @@
             ? h(Skeleton, { cards: 2 })
             : filtered.length === 0
               ? h(Empty, { text: t('gateway.pool.empty') })
-              : h(
-                  'div',
-                  {
-                    className: 'tg-table-wrap',
-                    tabIndex: 0,
-                    role: 'region',
-                    'aria-label': t('gateway.tab.pool'),
-                  },
-                  h(
-                    'table',
-                    { className: 'tg-table' },
-                    h(
-                      'thead',
-                      null,
-                      h(
-                        'tr',
-                        null,
-                        h('th', null, t('gateway.pool.col.name')),
-                        h('th', null, t('gateway.pool.col.state')),
-                        h('th', null, t('gateway.pool.col.tags')),
-                        h('th', null, t('gateway.pool.col.tokens')),
-                        h('th', null, t('gateway.pool.col.availability')),
-                        h('th', null, t('gateway.pool.col.actions')),
-                      ),
-                    ),
-                    h(
-                      'tbody',
-                      null,
-                      visible.map((e, i) =>
-                        h(
-                          'tr',
-                          {
-                            key: e.name,
-                            tabIndex: 0,
-                            ref: (el) => {
-                              if (el) rowRefs.current.set(i, el)
-                              else rowRefs.current.delete(i)
-                            },
-                            onKeyDown: (ev) => {
-                              if (ev.key === 'ArrowDown') {
-                                ev.preventDefault()
-                                moveFocus(i, 1)
-                              } else if (ev.key === 'ArrowUp') {
-                                ev.preventDefault()
-                                moveFocus(i, -1)
-                              } else if (ev.key === 'Enter') {
-                                ev.preventDefault()
-                                openExplain(e.name)
-                              }
-                            },
-                          },
-                          h(
-                            'td',
-                            null,
-                            h('strong', { title: e.name }, e.name),
-                            e.managed
-                              ? null
-                              : h(
-                                  'span',
-                                  { className: 'tg-muted' },
-                                  ` · ${t('gateway.pool.unmanaged')}`,
-                                ),
-                          ),
-                          h(
-                            'td',
-                            null,
-                            h(
-                              Badge,
-                              {
-                                kind: stateKind(e.state),
-                                title:
-                                  e.deniedBy === 'workspace'
-                                    ? reasonLabel('WORKSPACE_DENIED')
-                                    : void 0,
-                              },
-                              t(`gateway.pool.state.${e.state}`),
-                            ),
-                          ),
-                          h(
-                            'td',
-                            { title: e.tags.length > 0 ? e.tags.join(', ') : void 0 },
-                            e.tags.length > 0 ? e.tags.join(', ') : '—',
-                          ),
-                          h('td', null, e.tokens === null ? '—' : String(e.tokens)),
-                          h(
-                            'td',
-                            null,
-                            e.available
-                              ? h(Badge, { kind: 'success' }, t('gateway.overview.capOn'))
-                              : h(
-                                  Badge,
-                                  { kind: 'warning' },
-                                  e.reasonCode ? reasonLabel(e.reasonCode) : 'unavailable',
-                                ),
-                          ),
-                          h(
-                            'td',
-                            null,
-                            h(
-                              'div',
-                              { className: 'tg-row-actions' },
-                              h(
-                                Button,
-                                {
-                                  key: 'why',
-                                  variant: 'ghost',
-                                  onClick: () => openExplain(e.name),
-                                },
-                                t('gateway.action.why'),
-                              ),
-                              props.onOpenAudit
-                                ? h(
-                                    Button,
-                                    {
-                                      key: 'audit',
-                                      variant: 'ghost',
-                                      onClick: () => props.onOpenAudit?.(e.name),
-                                    },
-                                    t('gateway.pool.audit'),
-                                  )
-                                : null,
-                              e.state !== 'active' && e.state !== 'denied'
-                                ? h(
-                                    Button,
-                                    {
-                                      key: 'unlock',
-                                      variant: 'default',
-                                      disabled: busy !== null || props.sessionIdx === '',
-                                      onClick: () =>
-                                        setConfirm({
-                                          kind: 'unlock',
-                                          tool: e.name,
-                                        }),
-                                    },
-                                    t('gateway.action.unlock'),
-                                  )
-                                : null,
-                              e.state === 'denied' && e.deniedBy !== 'workspace'
-                                ? h(
-                                    Button,
-                                    {
-                                      key: 'undeny',
-                                      variant: 'default',
-                                      disabled: busy !== null || props.sessionIdx === '',
-                                      onClick: () =>
-                                        setConfirm({
-                                          kind: 'undeny',
-                                          tool: e.name,
-                                        }),
-                                    },
-                                    t('gateway.action.undeny'),
-                                  )
-                                : null,
-                              e.state !== 'denied'
-                                ? h(
-                                    Button,
-                                    {
-                                      key: 'deny',
-                                      variant: 'ghost',
-                                      disabled: busy !== null || props.sessionIdx === '',
-                                      onClick: () =>
-                                        setConfirm({
-                                          kind: 'deny',
-                                          tool: e.name,
-                                        }),
-                                    },
-                                    t('gateway.action.deny'),
-                                  )
-                                : null,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+              : h('div', { className: 'tg-pool-groups' }, slice.items.map(renderGroup)),
           h(Pagination, {
             page: slice.page,
             pageCount: slice.pageCount,
-            total: filtered.length,
+            total: groups.length,
             pageSize,
             pageSizes: PAGE_SIZES,
+            summary: t('gateway.pool.group.pager', {
+              groups: groups.length,
+              page: slice.page,
+              pages: slice.pageCount,
+              tools: filtered.length,
+            }),
             onPageChange: setPage,
             onPageSizeChange: (next) => {
               setPageSize(next)
@@ -4701,6 +5187,16 @@
                 : t('gateway.session.inherit'),
             ),
           ),
+          ws
+            ? h(
+                'p',
+                { className: 'tg-inline-note' },
+                t('gateway.session.workspaceMeta', {
+                  source: t(`gateway.session.source.${ws.source}`),
+                  revision: ws.reconciledRevision ?? '—',
+                }),
+              )
+            : null,
         ),
         h(
           'div',
@@ -4813,54 +5309,183 @@
       )
     }
     // src/client/pages/Audit.ts
-    /** 审计页：最近事件表（类型前缀 / 工具过滤 / 分页），仅展示脱敏字段。 */
-    var AUDIT_FETCH_LIMIT = 500
+    /** 审计页（v1.17）：服务端过滤/分页/统计/分面、事件详情、CSV/JSON 导出（脱敏字段）。 */
+    var TIME_RANGES = ['all', '15m', '1h', '24h', '7d', '30d']
+    var RANGE_MS = {
+      '15m': 9e5,
+      '1h': 36e5,
+      '24h': 864e5,
+      '7d': 6048e5,
+      '30d': 2592e6,
+    }
+    var ACTORS = ['policy', 'user', 'guard', 'system']
+    function filterParams(f) {
+      const params = new URLSearchParams()
+      if (f.kind.trim() !== '') params.set('kind', f.kind.trim())
+      if (f.tool.trim() !== '') params.set('tool', f.tool.trim())
+      if (f.actor !== '') params.set('actor', f.actor)
+      if (f.workspace !== '') params.set('workspace', f.workspace)
+      if (f.reasonCode !== '') params.set('reasonCode', f.reasonCode)
+      if (f.q.trim() !== '') params.set('q', f.q.trim())
+      if (f.timeRange !== 'all') params.set('since', String(Date.now() - RANGE_MS[f.timeRange]))
+      return params
+    }
+    function eventDetailText(ev) {
+      if (!ev.detail) return '—'
+      const entries = Object.entries(ev.detail)
+      return entries.length > 0 ? entries.map(([k, v]) => `${k}=${String(v)}`).join(' ') : '—'
+    }
+    function formatTime(ts) {
+      try {
+        return new Date(ts).toLocaleString()
+      } catch {
+        return String(ts)
+      }
+    }
+    function formatIso(ts) {
+      try {
+        return new Date(ts).toISOString()
+      } catch {
+        return String(ts)
+      }
+    }
     function AuditPage(props) {
       const [kind, setKind] = useS('')
       const [tool, setTool] = useS(props.initialTool ?? '')
-      const [events, setEvents] = useS(null)
+      const [actor, setActor] = useS('')
+      const [workspace, setWorkspace] = useS('')
+      const [reasonCode, setReasonCode] = useS('')
+      const [q, setQ] = useS('')
+      const [timeRange, setTimeRange] = useS('all')
+      const [result, setResult] = useS(null)
       const [error, setError] = useS(null)
       const [localKey, setLocalKey] = useS(0)
       const [page, setPage] = useS(1)
       const [pageSize, setPageSize] = useS(20)
+      const [selectedIdx, setSelectedIdx] = useS(null)
+      const [exporting, setExporting] = useS(null)
+      const filters = {
+        kind,
+        tool,
+        actor,
+        workspace,
+        reasonCode,
+        q,
+        timeRange,
+      }
+      const notify = props.notify ?? (() => void 0)
       useE(() => {
         const ctrl = new AbortController()
         const timer = setTimeout(() => {
-          const params = new URLSearchParams({ limit: String(AUDIT_FETCH_LIMIT) })
-          if (kind.trim() !== '') params.set('kind', kind.trim())
-          apiGet(`${API.audit}?${params.toString()}`, { signal: ctrl.signal })
-            .then((list) => {
-              setEvents(list)
+          const params = filterParams({
+            kind,
+            tool,
+            actor,
+            workspace,
+            reasonCode,
+            q,
+            timeRange,
+          })
+          params.set('limit', String(pageSize))
+          params.set('offset', String((page - 1) * pageSize))
+          params.set('order', 'desc')
+          apiGet(`${API.audit}/query?${params.toString()}`, { signal: ctrl.signal })
+            .then((res) => {
+              setResult(res)
               setError(null)
             })
             .catch((err) => {
               if (!isAborted(err)) setError(errorText(err).code)
             })
-        }, 250)
+        }, 200)
         return () => {
           clearTimeout(timer)
           ctrl.abort()
         }
-      }, [props.refreshKey, kind, localKey])
-      const filtered = useM(
-        () =>
-          (events ?? []).filter((ev) =>
-            tool.trim() === ''
-              ? true
-              : (ev.tool ?? '').toLowerCase().includes(tool.trim().toLowerCase()),
-          ),
-        [events, tool],
+      }, [
+        props.refreshKey,
+        kind,
+        tool,
+        actor,
+        workspace,
+        reasonCode,
+        q,
+        timeRange,
+        page,
+        pageSize,
+        localKey,
+      ])
+      const pageCount = useM(
+        () => Math.max(1, Math.ceil((result?.total ?? 0) / pageSize)),
+        [result?.total, pageSize],
       )
-      const slice = useM(() => paginate(filtered, page, pageSize), [filtered, page, pageSize])
       useE(() => {
-        if (page !== slice.page) setPage(slice.page)
-      }, [page, slice.page])
-      const hasFilters = kind.trim() !== '' || tool.trim() !== ''
+        if (result && page > pageCount) setPage(pageCount)
+      }, [result, page, pageCount])
+      useE(() => {
+        setSelectedIdx(null)
+      }, [kind, tool, actor, workspace, reasonCode, q, timeRange, page, pageSize])
+      const selected = useM(() => {
+        if (!result || selectedIdx === null) return null
+        return result.items[selectedIdx - result.offset] ?? null
+      }, [result, selectedIdx])
+      const hasFilters =
+        kind.trim() !== '' ||
+        tool.trim() !== '' ||
+        actor !== '' ||
+        workspace !== '' ||
+        reasonCode !== '' ||
+        q.trim() !== '' ||
+        timeRange !== 'all'
       const clearFilters = () => {
         setKind('')
         setTool('')
+        setActor('')
+        setWorkspace('')
+        setReasonCode('')
+        setQ('')
+        setTimeRange('all')
         setPage(1)
       }
+      const runExport = (format) => {
+        if (exporting !== null) return
+        setExporting(format)
+        const params = filterParams(filters)
+        params.set('format', format)
+        apiGet(`${API.audit}/export?${params.toString()}`)
+          .then((res) => {
+            try {
+              const blob = new Blob([res.content], { type: res.mime })
+              const url = URL.createObjectURL(blob)
+              const a = document.createElement('a')
+              a.href = url
+              a.download = res.filename
+              document.body.appendChild(a)
+              a.click()
+              a.remove()
+              setTimeout(() => URL.revokeObjectURL(url), 1e3)
+            } catch {
+              notify('error', t('gateway.audit.export.failed'))
+              return
+            }
+            notify(
+              'success',
+              res.truncated
+                ? t('gateway.audit.export.doneTruncated', {
+                    count: res.exported,
+                    total: res.total,
+                  })
+                : t('gateway.audit.export.done', { count: res.exported }),
+            )
+          })
+          .catch((err) => {
+            notify('error', `${t('gateway.audit.export.failed')} (${errorText(err).code})`)
+          })
+          .finally(() => setExporting(null))
+      }
+      const facets = result?.facets
+      const workspaceOptions = facets?.workspaces ?? []
+      const reasonOptions = facets?.reasonCodes ?? []
       return h(
         'div',
         null,
@@ -4879,51 +5504,344 @@
                 )
               : void 0,
           },
+          result
+            ? h(
+                'div',
+                { className: 'tg-audit-stats' },
+                h(
+                  'div',
+                  { className: 'tg-audit-stat' },
+                  h('div', { className: 'tg-audit-stat-k' }, t('gateway.audit.summary.stored')),
+                  h(
+                    'div',
+                    {
+                      className: 'tg-audit-stat-v',
+                      'data-audit-stat': 'stored',
+                    },
+                    String(result.stats.stored),
+                  ),
+                ),
+                h(
+                  'div',
+                  { className: 'tg-audit-stat' },
+                  h('div', { className: 'tg-audit-stat-k' }, t('gateway.audit.summary.matched')),
+                  h(
+                    'div',
+                    {
+                      className: 'tg-audit-stat-v',
+                      'data-audit-stat': 'matched',
+                    },
+                    String(result.total),
+                  ),
+                ),
+                h(
+                  'div',
+                  { className: 'tg-audit-stat' },
+                  h('div', { className: 'tg-audit-stat-k' }, t('gateway.audit.summary.dropped')),
+                  h(
+                    'div',
+                    {
+                      className: 'tg-audit-stat-v',
+                      'data-audit-stat': 'dropped',
+                    },
+                    String(result.stats.dropped),
+                  ),
+                ),
+                h(
+                  'div',
+                  { className: 'tg-audit-stat' },
+                  h('div', { className: 'tg-audit-stat-k' }, t('gateway.audit.summary.retention')),
+                  h(
+                    'div',
+                    {
+                      className: 'tg-audit-stat-v',
+                      'data-audit-stat': 'retention',
+                    },
+                    t('gateway.audit.summary.days', { days: result.stats.retentionDays }),
+                  ),
+                ),
+                h(
+                  'div',
+                  { className: 'tg-audit-stat' },
+                  h('div', { className: 'tg-audit-stat-k' }, t('gateway.audit.summary.maxEntries')),
+                  h('div', { className: 'tg-audit-stat-v' }, String(result.stats.maxEntries)),
+                ),
+              )
+            : null,
           h(
             'div',
-            { className: 'tg-toolbar' },
-            h('input', {
-              className: 'tg-input',
-              placeholder: t('gateway.audit.filterKind'),
-              'aria-label': t('gateway.audit.filterKind'),
-              value: kind,
-              onChange: (ev) => {
-                setKind(ev.target.value)
-                setPage(1)
-              },
-            }),
-            h('input', {
-              className: 'tg-input',
-              placeholder: t('gateway.audit.filterTool'),
-              'aria-label': t('gateway.audit.filterTool'),
-              value: tool,
-              onChange: (ev) => {
-                setTool(ev.target.value)
-                setPage(1)
-              },
-            }),
+            { className: 'tg-audit-filters' },
             h(
-              Button,
+              'label',
               {
-                variant: 'default',
-                onClick: () => setLocalKey((k) => k + 1),
+                className: 'tg-audit-field',
+                style: { flex: '2 1 220px' },
               },
-              t('gateway.nav.refresh'),
+              h('span', null, t('gateway.audit.filterQ')),
+              h('input', {
+                className: 'tg-input',
+                placeholder: t('gateway.audit.filterQPlaceholder'),
+                value: q,
+                onChange: (ev) => {
+                  setQ(ev.target.value)
+                  setPage(1)
+                },
+              }),
             ),
-            hasFilters
-              ? h(
-                  Button,
-                  {
-                    variant: 'ghost',
-                    onClick: clearFilters,
-                  },
-                  t('gateway.audit.clearFilters'),
-                )
-              : null,
             h(
-              'span',
-              { className: 'tg-muted' },
-              t('gateway.pagination.totalOnly', { total: filtered.length }),
+              'label',
+              { className: 'tg-audit-field' },
+              h('span', null, t('gateway.audit.filterKind')),
+              h('input', {
+                className: 'tg-input',
+                list: 'tg-audit-kinds',
+                placeholder: t('gateway.audit.filterKindPlaceholder'),
+                value: kind,
+                onChange: (ev) => {
+                  setKind(ev.target.value)
+                  setPage(1)
+                },
+              }),
+              h(
+                'datalist',
+                { id: 'tg-audit-kinds' },
+                (facets?.kinds ?? []).map((f) =>
+                  h(
+                    'option',
+                    {
+                      key: f.value,
+                      value: f.value,
+                    },
+                    String(f.count),
+                  ),
+                ),
+              ),
+            ),
+            h(
+              'label',
+              { className: 'tg-audit-field' },
+              h('span', null, t('gateway.audit.filterTool')),
+              h('input', {
+                className: 'tg-input',
+                list: 'tg-audit-tools',
+                placeholder: t('gateway.audit.filterToolPlaceholder'),
+                value: tool,
+                onChange: (ev) => {
+                  setTool(ev.target.value)
+                  setPage(1)
+                },
+              }),
+              h(
+                'datalist',
+                { id: 'tg-audit-tools' },
+                (facets?.tools ?? []).map((f) =>
+                  h(
+                    'option',
+                    {
+                      key: f.value,
+                      value: f.value,
+                    },
+                    String(f.count),
+                  ),
+                ),
+              ),
+            ),
+            h(
+              'label',
+              { className: 'tg-audit-field' },
+              h('span', null, t('gateway.audit.filterActor')),
+              h(
+                'select',
+                {
+                  className: 'tg-select',
+                  value: actor,
+                  onChange: (ev) => {
+                    setActor(ev.target.value)
+                    setPage(1)
+                  },
+                },
+                h(
+                  'option',
+                  {
+                    key: 'all',
+                    value: '',
+                  },
+                  t('gateway.audit.allActors'),
+                ),
+                ACTORS.map((a) =>
+                  h(
+                    'option',
+                    {
+                      key: a,
+                      value: a,
+                    },
+                    t(`gateway.audit.actor.${a}`),
+                  ),
+                ),
+              ),
+            ),
+            h(
+              'label',
+              { className: 'tg-audit-field' },
+              h('span', null, t('gateway.audit.filterWorkspace')),
+              h(
+                'select',
+                {
+                  className: 'tg-select',
+                  value: workspace,
+                  onChange: (ev) => {
+                    setWorkspace(ev.target.value)
+                    setPage(1)
+                  },
+                },
+                h(
+                  'option',
+                  {
+                    key: 'all',
+                    value: '',
+                  },
+                  t('gateway.audit.allWorkspaces'),
+                ),
+                workspace !== '' && !workspaceOptions.some((w) => w.value === workspace)
+                  ? h(
+                      'option',
+                      {
+                        key: 'current',
+                        value: workspace,
+                      },
+                      workspace,
+                    )
+                  : null,
+                workspaceOptions.map((w) =>
+                  h(
+                    'option',
+                    {
+                      key: w.value,
+                      value: w.value,
+                    },
+                    t('gateway.audit.optionWithCount', {
+                      value: w.value,
+                      count: w.count,
+                    }),
+                  ),
+                ),
+              ),
+            ),
+            h(
+              'label',
+              { className: 'tg-audit-field' },
+              h('span', null, t('gateway.audit.filterReasonCode')),
+              h(
+                'select',
+                {
+                  className: 'tg-select',
+                  value: reasonCode,
+                  onChange: (ev) => {
+                    setReasonCode(ev.target.value)
+                    setPage(1)
+                  },
+                },
+                h(
+                  'option',
+                  {
+                    key: 'all',
+                    value: '',
+                  },
+                  t('gateway.audit.allReasonCodes'),
+                ),
+                reasonCode !== '' && !reasonOptions.some((r) => r.value === reasonCode)
+                  ? h(
+                      'option',
+                      {
+                        key: 'current',
+                        value: reasonCode,
+                      },
+                      reasonCode,
+                    )
+                  : null,
+                reasonOptions.map((r) =>
+                  h(
+                    'option',
+                    {
+                      key: r.value,
+                      value: r.value,
+                    },
+                    t('gateway.audit.optionWithCount', {
+                      value: r.value,
+                      count: r.count,
+                    }),
+                  ),
+                ),
+              ),
+            ),
+            h(
+              'label',
+              {
+                className: 'tg-audit-field',
+                style: { flex: '0 1 140px' },
+              },
+              h('span', null, t('gateway.audit.filterTime')),
+              h(
+                'select',
+                {
+                  className: 'tg-select',
+                  value: timeRange,
+                  onChange: (ev) => {
+                    setTimeRange(ev.target.value)
+                    setPage(1)
+                  },
+                },
+                TIME_RANGES.map((r) =>
+                  h(
+                    'option',
+                    {
+                      key: r,
+                      value: r,
+                    },
+                    t(`gateway.audit.time.${r}`),
+                  ),
+                ),
+              ),
+            ),
+            h(
+              'div',
+              { className: 'tg-audit-actions' },
+              h(
+                Button,
+                {
+                  variant: 'default',
+                  onClick: () => setLocalKey((k) => k + 1),
+                },
+                t('gateway.nav.refresh'),
+              ),
+              hasFilters
+                ? h(
+                    Button,
+                    {
+                      variant: 'ghost',
+                      onClick: clearFilters,
+                    },
+                    t('gateway.audit.clearFilters'),
+                  )
+                : null,
+              h(
+                Button,
+                {
+                  variant: 'default',
+                  disabled: exporting !== null,
+                  onClick: () => runExport('csv'),
+                },
+                exporting === 'csv' ? t('gateway.audit.exporting') : t('gateway.audit.exportCsv'),
+              ),
+              h(
+                Button,
+                {
+                  variant: 'default',
+                  disabled: exporting !== null,
+                  onClick: () => runExport('json'),
+                },
+                exporting === 'json' ? t('gateway.audit.exporting') : t('gateway.audit.exportJson'),
+              ),
             ),
           ),
           h('p', { className: 'tg-inline-note' }, t('gateway.audit.note')),
@@ -4933,9 +5851,9 @@
                 onRetry: () => setLocalKey((k) => k + 1),
               })
             : null,
-          events === null && !error
+          result === null && !error
             ? h(Skeleton, { cards: 2 })
-            : filtered.length === 0
+            : result === null || result.items.length === 0
               ? h(Empty, { text: t('gateway.audit.empty') })
               : h(
                   'div',
@@ -4961,23 +5879,27 @@
                         h('th', null, t('gateway.audit.col.code')),
                         h('th', null, t('gateway.audit.col.workspace')),
                         h('th', null, t('gateway.audit.col.detail')),
+                        h('th', null, t('gateway.audit.col.actions')),
                       ),
                     ),
                     h(
                       'tbody',
                       null,
-                      slice.items.map((ev, i) => {
-                        const detail = ev.detail
-                          ? Object.entries(ev.detail)
-                              .map(([k, v]) => `${k}=${String(v)}`)
-                              .join(' ')
-                          : '—'
+                      result.items.map((ev, i) => {
+                        const absIdx = result.offset + i
+                        const detail = eventDetailText(ev)
+                        const rowKey = `${ev.ts}-${absIdx}`
+                        const isSelected = selectedIdx === absIdx
                         return h(
                           'tr',
-                          { key: `${ev.ts}-${(slice.start + i).toString()}` },
-                          h('td', null, new Date(ev.ts).toLocaleString()),
+                          {
+                            key: rowKey,
+                            className: `tg-audit-row${isSelected ? ' tg-row--selected' : ''}`,
+                            'aria-selected': isSelected ? 'true' : void 0,
+                          },
+                          h('td', null, formatTime(ev.ts)),
                           h('td', null, ev.kind),
-                          h('td', null, ev.actor),
+                          h('td', null, t(`gateway.audit.actor.${ev.actor}`)),
                           h('td', { title: ev.tool }, ev.tool ?? '—'),
                           h('td', null, ev.reasonCode ?? '—'),
                           h('td', { title: ev.workspace }, ev.workspace ?? '—'),
@@ -4989,19 +5911,117 @@
                             },
                             detail,
                           ),
+                          h(
+                            'td',
+                            null,
+                            h(
+                              Button,
+                              {
+                                variant: 'ghost',
+                                'aria-expanded': isSelected ? 'true' : 'false',
+                                onClick: () => setSelectedIdx(isSelected ? null : absIdx),
+                              },
+                              isSelected
+                                ? t('gateway.audit.detail.close')
+                                : t('gateway.audit.action.detail'),
+                            ),
+                          ),
                         )
                       }),
                     ),
                   ),
                 ),
+          selected
+            ? h(
+                'section',
+                {
+                  className: 'tg-audit-detail',
+                  'aria-label': t('gateway.audit.detail.title'),
+                  'data-audit-detail': 'true',
+                },
+                h(
+                  'div',
+                  { className: 'tg-audit-detail-head' },
+                  h('strong', null, t('gateway.audit.detail.title')),
+                  h(
+                    Button,
+                    {
+                      variant: 'ghost',
+                      onClick: () => setSelectedIdx(null),
+                    },
+                    t('gateway.audit.detail.close'),
+                  ),
+                ),
+                h(
+                  'div',
+                  { className: 'tg-audit-detail-grid' },
+                  h(
+                    'div',
+                    null,
+                    h('div', { className: 'tg-audit-detail-k' }, t('gateway.audit.col.time')),
+                    h(
+                      'div',
+                      { className: 'tg-audit-detail-v' },
+                      `${formatTime(selected.ts)} · ${formatIso(selected.ts)}`,
+                    ),
+                  ),
+                  h(
+                    'div',
+                    null,
+                    h('div', { className: 'tg-audit-detail-k' }, t('gateway.audit.col.kind')),
+                    h('div', { className: 'tg-audit-detail-v' }, selected.kind),
+                  ),
+                  h(
+                    'div',
+                    null,
+                    h('div', { className: 'tg-audit-detail-k' }, t('gateway.audit.col.actor')),
+                    h(
+                      'div',
+                      { className: 'tg-audit-detail-v' },
+                      t(`gateway.audit.actor.${selected.actor}`),
+                    ),
+                  ),
+                  h(
+                    'div',
+                    null,
+                    h('div', { className: 'tg-audit-detail-k' }, t('gateway.audit.col.tool')),
+                    h('div', { className: 'tg-audit-detail-v' }, selected.tool ?? '—'),
+                  ),
+                  h(
+                    'div',
+                    null,
+                    h('div', { className: 'tg-audit-detail-k' }, t('gateway.audit.col.code')),
+                    h('div', { className: 'tg-audit-detail-v' }, selected.reasonCode ?? '—'),
+                  ),
+                  h(
+                    'div',
+                    null,
+                    h('div', { className: 'tg-audit-detail-k' }, t('gateway.audit.col.workspace')),
+                    h('div', { className: 'tg-audit-detail-v' }, selected.workspace ?? '—'),
+                  ),
+                ),
+                selected.detail
+                  ? h(
+                      'div',
+                      { className: 'tg-audit-detail-detail' },
+                      h('div', { className: 'tg-audit-detail-k' }, t('gateway.audit.detail.raw')),
+                      h('pre', { className: 'tg-pre' }, JSON.stringify(selected.detail, null, 2)),
+                    )
+                  : null,
+              )
+            : null,
           h(Pagination, {
-            page: slice.page,
-            pageCount: slice.pageCount,
-            total: filtered.length,
+            page,
+            pageCount,
+            total: result?.total ?? 0,
             pageSize,
             pageSizes: PAGE_SIZES,
-            onPageChange: setPage,
+            onPageChange: (next) => {
+              setSelectedIdx(null)
+              setPage(next)
+            },
             onPageSizeChange: (next) => {
+              setSelectedIdx(null)
               setPageSize(next)
               setPage(1)
             },
@@ -5881,6 +6901,7 @@
     // src/client/app.ts
     /** 面板外壳：顶部状态条（启用/模式/降级/会话选择器/刷新）、六标签页、2s 轮询与退避、Toast。 */
     var TABS = ['overview', 'workspaces', 'pool', 'session', 'audit', 'config']
+    var GITHUB_REPO_URL = 'https://github.com/xuanyuanchumo/dsh-plugin-anicgate'
     function App() {
       const [status, setStatus] = useS(null)
       const [error, setError] = useS(null)
@@ -6100,6 +7121,7 @@
           refreshKey: tick,
           initialTool: auditSeed.tool,
           onOpenPool: () => goTab('pool'),
+          notify,
         })
       else
         content = h(ConfigPage, {
@@ -6181,6 +7203,33 @@
               onClick: manualRefresh,
             },
             refreshing ? '…' : t('gateway.nav.refresh'),
+          ),
+          h(
+            'a',
+            {
+              key: 'github',
+              className: 'tg-github-card',
+              href: GITHUB_REPO_URL,
+              target: '_blank',
+              rel: 'noopener noreferrer',
+              title: t('gateway.github.title'),
+              'aria-label': t('gateway.github.aria'),
+              'data-github-card': 'true',
+            },
+            h(
+              'span',
+              {
+                className: 'tg-github-card__icon',
+                'aria-hidden': 'true',
+              },
+              h(GithubIcon, { size: 18 }),
+            ),
+            h(
+              'span',
+              { className: 'tg-github-card__text' },
+              h('span', { className: 'tg-github-card__label' }, t('gateway.github.label')),
+              h('span', { className: 'tg-github-card__repo' }, t('gateway.github.repo')),
+            ),
           ),
         ),
         status?.gateway.degraded

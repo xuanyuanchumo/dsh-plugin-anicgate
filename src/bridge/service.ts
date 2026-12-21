@@ -4,6 +4,14 @@
  * 字段语义与 `docs/网关端规范/04-契约与接口设计.md` §3/§6 及 `src/contracts.ts` 保持同步。
  */
 
+import type {
+  AuditExportResult,
+  AuditQuery,
+  AuditQueryResult,
+  HostWorkspaceMeta,
+  HostWorkspaceSyncInfo,
+} from '../contracts.js'
+
 export type WorkspaceMode = 'inherit' | 'custom'
 
 export interface WorkspaceSummary {
@@ -18,6 +26,8 @@ export interface WorkspaceSummary {
   pinnedCount: number
   deniedCount: number
   pendingSuggestions: number
+  /** v1.17：宿主工作区同步元数据。 */
+  hostWorkspace?: HostWorkspaceMeta
 }
 
 export interface WorkspaceDetail extends WorkspaceSummary {
@@ -118,6 +128,12 @@ export interface GatewayServiceFace {
   agentIdOfSessionIndex?(index: string): string | null
   poolEntries?(agentId?: string): PoolEntryLike[]
   auditEvents?(limit?: number, kind?: string): unknown[]
+  /** v1.17：审计服务端过滤/分页/统计/分面（缺失时桥降级到 auditEvents）。 */
+  auditQuery?(filter?: AuditQuery): AuditQueryResult
+  /** v1.17：审计导出（CSV/JSON）。 */
+  auditExport?(format: 'csv' | 'json', filter?: AuditQuery): AuditExportResult
+  /** v1.17：宿主工作区同步能力与数量。 */
+  hostWorkspaceStatus?(): HostWorkspaceSyncInfo
   getConfig?(): ConfigEnvelope
   updateConfig?(
     patch: unknown,

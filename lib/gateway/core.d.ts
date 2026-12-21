@@ -1,7 +1,8 @@
-import type { AuditEvent, GatewayStatus, ManualResult, PoolEntry, ToolExplain, ToolGatewayService, ToolManifest, WorkspaceDetail, WorkspacePatch, WorkspaceResolved, WorkspaceResult, WorkspaceSummary } from '../contracts.js';
+import type { AuditEvent, AuditExportResult, AuditQuery, AuditQueryResult, GatewayStatus, HostWorkspaceSyncInfo, ManualResult, PoolEntry, ToolExplain, ToolGatewayService, ToolManifest, WorkspaceDetail, WorkspacePatch, WorkspaceResolved, WorkspaceResult, WorkspaceSummary } from '../contracts.js';
 import { type Config } from '../config.js';
 import type { HostCapabilities, HostAdapter, ToolsScopeFace } from '../host/adapter.js';
 import type { EventSubscribe } from '../host/adapter.js';
+import type { HostWorkspaceSource } from '../host/workspace-source.js';
 import { AuditLog } from '../metrics/audit.js';
 import { Metrics } from '../metrics/metrics.js';
 import type { Decision, PoolSnapshot, SessionState } from '../model/types.js';
@@ -41,6 +42,8 @@ export interface GatewayCoreOptions {
     applyConfig?: (next: Config) => void;
     /** v1.16：跨官方 configEditor 热重载延续的初始配置修订号（默认 1，单测与单实例不变）。 */
     initialConfigRevision?: number;
+    /** v1.17：DSH 宿主工作区只读来源（workspaceRegistry.list）。 */
+    hostWorkspaces?: HostWorkspaceSource;
 }
 declare function agentKeyOf(agent: AgentLike | undefined): string;
 /** v1.13：从 session/event 的 session 对象提取稳定 id（session.id 为 branded string）。 */
@@ -57,7 +60,7 @@ export declare function extractMessageText(messages: unknown): {
  * 不依赖 Cordis 运行时（index.ts 负责事件接入），可脱离宿主在测试中驱动。
  */
 export declare class GatewayCore implements ToolGatewayService {
-    readonly apiVersion = "1.16.2";
+    readonly apiVersion = "1.17.0";
     private cfg;
     readonly auditLog: AuditLog;
     readonly metrics: Metrics;
@@ -127,6 +130,11 @@ export declare class GatewayCore implements ToolGatewayService {
     onSessionEvent(session: unknown, event: unknown): void;
     /** 从宿主 tools.getAll() 拉取定义并重建池（异常保留旧快照）。 */
     refreshPoolFromTools(): PoolSnapshot;
+    /**
+     * v1.17：应用异步采集合并后的完整工具定义（根 ∪ 预设作用域 ∪ 活跃 Agent）。
+     * index.ts 在启动/tools/change/agent 生命周期事件后调用；核心内部同步路径仍走 toolsSource 缓存。
+     */
+    applyToolDefs(defs: readonly HostToolDef[]): PoolSnapshot;
     /** v1.8：观测宿主定义中的 guidance 可读性与 deferLoading（首见记指标，不改变策略）。 */
     private observeHostDefs;
     private sweepPending;
@@ -173,6 +181,8 @@ export declare class GatewayCore implements ToolGatewayService {
     explain(agentId: string, toolName: string): ToolExplain | null;
     resolveWorkspace(agentId: string): WorkspaceResolved | null;
     listWorkspaces(): WorkspaceSummary[];
+    /** v1.17：宿主工作区同步能力与数量。 */
+    hostWorkspaceStatus(): HostWorkspaceSyncInfo;
     getWorkspace(index: string): WorkspaceDetail | null;
     putWorkspace(index: string, patch: WorkspacePatch, opts: {
         ifMatch: number;
@@ -196,6 +206,10 @@ export declare class GatewayCore implements ToolGatewayService {
     agentIdOfSessionIndex(index: string): string | null;
     /** 面板审计列表（最新在前；kind 前缀过滤）。 */
     auditEvents(limit?: number, kind?: string): AuditEvent[];
+    /** v1.17：审计服务端查询（过滤/分页/统计/分面）。 */
+    auditQuery(filter?: AuditQuery): AuditQueryResult;
+    /** v1.17：审计导出（CSV/JSON，有界 + 公式注入防护）。 */
+    auditExport(format: 'csv' | 'json', filter?: AuditQuery): AuditExportResult;
     /** 面板 GET /config：返回 revision 与生效配置的只读副本。 */
     getConfig(): {
         revision: number;

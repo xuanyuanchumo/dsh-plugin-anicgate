@@ -1,5 +1,6 @@
-import type { AuditEvent, AutoPullMode, WorkspaceDetail, WorkspacePreview, WorkspaceProfile, WorkspaceResolved, WorkspaceResult, WorkspaceSource, WorkspaceSummary } from '../contracts.js';
+import type { AuditEvent, AutoPullMode, HostWorkspaceSyncInfo, WorkspaceDetail, WorkspacePreview, WorkspaceProfile, WorkspaceResolved, WorkspaceResult, WorkspaceSource, WorkspaceSummary } from '../contracts.js';
 import type { Config } from '../config.js';
+import type { HostWorkspaceSource } from '../host/workspace-source.js';
 import type { PoolSnapshot } from '../model/types.js';
 import { cmpStr } from '../util/text.js';
 import type { WorkspaceIndexEntry, WorkspaceKey, WorkspaceStoreState, WorkspaceView } from './types.js';
@@ -18,6 +19,8 @@ export interface WorkspaceManagerOptions {
     }) => void;
     env?: NodeJS.ProcessEnv;
     homeDir?: string;
+    /** v1.17：DSH 宿主工作区只读来源（缺失时保持 v1.16 行为）。 */
+    hostWorkspaces?: HostWorkspaceSource;
 }
 export interface ResolvedWorkspace {
     key: WorkspaceKey | null;
@@ -51,6 +54,9 @@ export declare class WorkspaceManager {
     private resolvedDataDir;
     /** v1.9：串行化所有写事务（PUT/DELETE/建议处理/自动拉取），避免并发 If-Match 双通过导致丢失更新。 */
     private mutationChain;
+    /** v1.17：宿主工作区按规范键投影 + 上次同步签名（避免高频轮询重建索引）。 */
+    private hostByKey;
+    private hostSig;
     constructor(opts: WorkspaceManagerOptions);
     private runExclusive;
     dataDir(): string;
@@ -63,6 +69,13 @@ export declare class WorkspaceManager {
     storeState(): WorkspaceStoreState;
     private profileByKey;
     private rebuildIndex;
+    /** 构建宿主工作区投影（不触发索引重建）。 */
+    private computeHostFacts;
+    private refreshHostCache;
+    /** v1.17：宿主工作区变化时按需重建索引；无变化时保持 revision 稳定。 */
+    private syncHostFacts;
+    /** v1.17：宿主工作区同步能力与数量（/workspaces 与 /status 共用）。 */
+    hostStatus(): HostWorkspaceSyncInfo;
     private tailOf;
     /** 由宿主目录事实解析（12 A11 纯路径部分）；未启用或事实不可用 → inherit。 */
     resolveFact(raw: string | null, source: WorkspaceSource, opts?: ResolveOptions): ResolvedWorkspace;

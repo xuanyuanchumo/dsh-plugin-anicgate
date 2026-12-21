@@ -360,6 +360,12 @@ export class PoolRegistry {
       if (existing) {
         existing.registered = true
         existing.lastSeenAt = now
+        // v1.17：重建时同步推断归属（已纳管记录以 manifest 为准，不覆盖声明归属）。
+        if (existing.manifestStatus !== 'managed') {
+          const inferred =
+            typeof def.pluginId === 'string' && def.pluginId.length > 0 ? def.pluginId : null
+          if (existing.pluginId !== inferred) this.replaceRecord(existing, { pluginId: inferred })
+        }
         const desc = typeof def.description === 'string' ? def.description : ''
         const params = def.parameters ?? {}
         // v1.11：按当前配置重算关键词（即使本次 rebuild 同时伴随 maxPoolTools 热变更）

@@ -238,6 +238,8 @@ describe('detectCapabilities (host probe)', () => {
       tokenCounter: false,
       webServer: false,
       workingDirectory: false,
+      agentPresets: false,
+      workspaceRegistry: false,
     })
   })
 

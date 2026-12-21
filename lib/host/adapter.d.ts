@@ -41,6 +41,10 @@ export interface HostCapabilities {
     tokenCounter: boolean;
     webServer: boolean;
     workingDirectory: boolean;
+    /** v1.17：agentPresets.list + acquireScope 可用（用于枚举预设作用域工具）。 */
+    agentPresets?: boolean;
+    /** v1.17：workspaceRegistry.list 可用（用于读取同步宿主工作区）。 */
+    workspaceRegistry?: boolean;
 }
 export interface PreToolVerdict {
     allow: boolean;

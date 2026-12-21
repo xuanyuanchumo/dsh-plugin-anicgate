@@ -45,6 +45,10 @@ export interface HostCapabilities {
   tokenCounter: boolean
   webServer: boolean
   workingDirectory: boolean
+  /** v1.17：agentPresets.list + acquireScope 可用（用于枚举预设作用域工具）。 */
+  agentPresets?: boolean
+  /** v1.17：workspaceRegistry.list 可用（用于读取同步宿主工作区）。 */
+  workspaceRegistry?: boolean
 }
 
 export interface PreToolVerdict {
@@ -200,6 +204,8 @@ export function detectCapabilities(ctx: {
   const webServer = get ? get('webServer', false) : undefined
   const wd = get ? get('workingDirectory', false) : undefined
   const roots = get ? get('roots', false) : undefined
+  const presets = get ? get('agentPresets', false) : undefined
+  const workspaceRegistry = get ? get('workspaceRegistry', false) : undefined
   const canOn = typeof ctx.on === 'function'
   return {
     restrict: hasMethod(tools, 'restrict'),
@@ -214,5 +220,7 @@ export function detectCapabilities(ctx: {
     tokenCounter: false,
     webServer: hasMethod(webServer, 'register'),
     workingDirectory: typeof wd === 'object' && wd !== null,
+    agentPresets: hasMethod(presets, 'list') && hasMethod(presets, 'acquireScope'),
+    workspaceRegistry: hasMethod(workspaceRegistry, 'list'),
   }
 }

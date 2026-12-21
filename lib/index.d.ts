@@ -15,7 +15,7 @@ export interface Config extends GatewayConfig {
 export declare const Config: Schema<Config>;
 /**
  * 单包插件宿主入口：装配网关核心（宿主事件监听 + `toolGateway` 服务 + 可选 `gateway_status`）
- * 与同包内嵌面板桥（可选 webServer 的 10 条 `/api/tool-gateway/*` 路由）。
+ * 与同包内嵌面板桥（可选 webServer 的 18 条逻辑 `/api/tool-gateway/*` 路由）。
  * 所有宿主能力缺失都按能力探测降级；整个生命周期由单个 `ctx.effect` 统一清理。
  */
 export declare function apply(ctx: Context, config: Config): void;

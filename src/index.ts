@@ -3,6 +3,8 @@ import Schema from '@deepseek-ai/schemastery'
 import { agentKeyOf, GatewayCore, type AgentLike, type GatewayCoreOptions } from './gateway/core.js'
 import { DEFAULT_CONFIG, normalizeConfig, type Config as GatewayConfig } from './config.js'
 import { detectCapabilities, type ToolsScopeFace } from './host/adapter.js'
+import { collectHostToolDefs, readHostToolDefs, resolveAgentPresets } from './host/tool-scopes.js'
+import { createHostWorkspaceSource } from './host/workspace-source.js'
 import { mountBridge } from './bridge/mount.js'
 import { createHostConfigPersistence } from './host/config-editor.js'
 import type { GatewayServiceFace } from './bridge/service.js'
@@ -70,52 +72,10 @@ interface GatewayHostContext {
   effect?: (fn: () => (() => void | Promise<void>) | void, label?: string) => unknown
   provide?: (name: string, value: unknown) => (() => void) | void
   webServer?: unknown
+  workspaceRegistry?: unknown
+  agentPresets?: unknown
   logger?: { info?: (msg: string) => void; warn?: (msg: string) => void }
   [key: string]: unknown
-}
-
-function readToolDefs(tools: ToolsScopeFace | undefined): HostToolDef[] {
-  if (!tools || typeof tools.getAll !== 'function') return []
-  const list = tools.getAll()
-  if (!Array.isArray(list)) return []
-  const allNames: string[] = []
-  for (const item of list) {
-    if (typeof item === 'object' && item !== null) {
-      const n = (item as { name?: unknown }).name
-      if (typeof n === 'string') allNames.push(n)
-    }
-  }
-  const defs: HostToolDef[] = []
-  for (const item of list) {
-    if (typeof item !== 'object' || item === null) continue
-    const t = item as Record<string, unknown>
-    if (typeof t.name !== 'string') continue
-    const def: HostToolDef = { name: t.name, parameters: t.parameters ?? {} }
-    if (typeof t.description === 'string') def.description = t.description
-    if (Array.isArray(t.tags)) def.tags = t.tags.filter((x): x is string => typeof x === 'string')
-    if (typeof t.pluginId === 'string') def.pluginId = t.pluginId
-    // v1.8：观测宿主 dsh-tools 0.3+ 的 guidance / deferLoading（只读容错，旧宿主缺字段不报错）
-    if (t.deferLoading === true) def.deferLoading = true
-    if (t.guidance !== undefined && t.guidance !== null) {
-      const g = t.guidance as { text?: unknown } | string
-      const textSrc = typeof g === 'string' ? g : typeof g === 'object' ? g.text : undefined
-      if (typeof textSrc === 'string') {
-        def.guidance = textSrc.slice(0, 8000)
-      } else if (typeof textSrc === 'function') {
-        try {
-          const out = (textSrc as (available: readonly string[]) => unknown)(allNames)
-          if (typeof out === 'string') def.guidance = out.slice(0, 8000)
-          else def.guidanceUnreadable = true
-        } catch {
-          def.guidanceUnreadable = true
-        }
-      } else {
-        def.guidanceUnreadable = true
-      }
-    }
-    defs.push(def)
-  }
-  return defs
 }
 
 function extractAgent(payload: unknown): AgentLike | null {
@@ -132,7 +92,7 @@ let configRevisionSeed = 0
 
 /**
  * 单包插件宿主入口：装配网关核心（宿主事件监听 + `toolGateway` 服务 + 可选 `gateway_status`）
- * 与同包内嵌面板桥（可选 webServer 的 10 条 `/api/tool-gateway/*` 路由）。
+ * 与同包内嵌面板桥（可选 webServer 的 18 条逻辑 `/api/tool-gateway/*` 路由）。
  * 所有宿主能力缺失都按能力探测降级；整个生命周期由单个 `ctx.effect` 统一清理。
  */
 export function apply(ctx: Context, config: Config): void {
@@ -144,15 +104,24 @@ export function apply(ctx: Context, config: Config): void {
       ? (host.get('tools', false) as ToolsScopeFace | undefined)
       : undefined)
   const capabilities = detectCapabilities({ tools, on: host.on, get: host.get })
+  const agentPresets = resolveAgentPresets(host)
+  const workspaceSource = createHostWorkspaceSource(host)
   const normalized = normalizeConfig(rawConfig ?? {}, DEFAULT_CONFIG)
   const bridgeConfig = normalized.config.bridge
   let debounce: ReturnType<typeof setTimeout> | null = null
+  // v1.17：根作用域同步兜底缓存；异步采集（根 ∪ 预设 scope ∪ 活跃 Agent）后整体替换。
+  let cachedDefs: HostToolDef[] = readHostToolDefs(tools)
+  const liveAgents = new Map<string, AgentLike>()
+  let collectTimer: ReturnType<typeof setTimeout> | null = null
+  let collectGeneration = 0
+  let disposed = false
   const opts: GatewayCoreOptions = {
     config: rawConfig ?? normalized.config,
     capabilities,
     initialConfigRevision: ++configRevisionSeed,
-    toolsSource: () => readToolDefs(tools),
+    toolsSource: () => cachedDefs,
     hostOn: typeof host.on === 'function' ? host.on.bind(ctx) : undefined,
+    hostWorkspaces: workspaceSource,
     onAudit: (event) => {
       try {
         if (host.logger?.info && event.kind !== 'active_set_changed')
@@ -166,6 +135,61 @@ export function apply(ctx: Context, config: Config): void {
   }
   const core = new GatewayCore(opts)
 
+  const rememberAgent = (agent: AgentLike): boolean => {
+    const key = agentKeyOf(agent)
+    if (!key) return false
+    if (liveAgents.has(key)) {
+      liveAgents.set(key, agent)
+      return false
+    }
+    while (liveAgents.size >= 64) {
+      const first = liveAgents.keys().next().value as string | undefined
+      if (first === undefined) break
+      liveAgents.delete(first)
+    }
+    liveAgents.set(key, agent)
+    return true
+  }
+
+  /** v1.17：异步合并采集根 ∪ 预设 scopes ∪ 活跃 Agent 工具；空结果/过期代际不覆盖缓存。 */
+  const collectTools = async (): Promise<void> => {
+    if (disposed) return
+    const gen = ++collectGeneration
+    try {
+      const res = await collectHostToolDefs({
+        tools,
+        agentPresets,
+        agents: () => [...liveAgents.values()],
+      })
+      if (disposed || gen !== collectGeneration) return
+      if (res.failedScopes > 0)
+        core.metrics.inc('pool_scope_failed_total', undefined, res.failedScopes)
+      core.metrics.inc('pool_scope_collect_total')
+      if (res.defs.length === 0 && cachedDefs.length > 0) {
+        core.metrics.inc('pool_collect_empty_skipped_total')
+        return
+      }
+      cachedDefs = res.defs
+      core.applyToolDefs(cachedDefs)
+    } catch {
+      core.metrics.inc('pool_scope_collect_failed_total')
+    }
+  }
+
+  const scheduleCollect = (delay = 0): void => {
+    if (disposed) return
+    if (collectTimer) clearTimeout(collectTimer)
+    collectTimer = setTimeout(
+      () => {
+        collectTimer = null
+        void collectTools()
+      },
+      Math.max(0, delay),
+    )
+    if (typeof (collectTimer as { unref?: () => void }).unref === 'function')
+      (collectTimer as unknown as { unref: () => void }).unref()
+  }
+
   const setup = (): (() => void | Promise<void>) => {
     const disposers: Array<() => void> = []
     // v1.10：预热工作空间存储加载，冷启动后首个面板/状态请求即可见已落盘档案
@@ -175,6 +199,8 @@ export function apply(ctx: Context, config: Config): void {
     } catch {
       // 池初始化失败不阻塞加载：事件到达时会重试
     }
+    // v1.17：异步采集预设/活跃 Agent 作用域工具，补齐根作用域不可见的宿主工具
+    scheduleCollect(0)
     if (typeof host.on === 'function') {
       const on = host.on.bind(host)
       const onSafe = (event: string, listener: (...args: never[]) => unknown): void => {
@@ -199,6 +225,7 @@ export function apply(ctx: Context, config: Config): void {
             } catch {
               core.metrics.inc('pool_rebuild_failed_total')
             }
+            void collectTools()
           }, wait)
           if (typeof (debounce as { unref?: () => void }).unref === 'function')
             (debounce as unknown as { unref: () => void }).unref()
@@ -210,7 +237,9 @@ export function apply(ctx: Context, config: Config): void {
         const agent = extractAgent(payload)
         if (!agent) return
         try {
+          const added = rememberAgent(agent)
           core.onAgentCreated(agent)
+          if (added) scheduleCollect(0)
         } catch {
           core.metrics.inc('agent_created_error_total')
         }
@@ -219,7 +248,9 @@ export function apply(ctx: Context, config: Config): void {
         const agent = extractAgent(payload)
         if (!agent) return
         try {
+          liveAgents.delete(agentKeyOf(agent))
           void core.onAgentDisposed(agent).catch(() => core.metrics.inc('dispose_error_total'))
+          scheduleCollect(0)
         } catch {
           core.metrics.inc('dispose_error_total')
         }
@@ -241,6 +272,7 @@ export function apply(ctx: Context, config: Config): void {
         const agent = extractAgent(payload)
         if (agent) {
           try {
+            if (rememberAgent(agent)) scheduleCollect(0)
             await core.onPreStep(
               agent,
               (typeof payload === 'object' && payload !== null ? payload : {}) as Record<
@@ -342,7 +374,10 @@ export function apply(ctx: Context, config: Config): void {
       }
     }
     return async () => {
+      disposed = true
+      collectGeneration += 1
       if (debounce) clearTimeout(debounce)
+      if (collectTimer) clearTimeout(collectTimer)
       if (statusToolDisposer) {
         try {
           statusToolDisposer()

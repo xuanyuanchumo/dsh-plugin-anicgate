@@ -28,8 +28,10 @@ import type {
   AutoPullMode,
   ConfigEnvelope,
   GatewayStatus,
+  HostWorkspaceSyncInfo,
   WorkspaceDetail,
   WorkspaceDetailTool,
+  WorkspaceListResponse,
   WorkspaceMode,
   WorkspacePreview,
   WorkspaceScope,
@@ -348,6 +350,7 @@ export function WorkspacesPage(props: {
   onNavigate?: (tab: 'pool' | 'session') => void
 }): ReactElement {
   const [list, setList] = useS<WorkspaceSummary[] | null>(null)
+  const [hostSync, setHostSync] = useS<HostWorkspaceSyncInfo | null>(null)
   const [listErr, setListErr] = useS<string | null>(null)
   const [selected, setSelected] = useS('')
   const [detail, setDetail] = useS<WorkspaceDetail | null>(null)
@@ -422,16 +425,18 @@ export function WorkspacesPage(props: {
   useE(() => {
     if (dirtyRef.current && loadedRef.current) return
     const ctrl = new AbortController()
-    apiGet<{ workspaces: WorkspaceSummary[] }>(API.workspaces, { signal: ctrl.signal })
+    apiGet<WorkspaceListResponse>(API.workspaces, { signal: ctrl.signal })
       .then((res) => {
         loadedRef.current = true
-        setList(res.workspaces)
+        const workspaces = res.workspaces ?? []
+        setList(workspaces)
+        setHostSync(res.hostSync ?? { supported: false, synced: 0 })
         setListErr(null)
         setSelected((prev) => {
-          if (prev !== '' && res.workspaces.some((w) => w.index === prev)) return prev
+          if (prev !== '' && workspaces.some((w) => w.index === prev)) return prev
           const cur = props.status.session?.workspace?.index ?? ''
-          if (cur !== '' && res.workspaces.some((w) => w.index === cur)) return cur
-          return res.workspaces[0]?.index ?? ''
+          if (cur !== '' && workspaces.some((w) => w.index === cur)) return cur
+          return workspaces[0]?.index ?? ''
         })
       })
       .catch((err) => {
@@ -894,15 +899,37 @@ export function WorkspacesPage(props: {
                     type: 'button',
                     className: 'tg-ws-pill',
                     'aria-pressed': w.index === selected,
-                    title: w.pathTail,
+                    title: w.hostWorkspace
+                      ? `${w.hostWorkspace.title} · ${w.pathTail}`
+                      : w.pathTail,
                     onClick: () => requestSwitch(w.index),
                   },
-                  h('span', null, `${w.index} · ${w.pathTail || '—'}`),
+                  h('span', null, `${w.index} · ${w.hostWorkspace?.title || w.pathTail || '—'}`),
                   h(
                     Badge,
                     { kind: w.configured ? 'success' : 'muted' },
                     w.configured ? t('gateway.ws.configured') : t('gateway.ws.unconfigured'),
                   ),
+                  w.hostWorkspace
+                    ? h(
+                        Badge,
+                        {
+                          kind: 'info',
+                          title: t('gateway.ws.hostWorkspaceTitle', {
+                            id: w.hostWorkspace.id,
+                            sessions: w.hostWorkspace.sessionCount,
+                          }),
+                        },
+                        t('gateway.ws.hostWorkspace'),
+                      )
+                    : null,
+                  w.sessionCount > 0
+                    ? h(
+                        Badge,
+                        { kind: 'muted' },
+                        t('gateway.ws.sessionCount', { count: w.sessionCount }),
+                      )
+                    : null,
                   currentSessionWs === w.index
                     ? h(Badge, { kind: 'info' }, t('gateway.ws.current'))
                     : null,
@@ -911,6 +938,18 @@ export function WorkspacesPage(props: {
                     : null,
                 ),
               ),
+              hostSync
+                ? h(
+                    'span',
+                    {
+                      className: 'tg-muted tg-ws-hostsync',
+                      'data-ws-hostsync': hostSync.supported ? 'supported' : 'unsupported',
+                    },
+                    hostSync.supported
+                      ? t('gateway.ws.hostSync.supported', { count: hostSync.synced })
+                      : t('gateway.ws.hostSync.unsupported'),
+                  )
+                : null,
             )
 
   let editor: unknown = null
@@ -922,6 +961,16 @@ export function WorkspacesPage(props: {
       h(
         Card,
         { key: 'empty', title: `${detail.index} · ${detail.displayName || detail.pathTail}` },
+        detail.hostWorkspace
+          ? h(
+              'p',
+              { className: 'tg-inline-note', 'data-ws-host-detail': 'true' },
+              t('gateway.ws.hostWorkspaceDetail', {
+                title: detail.hostWorkspace.title,
+                sessions: detail.hostWorkspace.sessionCount,
+              }),
+            )
+          : null,
         h(
           Empty,
           { text: t('gateway.ws.empty') },

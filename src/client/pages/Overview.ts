@@ -18,6 +18,8 @@ const CAP_KEYS: Array<keyof GatewayStatus['gateway']['capabilities']> = [
   'tokenCounter',
   'webServer',
   'workingDirectory',
+  'agentPresets',
+  'workspaceRegistry',
 ]
 
 function num(v: unknown, fallback: number): number {
@@ -209,6 +211,16 @@ export function OverviewPage(props: {
         h(
           'div',
           { className: 'tg-kv' },
+          h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.plugins')),
+          h(
+            'span',
+            { className: 'tg-kv-v', 'data-pool-plugins': 'true' },
+            String(pool.plugins ?? 0),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'tg-kv' },
           h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.tokens')),
           h('span', { className: 'tg-kv-v' }, String(pool.tokenEstimateTotal)),
         ),
@@ -246,6 +258,25 @@ export function OverviewPage(props: {
             ws?.degraded
               ? h(Badge, { kind: 'danger' }, ws.degraded)
               : t('gateway.overview.ws.normal'),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'tg-kv' },
+          h('span', { className: 'tg-kv-k' }, t('gateway.overview.ws.hostSync')),
+          h(
+            'span',
+            {
+              className: 'tg-kv-v',
+              'data-ws-host-sync': ws?.hostSupported ? 'supported' : 'unsupported',
+            },
+            ws?.hostSupported
+              ? h(
+                  Badge,
+                  { kind: 'info' },
+                  t('gateway.overview.ws.hostSynced', { count: ws.hostSynced ?? 0 }),
+                )
+              : h(Badge, { kind: 'muted' }, t('gateway.overview.ws.hostUnsupported')),
           ),
         ),
       ),

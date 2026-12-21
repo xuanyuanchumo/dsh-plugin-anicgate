@@ -2,7 +2,7 @@
   "manifestVersion": "0.15",
   "id": "dsh-plugin-anicgate",
   "name": "dsh-plugin-anicgate",
-  "version": "1.16.2",
+  "version": "1.17.0",
   "license": "MIT",
   "description": "Single-package DSH plugin: workspace-scoped minimal tool sets with progressive disclosure, dynamic filtering and cache-first visibility control, plus a bundled React operations panel.",
   "facets": {
@@ -27,7 +27,7 @@
     {
       "name": "tool-gateway.tools.read",
       "scope": "tools-read",
-      "reason": "Read installed tool definitions and per-agent visibility (ctx.tools.getAll / tools/change) to build and refresh the gateway tool pool; never calls tools."
+      "reason": "Read installed tool definitions and per-agent visibility (ctx.tools.getAll across the root, agentPresets.acquireScope and active agent scopes, plus tools/change) to build and refresh the gateway tool pool; never calls tools. Read-only workspace titles/session counts from workspaceRegistry.list when available."
     },
     {
       "name": "tool-gateway.tools.restrict",
@@ -86,6 +86,16 @@
           { "path": "/api/tool-gateway/undeny", "method": "POST", "name": "tool-gateway.undeny" },
           { "path": "/api/tool-gateway/audit", "method": "GET", "name": "tool-gateway.audit" },
           {
+            "path": "/api/tool-gateway/audit/query",
+            "method": "GET",
+            "name": "tool-gateway.audit.query"
+          },
+          {
+            "path": "/api/tool-gateway/audit/export",
+            "method": "GET",
+            "name": "tool-gateway.audit.export"
+          },
+          {
             "path": "/api/tool-gateway/config",
             "method": "GET",
             "name": "tool-gateway.config.get"
@@ -137,6 +147,6 @@
     "floor": "0.2.3-alpha.2",
     "verified": ["0.2.3-alpha.4", "0.3.0-rc.1", "0.3.0-rc.2", "0.3.0-rc.4"],
     "gate": "package.json engines.dsh is the install gate and has no upper bound. compat.hosts is informational for community tooling; every entry is a lower bound, never an allowlist snapshot.",
-    "runtime": "Unknown future hosts are assumed installable; optional host services (webServer / workingDirectory / roots / slots / locale / configEditor) degrade fail-soft at runtime instead of blocking the install."
+    "runtime": "Unknown future hosts are assumed installable; optional host services (webServer / workingDirectory / roots / slots / locale / configEditor / agentPresets / workspaceRegistry) degrade fail-soft at runtime instead of blocking the install."
   }
 }

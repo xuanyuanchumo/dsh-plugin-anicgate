@@ -221,7 +221,7 @@ async function main() {
     const gw = status.json?.data?.gateway
     const caps = gw?.capabilities ?? {}
     check('GET /status served by real host', status.status === 200 && status.json?.ok === true)
-    const EXPECTED_VERSION = '1.16.2'
+    const EXPECTED_VERSION = '1.17.0'
     check(
       `gateway version/apiVersion = ${EXPECTED_VERSION}`,
       gw?.version === EXPECTED_VERSION && gw?.apiVersion === EXPECTED_VERSION,
@@ -257,7 +257,41 @@ async function main() {
       `pool=${names.length} [${names.slice(0, 8).join(', ')}]`,
     )
     check('pool exposes real host tool metadata', names.length >= 3, names.slice(0, 6).join(','))
-    const statusTool = (pool.json?.data ?? []).find((e) => e.name === 'gateway_status')
+    check(
+      'real host exposes agentPresets and workspaceRegistry capabilities',
+      caps?.agentPresets === true && caps?.workspaceRegistry === true,
+      JSON.stringify({
+        agentPresets: caps?.agentPresets,
+        workspaceRegistry: caps?.workspaceRegistry,
+      }),
+    )
+    const entries = pool.json?.data ?? []
+    const ownedNames = entries.filter(
+      (e) => typeof e.pluginId === 'string' && e.pluginId.length > 0,
+    )
+    const distinctPlugins = [...new Set(ownedNames.map((e) => e.pluginId))]
+    const statusTool = entries.find((e) => e.name === 'gateway_status')
+    check(
+      'pool entries carry inferred plugin ownership',
+      ownedNames.length >= 2 &&
+        distinctPlugins.length >= 2 &&
+        statusTool?.pluginId === 'dsh-plugin-anicgate',
+      `owned=${ownedNames.length} plugins=${distinctPlugins.slice(0, 8).join(',')}`,
+    )
+    check(
+      'status pool.plugins counts distinct plugin groups',
+      typeof status.json?.data?.pool?.plugins === 'number' && status.json.data.pool.plugins >= 2,
+      `groups=${status.json?.data?.pool?.plugins}`,
+    )
+    const wsList = await http(base, 'GET', '/api/tool-gateway/workspaces')
+    check(
+      'GET /workspaces returns {workspaces,hostSync} envelope with host sync supported',
+      wsList.status === 200 &&
+        Array.isArray(wsList.json?.data?.workspaces) &&
+        wsList.json?.data?.hostSync?.supported === true &&
+        typeof wsList.json?.data?.hostSync?.synced === 'number',
+      JSON.stringify(wsList.json?.data?.hostSync),
+    )
     check(
       'gateway_status is an available internal status tool (unmanaged by plugin manifests)',
       statusTool?.available === true && statusTool?.managed === false,
@@ -307,6 +341,43 @@ async function main() {
     check(
       'audit kind filter accepts config events',
       auditConfig.status === 200 && Array.isArray(auditConfig.json?.data),
+    )
+    const auditQuery = await http(
+      base,
+      'GET',
+      '/api/tool-gateway/audit/query?kind=config&limit=10&order=desc',
+    )
+    const aq = auditQuery.json?.data
+    check(
+      'GET /audit/query returns filtered server-side page with stats/facets',
+      auditQuery.status === 200 &&
+        Array.isArray(aq?.items) &&
+        aq.items.every((e) => String(e.kind).startsWith('config')) &&
+        typeof aq?.total === 'number' &&
+        typeof aq?.stats?.stored === 'number' &&
+        Array.isArray(aq?.facets?.kinds),
+      `total=${aq?.total} stored=${aq?.stats?.stored}`,
+    )
+    const auditExport = await http(
+      base,
+      'GET',
+      '/api/tool-gateway/audit/export?format=csv&kind=config',
+    )
+    const ae = auditExport.json?.data
+    check(
+      'GET /audit/export?format=csv returns bounded sanitized CSV',
+      auditExport.status === 200 &&
+        ae?.format === 'csv' &&
+        typeof ae?.content === 'string' &&
+        ae.content.startsWith('ts,time,kind,actor,tool,reasonCode,workspace,detail') &&
+        ae.exported <= 5000 &&
+        typeof ae.truncated === 'boolean',
+      `exported=${ae?.exported} total=${ae?.total}`,
+    )
+    const auditBadExport = await http(base, 'GET', '/api/tool-gateway/audit/export?format=xml')
+    check(
+      'GET /audit/export rejects invalid format with 400 GW-E-601',
+      auditBadExport.status === 400 && auditBadExport.json?.code === 'GW-E-601',
     )
 
     // 5. 客户端模块由宿主页面装配（模块清单包含插件 id）

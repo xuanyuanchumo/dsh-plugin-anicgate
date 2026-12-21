@@ -140,6 +140,8 @@ export function Pagination(props: {
   onPageChange: (page: number) => void
   onPageSizeChange?: (pageSize: number) => void
   pageSizes?: readonly number[]
+  /** v1.17：覆盖默认的“from-to/total”摘要（如按插件分组分页时显示分组数与工具数）。 */
+  summary?: string
   disabled?: boolean
 }): ReactElement | null {
   if (props.total <= 0) return null
@@ -181,13 +183,14 @@ export function Pagination(props: {
     h(
       'span',
       { className: 'tg-pager-info' },
-      t('gateway.pagination.summary', {
-        from,
-        to,
-        total: props.total,
-        page,
-        pages: pageCount,
-      }),
+      props.summary ??
+        t('gateway.pagination.summary', {
+          from,
+          to,
+          total: props.total,
+          page,
+          pages: pageCount,
+        }),
     ),
     h(
       'div',
@@ -595,6 +598,38 @@ export const PANEL_CSS = `
 .tg-field-label { color: var(--dsw-alias-label-secondary, GrayText); }
 .tg-diff-add { color: var(--dsw-alias-state-success-primary); }
 .tg-diff-del { color: var(--dsw-alias-state-error-primary); }
+.tg-github-card { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 10px; border: 0.5px solid var(--dsw-alias-border-l3, GrayText); border-radius: var(--dsw-radius-md, 12px); color: var(--dsw-alias-label-primary, CanvasText); text-decoration: none; background: var(--dsw-alias-bg-layer-1, Canvas); max-width: 100%; }
+.tg-github-card__icon { display: inline-flex; flex: 0 0 auto; }
+.tg-github-card__text { display: flex; flex-direction: column; min-width: 0; line-height: 16px; }
+.tg-github-card__label { font-size: 12px; line-height: 16px; font-weight: 600; }
+.tg-github-card__repo { font-size: 11px; line-height: 14px; color: var(--dsw-alias-label-tertiary, GrayText); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.tg-pool-groups { display: flex; flex-direction: column; gap: 10px; }
+.tg-pool-group { border: 0.5px solid var(--dsw-alias-border-l4, GrayText); border-radius: var(--dsw-radius-lg, 16px); background: var(--dsw-alias-card-fill, Canvas); overflow: hidden; }
+.tg-pool-group-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; background: var(--dsw-alias-bg-layer-2, Canvas); border-bottom: 0.5px solid var(--dsw-alias-border-l4, GrayText); }
+.tg-group-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 6px; border: 0; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: left; max-width: 100%; }
+.tg-pool-group-name { font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.tg-caret { flex: 0 0 auto; transition: transform 0.15s ease; }
+.tg-caret--open { transform: rotate(90deg); }
+.tg-pool-group-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tg-pool-group-table { max-height: 460px; overflow: auto; border: 0; border-radius: 0; margin: 0; }
+.tg-pool-group-table thead th { position: sticky; top: 0; z-index: 1; background: var(--dsw-alias-card-fill, Canvas); }
+.tg-pool-group-controls { gap: 4px; align-items: center; }
+.tg-audit-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.tg-audit-stat { border: 0.5px solid var(--dsw-alias-border-l4, GrayText); border-radius: var(--dsw-radius-md, 12px); padding: 8px 10px; background: var(--dsw-alias-bg-layer-1, Canvas); min-width: 0; }
+.tg-audit-stat-k { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary, GrayText); }
+.tg-audit-stat-v { font-size: 16px; line-height: 22px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tg-audit-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-bottom: 8px; }
+.tg-audit-field { display: flex; flex-direction: column; gap: 2px; font-size: 12px; line-height: 16px; color: var(--dsw-alias-label-secondary, GrayText); min-width: 0; flex: 1 1 140px; }
+.tg-audit-field .tg-input, .tg-audit-field .tg-select { width: 100%; }
+.tg-audit-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; }
+.tg-audit-detail { margin-top: 10px; border: 0.5px solid var(--dsw-alias-border-l3, GrayText); border-radius: var(--dsw-radius-lg, 16px); padding: 10px 12px; background: var(--dsw-alias-bg-layer-1, Canvas); }
+.tg-audit-detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.tg-audit-detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 6px 16px; font-size: 13px; line-height: 20px; }
+.tg-audit-detail-k { font-size: 12px; line-height: 16px; color: var(--dsw-alias-label-tertiary, GrayText); }
+.tg-audit-detail-v { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.tg-audit-detail-detail { margin-top: 8px; }
+.tg-row--selected { outline: 1px solid var(--dsw-alias-state-business-primary); outline-offset: -1px; }
+.tg-group-toggle:focus-visible, .tg-github-card:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
 @media (hover: hover) {
   .tg-btn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
   .tg-btn--primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover, var(--dsw-alias-button-primary-fill)); }
@@ -606,6 +641,9 @@ export const PANEL_CSS = `
   .tg-vrow:hover { background: var(--dsw-alias-interactive-bg-hover); }
   .tg-vrow--group:hover { background: var(--dsw-alias-card-fill-hover, var(--dsw-alias-card-fill)); }
   .tg-seg-btn:hover { color: var(--dsw-alias-label-primary, CanvasText); }
+  .tg-group-toggle:hover { background: var(--dsw-alias-interactive-bg-hover); }
+  .tg-github-card:hover { background: var(--dsw-alias-interactive-bg-hover); }
+  .tg-audit-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
 }
 @media (prefers-reduced-motion: reduce) { .tg-progress-fill, .tg-skeleton { transition: none; animation: none; } }
 @media (max-width: 720px) {
@@ -620,7 +658,8 @@ export const PANEL_CSS = `
   .tg-pager-select { min-height: 36px; }
   .tg-iconbtn { min-height: 36px; min-width: 36px; }
   .tg-seg-btn { min-height: 32px; }
-  .tg-ws-pill { min-height: 32px; }
+  .tg-group-toggle, .tg-github-card { min-height: 36px; }
+  .tg-ws-pill { min-height: 36px; }
 }
 @media (max-width: 480px) {
   .tg-header { gap: 6px; }
@@ -633,6 +672,9 @@ export const PANEL_CSS = `
   .tg-pager-select { min-height: 36px; }
   .tg-toast-host { left: 8px; right: 8px; bottom: 8px; }
   .tg-toast { max-width: none; }
+  .tg-github-card { padding: 4px 8px; }
+  .tg-github-card__repo { display: none; }
+  .tg-audit-field { flex: 1 1 100%; }
 }
 ` /** 侧栏图标（内联 SVG，currentColor，≤2KB）。 */
 export function GatewayIcon(props: { size?: number }): ReactElement {
@@ -653,5 +695,23 @@ export function GatewayIcon(props: { size?: number }): ReactElement {
     h('path', { key: 'p1', d: 'M4 7h10M4 12h6M4 17h16' }),
     h('circle', { key: 'c1', cx: 18, cy: 7, r: 2.5 }),
     h('circle', { key: 'c2', cx: 15, cy: 12, r: 2.5 }),
+  )
+}
+
+/** v1.17：GitHub 链接卡片图标（内联 SVG，currentColor）。 */
+export function GithubIcon(props: { size?: number }): ReactElement {
+  const size = props.size ?? 18
+  return h(
+    'svg',
+    {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'currentColor',
+      'aria-hidden': 'true',
+    },
+    h('path', {
+      d: 'M12 2C6.48 2 2 6.58 2 12.26c0 4.54 2.87 8.39 6.84 9.75.5.09.68-.22.68-.49 0-.24-.01-.87-.01-1.71-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.05 1.53 1.05.89 1.57 2.34 1.12 2.91.85.09-.66.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05a9.38 9.38 0 0 1 5 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.94-2.34 4.8-4.57 5.06.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.26 10.26 0 0 0 22 12.26C22 6.58 17.52 2 12 2z',
+    }),
   )
 }
