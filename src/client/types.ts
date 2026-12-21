@@ -186,6 +186,8 @@ export interface WorkspaceDetailTool {
   state: ToolState
   eligibleByScope: boolean
   baseCandidate?: boolean
+  /** v1.11：与后端 resolveBase 同构预览（manual 不得作为 hint 常驻候选）。 */
+  unlockPolicy?: 'auto' | 'manual'
   callsInWindow: number
   sessionsInWindow: number
   suggestion?: { calls: number; sessions: number }

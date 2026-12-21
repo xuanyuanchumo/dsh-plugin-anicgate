@@ -74,6 +74,8 @@ interface ObservedEntry {
 export interface ResolveOptions {
   hostId?: string
   sessionId?: string
+  /** v1.11：该会话上一步绑定的工作空间 key；目录切换/失效时先解绑旧观察项，避免会话计数泄漏与索引陈旧。 */
+  previousKey?: string | null
   source?: Exclude<WorkspaceSource, 'none'>
 }
 
@@ -241,9 +243,19 @@ export class WorkspaceManager {
   ): ResolvedWorkspace {
     const cfg = this.opts.getConfig()
     const pool = this.opts.getPool()
-    if (!cfg.workspace.enabled || raw === null) return this.inherit(source, cfg, pool)
+    const releasePrevious = (nextKey: string | null): void => {
+      if (opts.previousKey && opts.sessionId && opts.previousKey !== nextKey)
+        this.releaseSessionAt(opts.previousKey, opts.sessionId)
+    }
+    if (!cfg.workspace.enabled || raw === null) {
+      releasePrevious(null)
+      return this.inherit(source, cfg, pool)
+    }
     const canon = canonicalizeWorkspacePath(raw, { homeDir: this.opts.homeDir })
-    if (!canon) return this.inherit(source, cfg, pool)
+    if (!canon) {
+      releasePrevious(null)
+      return this.inherit(source, cfg, pool)
+    }
 
     let keyObj = makeWorkspaceKey(canon, opts.hostId)
     if (cfg.workspace.matchMode === 'nearest-ancestor' && this.profileByKey(keyObj.key) === null) {
@@ -260,6 +272,7 @@ export class WorkspaceManager {
         cursor = parentCanonical(cursor)
       }
     }
+    releasePrevious(keyObj.key)
     this.observe(keyObj, opts.sessionId)
     const prof = this.profileByKey(keyObj.key)
     const entry = this.entryByKey(keyObj.key)
@@ -314,6 +327,20 @@ export class WorkspaceManager {
     })
     // 已配置的 profile 早已在索引中（sessionCount 动态读取），无需重建
     if (this.profileByKey(keyObj.key) === null) this.rebuildIndex()
+  }
+
+  /**
+   * v1.11：仅解绑指定工作空间观察项（用于目录切换），保留该会话在其他键上的观察关系。
+   * 最后一个会话离开且该键未配置时移除观察项并重建索引（索引变化仅在此时发生）。
+   */
+  releaseSessionAt(key: string, sessionId: string): boolean {
+    const obs = this.observed.get(key)
+    if (!obs || !obs.sessions.delete(sessionId)) return false
+    if (obs.sessions.size === 0 && this.profileByKey(key) === null) {
+      this.observed.delete(key)
+      this.rebuildIndex()
+    }
+    return true
   }
 
   releaseSession(sessionId: string): string[] {
@@ -656,6 +683,7 @@ export class WorkspaceManager {
       let suggestionsSaved = 0
       let refreshedSaved = 0
       let prunedSaved = 0
+      let suggestionCommitOk = true
       const nextWithSugs = WorkspaceUsageTracker.withSuggestionChanges(
         current,
         outcome.suggestions,
@@ -699,13 +727,16 @@ export class WorkspaceManager {
               detail: { count: prunedSaved, tools: pruned.join(',').slice(0, 60) },
             })
           }
+        } else {
+          // v1.11：建议生命周期提交失败时不得继续晋升（否则会把未刷新的旧建议随晋升一并写回）
+          suggestionCommitOk = false
         }
       }
       const meta = {
         ...(refreshedSaved > 0 ? { refreshed: refreshedSaved } : {}),
         ...(prunedSaved > 0 ? { pruned: prunedSaved } : {}),
       }
-      if (outcome.promote) {
+      if (outcome.promote && suggestionCommitOk) {
         const tool = outcome.promote
         if (
           current.pinned.length < cfg.workspace.maxPinnedTools &&

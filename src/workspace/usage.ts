@@ -76,7 +76,8 @@ export function eligibilityForAutoPull(
     return { eligible: false, reason: 'not-managed' }
   if (rec.manifest.hints?.unlockPolicy === 'manual' || rec.manifest.hints?.autoUnlock === false)
     return { eligible: false, reason: 'manual-policy' }
-  if (rec.manifest.hints?.baseCandidate === true) return { eligible: false, reason: 'pinned' }
+  if (rec.manifest.hints?.baseCandidate === true || cfg.baseTools.includes(name))
+    return { eligible: false, reason: 'pinned' }
   if (rec.tags.includes('destructive')) return { eligible: false, reason: 'destructive' }
   const allowed = view.allowed.has(name) && !view.denied.has(name)
   if (!allowed) return { eligible: false, reason: 'out-of-scope' }
@@ -172,9 +173,10 @@ export class WorkspaceUsageTracker {
             let toolCount = 0
             for (const [tool, row] of Object.entries(tools as Record<string, unknown>)) {
               if (toolCount >= MAX_TOOLS_PER_WORKSPACE_DAY) break
+              if (!/^[a-z][a-z0-9_.-]{0,63}$/.test(tool)) continue
               const clean = sanitizeRow(row)
               if (clean) {
-                toolBucket[tool.slice(0, 64)] = clean
+                toolBucket[tool] = clean
                 toolCount += 1
               }
             }
@@ -187,14 +189,18 @@ export class WorkspaceUsageTracker {
       }
       if (Array.isArray(raw?.promotions)) {
         this.promotions = (raw.promotions as unknown[])
-          .filter(
-            (p): p is { day: string; tool: string; workspaceKeyHash: string } =>
-              typeof p === 'object' &&
-              p !== null &&
-              typeof (p as { day?: unknown }).day === 'string' &&
-              typeof (p as { tool?: unknown }).tool === 'string' &&
-              typeof (p as { workspaceKeyHash?: unknown }).workspaceKeyHash === 'string',
-          )
+          .filter((p): p is { day: string; tool: string; workspaceKeyHash: string } => {
+            if (typeof p !== 'object' || p === null) return false
+            const row = p as { day?: unknown; tool?: unknown; workspaceKeyHash?: unknown }
+            return (
+              typeof row.day === 'string' &&
+              /^\d{4}-\d{2}-\d{2}$/.test(row.day) &&
+              typeof row.tool === 'string' &&
+              /^[a-z][a-z0-9_.-]{0,63}$/.test(row.tool) &&
+              typeof row.workspaceKeyHash === 'string' &&
+              /^[0-9a-f]{8,32}$/.test(row.workspaceKeyHash)
+            )
+          })
           .slice(-200)
       }
     } catch {
@@ -337,9 +343,12 @@ export class WorkspaceUsageTracker {
   }
 
   promotions7d(keyHash: string, now: number): number {
-    // v1.9：滚动 7 个自然日（今日 + 前 6 日），旧实现多算 1 天
+    // v1.9：滚动 7 个自然日（今日 + 前 6 日），旧实现多算 1 天；v1.11 排除未来日期项
     const cutoff = dayKey(now - 6 * DAY_MS)
-    return this.promotions.filter((p) => p.workspaceKeyHash === keyHash && p.day >= cutoff).length
+    const today = dayKey(now)
+    return this.promotions.filter(
+      (p) => p.workspaceKeyHash === keyHash && p.day >= cutoff && p.day <= today,
+    ).length
   }
 
   /**
@@ -478,15 +487,20 @@ export class WorkspaceUsageTracker {
       promotions: this.promotions,
     })
     this.saveChain = this.saveChain.then(async () => {
+      let tmp: string | null = null
       try {
         const dir = this.dataDir()
         await fs.mkdir(dir, { recursive: true, mode: 0o700 })
-        const tmp = join(dir, `.usage.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`)
+        await fs.chmod(dir, 0o700).catch(() => {})
+        tmp = join(dir, `.usage.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`)
         await fs.writeFile(tmp, data, { encoding: 'utf8', mode: 0o600 })
         await fs.rename(tmp, join(dir, USAGE_FILE))
+        tmp = null
         await fs.chmod(join(dir, USAGE_FILE), 0o600).catch(() => {})
       } catch {
         // v1.8：best-effort 失败恢复脏标记，后续 flush 自动重试（避免静默丢失统计）
+        // v1.11：写入/重命名失败时清理遗留临时文件
+        if (tmp) await fs.rm(tmp, { force: true }).catch(() => {})
         this.dirty = true
       }
     })

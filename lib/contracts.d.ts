@@ -130,6 +130,8 @@ export interface WorkspaceDetailTool {
     eligibleByScope: boolean;
     /** v1.4：是否为常驻候选（config.baseTools ∪ hints.baseCandidate），供面板同构预览。 */
     baseCandidate?: boolean;
+    /** v1.11：解锁策略（auto=可自动解锁，manual=仅手动解锁），供面板预览精确过滤 hint 候选。 */
+    unlockPolicy?: 'auto' | 'manual';
     callsInWindow: number;
     sessionsInWindow: number;
     suggestion?: {
@@ -372,5 +374,5 @@ export interface ToolGatewayService {
         ifMatch: number;
     }): ConfigUpdateResult;
 }
-export declare const API_VERSION = "1.10.0";
+export declare const API_VERSION = "1.11.0";
 export declare const CONTRACTS_SCHEMA_VERSION: 1;

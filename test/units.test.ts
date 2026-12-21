@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { canonicalize, safeCanonicalize } from '../src/util/canonical.js'
 import { sha256Hex } from '../src/cache/sha256.js'
 import {
@@ -11,6 +11,7 @@ import { DEFAULT_CONFIG, normalizeConfig, exportConfig } from '../src/config.js'
 import { AuditLog } from '../src/metrics/audit.js'
 import { Metrics } from '../src/metrics/metrics.js'
 import { HostAdapter, detectCapabilities } from '../src/host/adapter.js'
+import { apiGet, clearApiCache } from '../src/client/api.js'
 import { cmpStr, dedupe, diffSet, sameStringSet, round2 } from '../src/util/text.js'
 
 describe('canonicalize / sha256 / tokens', () => {
@@ -307,5 +308,48 @@ describe('detectCapabilities (host probe)', () => {
     expect(visibleCalls).toBe(1)
     for (const dispose of disposers) dispose()
     expect(listeners.size).toBe(0)
+  })
+})
+
+describe('client api ETag cache', () => {
+  it('re-fetches without If-None-Match when the cache is cleared while a 304 is in flight (v1.11)', async () => {
+    clearApiCache()
+    const seen: Array<Record<string, string>> = []
+    let release: (() => void) | null = null
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      seen.push({ ...(init?.headers as Record<string, string>) })
+      if (seen.length === 1) {
+        return new Response(JSON.stringify({ ok: true, data: { v: 1 } }), {
+          status: 200,
+          headers: { etag: '"e1"', 'content-type': 'application/json' },
+        })
+      }
+      if (seen.length === 2) {
+        await gate
+        return new Response(null, { status: 304 })
+      }
+      return new Response(JSON.stringify({ ok: true, data: { v: 2 } }), {
+        status: 200,
+        headers: { etag: '"e2"', 'content-type': 'application/json' },
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      expect(await apiGet<{ v: number }>('/api/test')).toEqual({ v: 1 })
+      const pending = apiGet<{ v: number }>('/api/test')
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      clearApiCache()
+      release!()
+      expect(await pending).toEqual({ v: 2 })
+      expect(seen).toHaveLength(3)
+      expect(seen[1]?.['if-none-match']).toBe('"e1"')
+      expect(seen[2]?.['if-none-match']).toBeUndefined()
+    } finally {
+      vi.unstubAllGlobals()
+      clearApiCache()
+    }
   })
 })

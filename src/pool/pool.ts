@@ -312,6 +312,20 @@ export class PoolRegistry {
     let nextOrder = 0
     for (const rec of this.records.values())
       nextOrder = Math.max(nextOrder, rec.registrationOrder + 1)
+    // v1.11：先确定本轮有效定义集合并剔除陈旧记录，再新增记录；
+    // 否则旧记录仍占用容量，整批工具替换（旧工具消失、新工具出现）会被误判溢出而丢光新工具。
+    const validNames = new Set<string>()
+    for (const def of defs) {
+      if (typeof def?.name !== 'string' || !TOOL_NAME_RE.test(def.name)) continue
+      validNames.add(def.name)
+    }
+    for (const [name, rec] of this.records) {
+      if (!validNames.has(name)) {
+        rec.registered = false
+        this.records.delete(name)
+        this.hostTags.delete(name)
+      }
+    }
     let overflow = 0
     for (const def of defs) {
       if (typeof def?.name !== 'string' || !TOOL_NAME_RE.test(def.name)) continue
@@ -333,11 +347,13 @@ export class PoolRegistry {
         existing.lastSeenAt = now
         const desc = typeof def.description === 'string' ? def.description : ''
         const params = def.parameters ?? {}
+        // v1.11：按当前配置重算关键词（即使本次 rebuild 同时伴随 maxPoolTools 热变更）
+        const keywords = buildKeywords(def.name, existing.manifest, this.cfg)
         const digest = defDigest({
           name: def.name,
           description: desc,
           parameters: params,
-          keywords: existing.keywords,
+          keywords,
           guidance,
           deferLoading,
         })
@@ -346,6 +362,7 @@ export class PoolRegistry {
           this.replaceRecord(existing, {
             description: desc,
             parameters: params,
+            keywords,
             guidance,
             deferLoading,
             defDigest: digest,
@@ -417,13 +434,6 @@ export class PoolRegistry {
         this.records.set(def.name, rec)
       }
     }
-    for (const [name, rec] of this.records) {
-      if (!seen.has(name)) {
-        rec.registered = false
-        this.records.delete(name)
-        this.hostTags.delete(name)
-      }
-    }
     this.overflow = overflow
     this.overflowNames = dedupe(overflowNames).sort(cmpStr)
     const snapNow = this.opts.now()
@@ -478,12 +488,15 @@ export class PoolRegistry {
     let disposed = false
     if (rec && rec.registered) {
       const oldPlugin = rec.manifest?.plugin.id
+      // v1.11：工具归属切到新插件（含从 unmanaged 纳管）时，旧归属下的可用性上报不再可信，清零后由新插件重新申报
+      const ownerChanged = oldPlugin !== pluginId
       this.replaceRecord(rec, {
         manifest,
         manifestStatus: 'managed',
         pluginId,
         tags: [...manifest.tags],
         keywords: buildKeywords(name, manifest, this.cfg),
+        ...(ownerChanged ? { availability: null } : {}),
       })
       rec.defDigest = defDigest({
         name,

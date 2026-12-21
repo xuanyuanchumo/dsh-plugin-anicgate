@@ -2,6 +2,38 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.11.0] - 2026-12-21
+
+审计迭代与边界加固版本（`feature/DSH-21-audit-v111`）：结合 `docs/` 25 篇规范、DSH 宿主能力与源码逐项核查，修复满容量工具池整批替换溢出、目录切换观察项泄漏、PTC 放宽预算口径、档案删除快照滞留、远程 host 缺 cwd 错绑、初始化失败不可重试、ETag 缓存竞态等缺口；保持 `engines.dsh: ">=0.2.3-alpha.2"` 不设上界与协议向后兼容，`API_VERSION` 升至 `1.11.0`。
+
+### Added
+
+- **契约增量**：`WorkspaceDetailTool.unlockPolicy?: 'auto' | 'manual'`，面板本地预览据此精确排除 `manual` hint 常驻候选（与后端 `resolveBase` 同构）。
+- **回归测试**：新增 8 条单测（总计 9 文件 124 条），覆盖池整批替换/关键词重算/归属切换、目录切换解绑与索引一致、PTC 有效预算 `overBudget`、档案删除快照清理、远程 host 缺 cwd、无关配置热更新、初始化失败重试、详情 `unlockPolicy` 与显式 `baseTools` 排除自动拉取、客户端 304 在途清缓存重取。
+
+### Changed
+
+- **工具池**：`rebuild` 先确定有效定义集合并剔除陈旧记录，再核算 `maxPoolTools` 容量，整批工具替换不再被旧记录占用容量而误判溢出；`rebuild` 对既有记录按当前配置重算关键词（修复 `maxPoolTools` 与 `toolKeywords` 同时热更新时旧关键词滞留）；`declare` 归属切换到新插件（含 unmanaged 纳管）时清零旧归属的可用性上报。
+- **PTC 预算口径**：`decideStep` 的 `overBudget` 按有效预算（放宽后的工具/Token 上限）判定并忽略 PTC 放宽下的名义 `workspaceOverBudget`；`GatewayStatus.session.overBudget` 直接投影最近一步结果，与解锁准入一致。
+- **工作空间观察与快照**：`WorkspaceManager.resolveFact` 接收 `previousKey`，目录切换或失效时先释放旧观察项，避免 `sessionCount` 泄漏与索引重排后的陈旧索引；档案删除后已存在会话下一步同步清空 `pinnedSnapshot`/`workspaceOverBudget` 并更新 `workspaceRevision`；无关配置热更新不再误清 `workspaceOverBudget`；`resolveBase` 自动拉取资格排除显式 `config.baseTools`。
+
+### Fixed
+
+- 修复满容量池整批工具替换时新旧记录同时占用容量判定，导致所有新工具进入 overflow 的问题。
+- 修复会话切换目录后旧未配置工作空间仍保留 `sessionCount`（直至会话销毁）及索引可能陈旧的问题。
+- 修复 PTC `relax` 会话已按放宽预算放行却仍被报告 `overBudget` 的状态口径冲突，以及档案删除后旧 pinned/预算标记永久滞留的问题。
+- 修复 `workingDirectory.host(session)` 已选中远程宿主但缺少 `cwd` 时回退本地 `svc.get`/header，导致本地路径被错绑到远程 hostId 的问题。
+- 修复工作空间初始化失败后 `core.init()` 永久缓存已解决 promise 而不再重试的问题。
+- 修复自动拉取建议生命周期提交失败后仍继续晋升并把旧建议写回的问题。
+- 修复客户端 GET 在途期间写请求清空缓存、迟到 304 仍返回旧数据的问题；GET 缓存增加 64 条上限。
+- 修复存储锁文件写入失败后句柄/锁文件遗留、用量文件写入失败遗留临时文件、用量晋升 7 日窗口计入未来日期的问题。
+
+### Security
+
+- 档案校验收紧：`denied[].source` 仅允许 `manual`（或省略）、`since`/建议 `calls/sessions/at` 必须为有限非负数、工具名严格遵守名称正则；用量文件工具键与晋升记录按正则校验，避免损坏/伪造文件绕过校验。
+- 存储锁改用 `lstat` 检测陈旧锁，锁文件创建后写元数据失败时关闭句柄并清理；用量目录与文件继续强制 `0700/0600` 权限。
+- 客户端 GET 写后读一致性修正与缓存条目上限，避免长会话下内存无界增长及旧数据回放。
+
 ## [1.10.0] - 2026-12-21
 
 审计加固与体验闭环版本（`feature/DSH-20-reliability-ux`）：结合 `docs/` 全部 25 篇文档、DSH 宿主 `working-directory`/生命周期/桥能力与社区插件分层实践，补齐冷启动就绪、自动拉取建议生命周期原子提交、未激活隐藏调用判定与反馈队列、工作空间原始配置回显与本地预览同构、存储符号链接防护、池快照不可变与高水位回收、dispose 静默等待及响应式/可访问性细节；保持 `engines.dsh: ">=0.2.3-alpha.2"` 不设上界与协议向后兼容，`API_VERSION` 升至 `1.10.0`（仅可选字段/枚举增量）。

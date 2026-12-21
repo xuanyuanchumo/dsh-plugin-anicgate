@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -199,8 +199,8 @@ describe('pre-step / workspace scenario A,B with a,b,c,d plugins', () => {
 
     // 状态 / 解释
     const status = core.status('A2')
-    expect(status.gateway.version).toBe('1.10.0')
-    expect(status.gateway.apiVersion).toBe('1.10.0')
+    expect(status.gateway.version).toBe('1.11.0')
+    expect(status.gateway.apiVersion).toBe('1.11.0')
     expect(status.pool.total).toBe(6)
     expect(status.pool.managed).toBe(6)
     expect(status.session?.workspace).toMatchObject({
@@ -303,6 +303,13 @@ describe('pre-step / workspace scenario A,B with a,b,c,d plugins', () => {
     const del = await core.deleteWorkspace(bIndex, { ifMatch: tighten.detail!.revision })
     expect(del.ok).toBe(true)
     expect(del.detail?.mode).toBe('inherit')
+    // v1.11：已存在会话在档案删除后同步清空旧 pinnedSnapshot / 预算标记并更新 revision
+    await core.onPreStep(agentB4, { messages: [], stepKey: 'b4-s3' })
+    expect(core.sessionState('B4')!.pinnedSnapshot).toEqual([])
+    expect(core.sessionState('B4')!.workspaceOverBudget).toBe(false)
+    expect(core.sessionState('B4')!.workspaceRevision).toBe(core.sessionView('B4')!.revision)
+    // 旧已激活工具保持活跃（只减不增），不再因旧 pinnedSnapshot 被重新 seed
+    expect(core.sessionState('B4')!.activeSet.has('a2')).toBe(true)
     const agentB6 = makeAgent('B6', 'C:\\Proj\\B')
     await core.onPreStep(agentB6, { ...msg('使用 d1'), stepKey: 'b6-s1' })
     expect(core.sessionState('B6')!.activeSet.has('d1')).toBe(true)
@@ -841,5 +848,62 @@ describe('v1.10 reliability, host discovery and protocol hardening', () => {
     expect(core.sessionState('D1')).toBeUndefined()
     await expect(core.onAgentDisposed(ag)).resolves.toBeUndefined()
     await core.ready()
+  })
+
+  it('does not bind local cwd when workingDirectory.host(session) lacks cwd (v1.11)', async () => {
+    const core = makeCore({ baseTools: ['a1'], workspace: { autoPull: { mode: 'off' } } })
+    await core.init()
+    const ag = makeAgent('R2', 'C:\\Local\\Fallback')
+    ;(ag.ctx as unknown as { get: (key: string, req: boolean) => unknown }).get = () => ({
+      get: () => 'C:\\Local\\LocalOnly',
+      host: () => ({ id: 'host-remote-2' }),
+    })
+    await core.onPreStep(ag, { messages: [], stepKey: 'r2' })
+    expect(core.sessionState('R2')!.workspaceKey).toBeNull()
+    expect(core.listWorkspaces()).toHaveLength(0)
+  })
+
+  it('preserves workspaceOverBudget across unrelated config updates and aligns status overBudget with PTC relax (v1.11)', async () => {
+    const core = makeCore({
+      maxActiveTools: 3,
+      baseTools: ['a1'],
+      workspace: { autoPull: { mode: 'off' } },
+    })
+    await core.init()
+    const seedAgent = makeAgent('OB0', 'C:\\Proj\\OB')
+    await core.onPreStep(seedAgent, { messages: [], stepKey: 'ob0' })
+    const idx = core.listWorkspaces()[0]!.index
+    const put = await core.putWorkspace(
+      idx,
+      { mode: 'custom', pinned: ['a1', 'b1', 'c1', 'c2'] },
+      { ifMatch: 0 },
+    )
+    expect(put.ok).toBe(true)
+    const ag = makeAgent('OB1', 'C:\\Proj\\OB')
+    await core.onPreStep(ag, { messages: [], stepKey: 'ob1-relax', ptc: true })
+    expect(core.sessionState('OB1')!.workspaceOverBudget).toBe(true)
+    expect(core.sessionState('OB1')!.overBudget).toBe(false)
+    expect(core.status('OB1').session?.overBudget).toBe(false)
+    expect(core.patchConfig({ unlockCooldownSteps: 2 }).ok).toBe(true)
+    expect(core.sessionState('OB1')!.workspaceOverBudget).toBe(true)
+    await core.onPreStep(ag, { messages: [], stepKey: 'ob1-native', ptc: false })
+    expect(core.sessionState('OB1')!.overBudget).toBe(true)
+    expect(core.status('OB1').session?.overBudget).toBe(true)
+  })
+
+  it('retries workspace init after a transient failure and keeps readiness idempotent (v1.11)', async () => {
+    const core = makeCore({ baseTools: ['a1'], workspace: { autoPull: { mode: 'off' } } })
+    const orig = core.workspace.init.bind(core.workspace)
+    const spy = vi
+      .spyOn(core.workspace, 'init')
+      .mockRejectedValueOnce(new Error('transient-init'))
+      .mockImplementation(orig)
+    await core.ready()
+    expect(core.metrics.counter('workspace_init_failed_total')).toBe(1)
+    await core.ready()
+    expect(spy).toHaveBeenCalledTimes(2)
+    expect(core.metrics.counter('workspace_init_failed_total')).toBe(1)
+    await core.ready()
+    expect(spy).toHaveBeenCalledTimes(2)
   })
 })

@@ -110,8 +110,8 @@ export function isValidProfile(v: unknown): v is WorkspaceProfile {
         isRecord(p) &&
         typeof p.tool === 'string' &&
         TOOL_NAME_RE.test(p.tool) &&
-        (p.source === undefined || typeof p.source === 'string') &&
-        (p.since === undefined || typeof p.since === 'number'),
+        (p.source === undefined || p.source === 'manual') &&
+        (p.since === undefined || (typeof p.since === 'number' && Number.isFinite(p.since))),
     )
   )
     return false
@@ -139,9 +139,11 @@ export function isValidProfile(v: unknown): v is WorkspaceProfile {
         isRecord(p) &&
         typeof p.tool === 'string' &&
         TOOL_NAME_RE.test(p.tool) &&
-        (p.calls === undefined || typeof p.calls === 'number') &&
-        (p.sessions === undefined || typeof p.sessions === 'number') &&
-        (p.at === undefined || typeof p.at === 'number'),
+        (p.calls === undefined ||
+          (typeof p.calls === 'number' && Number.isFinite(p.calls) && p.calls >= 0)) &&
+        (p.sessions === undefined ||
+          (typeof p.sessions === 'number' && Number.isFinite(p.sessions) && p.sessions >= 0)) &&
+        (p.at === undefined || (typeof p.at === 'number' && Number.isFinite(p.at))),
     )
   )
     return false
@@ -267,15 +269,13 @@ async function sleep(ms: number): Promise<void> {
 async function acquireLock(lockPath: string): Promise<boolean> {
   const deadline = Date.now() + LOCK_WAIT_MS
   for (;;) {
+    let fh: Awaited<ReturnType<typeof fs.open>> | null = null
     try {
-      const fh = await fs.open(lockPath, 'wx', 0o600)
-      await fh.writeFile(JSON.stringify({ pid: process.pid, ts: Date.now() }))
-      await fh.close()
-      return true
+      fh = await fs.open(lockPath, 'wx', 0o600)
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') return false
       try {
-        const st = await fs.stat(lockPath)
+        const st = await fs.lstat(lockPath)
         if (Date.now() - st.mtimeMs > LOCK_STALE_MS) {
           await fs.rm(lockPath, { force: true })
           continue
@@ -285,6 +285,17 @@ async function acquireLock(lockPath: string): Promise<boolean> {
       }
       if (Date.now() >= deadline) return false
       await sleep(25)
+      continue
+    }
+    // v1.11：已创建锁文件后写元数据失败时必须关闭句柄并清理锁，避免永久遗留到 stale 超时
+    try {
+      await fh.writeFile(JSON.stringify({ pid: process.pid, ts: Date.now() }))
+      await fh.close()
+      return true
+    } catch (err) {
+      await fh.close().catch(() => {})
+      await fs.rm(lockPath, { force: true }).catch(() => {})
+      throw err
     }
   }
 }

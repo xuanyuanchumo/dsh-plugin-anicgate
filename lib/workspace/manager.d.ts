@@ -33,6 +33,8 @@ export interface ResolvedWorkspace {
 export interface ResolveOptions {
     hostId?: string;
     sessionId?: string;
+    /** v1.11：该会话上一步绑定的工作空间 key；目录切换/失效时先解绑旧观察项，避免会话计数泄漏与索引陈旧。 */
+    previousKey?: string | null;
     source?: Exclude<WorkspaceSource, 'none'>;
 }
 /**
@@ -66,6 +68,11 @@ export declare class WorkspaceManager {
     resolveFact(raw: string | null, source: WorkspaceSource, opts?: ResolveOptions): ResolvedWorkspace;
     private inherit;
     observe(keyObj: WorkspaceKey, sessionId?: string): void;
+    /**
+     * v1.11：仅解绑指定工作空间观察项（用于目录切换），保留该会话在其他键上的观察关系。
+     * 最后一个会话离开且该键未配置时移除观察项并重建索引（索引变化仅在此时发生）。
+     */
+    releaseSessionAt(key: string, sessionId: string): boolean;
     releaseSession(sessionId: string): string[];
     private entryByKey;
     private entryByIndex;

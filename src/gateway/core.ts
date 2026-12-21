@@ -36,7 +36,7 @@ import { WorkspaceManager, type ResolvedWorkspace } from '../workspace/manager.j
 import { hashKey, sessionHash } from '../workspace/usage.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.10.0'
+const VERSION = '1.11.0'
 const HINT_CAP = 16
 const PROBE_BASE_MS = 60_000
 const PROBE_MAX_MS = 600_000
@@ -249,6 +249,8 @@ export class GatewayCore implements ToolGatewayService {
           actor: 'system',
           detail: { error: String((err as Error)?.message ?? err).slice(0, 60) },
         })
+        // v1.11：初始化失败后清空缓存，后续 ready/onPreStep 可重试（与 WorkspaceManager.init 语义一致）
+        this.inited = null
       })
     return this.inited
   }
@@ -451,9 +453,13 @@ export class GatewayCore implements ToolGatewayService {
       ws = this.workspace.resolveFact(fact.raw, fact.source, {
         hostId: fact.hostId,
         sessionId: entry.index,
+        previousKey: entry.runtime.boundKey,
       })
     } catch {
-      ws = this.workspace.resolveFact(null, 'none', { sessionId: entry.index })
+      ws = this.workspace.resolveFact(null, 'none', {
+        sessionId: entry.index,
+        previousKey: entry.runtime.boundKey,
+      })
       this.metrics.inc('workspace_resolve_failed_total')
     }
     this.views.set(key, ws.view)
@@ -490,10 +496,11 @@ export class GatewayCore implements ToolGatewayService {
       }
     } else if (
       !firstStep &&
-      this.cfg.workspace.applyMode === 'immediate' &&
-      ws.profile &&
-      state.workspaceRevision !== ws.view.revision
+      state.workspaceRevision !== ws.view.revision &&
+      ((this.cfg.workspace.applyMode === 'immediate' && ws.profile) || ws.profile === null)
     ) {
+      // v1.11：档案被删除（profile=null）时同步清空快照与超预算标记，避免旧 pinned/预算状态永久滞留；
+      // 普通自定义档案仍尊从 applyMode（next-session 时现有会话保持旧快照）。
       prepared = {
         ...prepared,
         pinnedSnapshot: ws.view.mode === 'custom' ? [...ws.view.pinnedEff] : [],
@@ -653,14 +660,21 @@ export class GatewayCore implements ToolGatewayService {
     }
     for (const entry of this.sessions.list()) {
       entry.state.needBaseResolve = true
-      entry.state.workspaceOverBudget = false
+      // v1.11：仅工作空间配置变化时重置超预算标记；无关配置热更新不得丢失存量超限状态
+      if (workspaceChanged) entry.state.workspaceOverBudget = false
       entry.runtime.verifyPending = null
       entry.runtime.mismatchRetries = 0
       if (workspaceChanged) entry.runtime.snapshotFrozen = false
       if (!observeOnly) entry.runtime.restrictionActive = false
       // hook 集合可能随 guardEnabled/fallbackGuard 变化：重挂一次保证热更新闭环
       try {
-        for (const d of entry.runtime.hookDisposers) d()
+        for (const d of entry.runtime.hookDisposers) {
+          try {
+            d()
+          } catch {
+            // ignore individual disposer failure
+          }
+        }
       } catch {
         // ignore
       }
@@ -714,10 +728,14 @@ export class GatewayCore implements ToolGatewayService {
   }
 
   private cleanupEntry(entry: SessionEntry, reason: 'disposed' | 'evicted'): void {
-    try {
-      for (const d of entry.runtime.hookDisposers) d()
-    } catch {
-      // ignore
+    const disposers = entry.runtime.hookDisposers
+    entry.runtime.hookDisposers = []
+    for (const d of disposers) {
+      try {
+        d()
+      } catch {
+        // ignore individual hook disposer failure
+      }
     }
     try {
       entry.runtime.adapterDisposer?.()
@@ -1071,11 +1089,13 @@ export class GatewayCore implements ToolGatewayService {
       if (svc && session) {
         let hostId: string | undefined
         let remoteCwd: string | null = null
+        let hostSelected = false
         // v1.10（KB working-directory）：host(session) 返回 { id, cwd }，远程主机时项目发现应以 host.cwd 为准
         try {
           const host = typeof svc.host === 'function' ? svc.host(session) : undefined
           if (typeof host === 'string' && host.length > 0) hostId = host
           else if (host && typeof host === 'object') {
+            hostSelected = true
             const h = host as { id?: unknown; cwd?: unknown }
             if (typeof h.id === 'string' && h.id.length > 0) hostId = h.id
             if (typeof h.cwd === 'string' && h.cwd.length > 0) remoteCwd = h.cwd
@@ -1084,7 +1104,8 @@ export class GatewayCore implements ToolGatewayService {
           // host 读取失败按本地处理
         }
         let raw: string | null = remoteCwd
-        if (raw === null && typeof svc.get === 'function') {
+        // v1.11：host() 已选中远程宿主但缺少 cwd 时，不得回退到本地 svc.get 路径，避免把本地目录错绑到远程 hostId
+        if (raw === null && !hostSelected && typeof svc.get === 'function') {
           const got = svc.get(session)
           if (typeof got === 'string') raw = got
           else if (got && typeof got === 'object') {
@@ -1098,6 +1119,7 @@ export class GatewayCore implements ToolGatewayService {
         if (raw) {
           return { raw, source: 'workingDirectory', ...(hostId ? { hostId } : {}) }
         }
+        if (hostSelected) return { raw: null, source: 'none' }
       }
     } catch {
       this.metrics.inc('workspace_resolve_failed_total')
@@ -1469,7 +1491,8 @@ export class GatewayCore implements ToolGatewayService {
         activeSet: sortedActive,
         suspended: [...st.suspended].sort(),
         denied: [...st.denied].sort(),
-        overBudget: st.overBudget || st.workspaceOverBudget,
+        // v1.11：以最近一步按有效预算（含 PTC 放宽）算出的结果为准，避免视图名义预算造成状态口径冲突
+        overBudget: st.overBudget,
         fingerprint: st.appliedFingerprint ?? '',
         cacheHitStreak: st.cacheHitStreak,
         fingerprintChanges: st.fingerprintChanges,

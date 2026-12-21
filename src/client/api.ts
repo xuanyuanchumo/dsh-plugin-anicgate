@@ -25,6 +25,17 @@ interface CacheEntry {
 }
 
 const getCache = new Map<string, CacheEntry>()
+const MAX_CACHE_ENTRIES = 64
+
+function setCache(path: string, entry: CacheEntry): void {
+  getCache.delete(path)
+  while (getCache.size >= MAX_CACHE_ENTRIES) {
+    const oldest = getCache.keys().next().value
+    if (oldest === undefined) break
+    getCache.delete(oldest)
+  }
+  getCache.set(path, entry)
+}
 
 export function clearApiCache(): void {
   getCache.clear()
@@ -75,39 +86,52 @@ async function readEnvelope<T>(res: Response): Promise<Envelope<T> | null> {
   }
 }
 
-/** GET 请求：成功缓存 ETag；命中 304 复用缓存数据。 */
+/** GET 请求：成功缓存 ETag；命中 304 复用缓存数据（若在途期间缓存被写请求清空，则改为无条件重取一次）。 */
 export async function apiGet<T>(
   path: string,
   opts: { signal?: AbortSignal; force?: boolean } = {},
 ): Promise<T> {
-  const cached = getCache.get(path)
-  const headers: Record<string, string> = { accept: 'application/json', [DESKTOP_MARKER]: '1' }
-  if (cached && !opts.force) headers['if-none-match'] = cached.etag
-  const guard = makeAbort(opts.signal, GET_TIMEOUT_MS)
-  try {
-    const res = await fetch(path, {
-      method: 'GET',
-      headers,
-      signal: guard.signal,
-      credentials: 'same-origin',
-      cache: 'no-store',
-    })
-    if (res.status === 304 && cached) return cached.data as T
-    const payload = await readEnvelope<T>(res)
-    if (!res.ok || !payload || payload.ok !== true) {
-      throw new ApiError(res.status, payload?.code ?? 'GW-E-604', payload?.message, payload?.errors)
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const force = opts.force === true || attempt > 0
+    const cached = getCache.get(path)
+    const headers: Record<string, string> = { accept: 'application/json', [DESKTOP_MARKER]: '1' }
+    if (cached && !force) headers['if-none-match'] = cached.etag
+    const guard = makeAbort(opts.signal, GET_TIMEOUT_MS)
+    try {
+      const res = await fetch(path, {
+        method: 'GET',
+        headers,
+        signal: guard.signal,
+        credentials: 'same-origin',
+        cache: 'no-store',
+      })
+      if (res.status === 304) {
+        if (cached && getCache.get(path) === cached) return cached.data as T
+        if (attempt > 0) throw new ApiError(304, 'GW-E-604')
+        continue
+      }
+      const payload = await readEnvelope<T>(res)
+      if (!res.ok || !payload || payload.ok !== true) {
+        throw new ApiError(
+          res.status,
+          payload?.code ?? 'GW-E-604',
+          payload?.message,
+          payload?.errors,
+        )
+      }
+      const etag = res.headers.get('etag') ?? ''
+      if (etag) setCache(path, { etag, data: payload.data })
+      else getCache.delete(path)
+      return payload.data as T
+    } catch (err) {
+      if (err instanceof ApiError) throw err
+      if (opts.signal?.aborted) throw new ApiError(0, 'ABORTED')
+      throw new ApiError(0, guard.timedOut() ? 'GW-E-604' : 'GW-E-604')
+    } finally {
+      guard.done()
     }
-    const etag = res.headers.get('etag') ?? ''
-    if (etag) getCache.set(path, { etag, data: payload.data })
-    else getCache.delete(path)
-    return payload.data as T
-  } catch (err) {
-    if (err instanceof ApiError) throw err
-    if (opts.signal?.aborted) throw new ApiError(0, 'ABORTED')
-    throw new ApiError(0, guard.timedOut() ? 'GW-E-604' : 'GW-E-604')
-  } finally {
-    guard.done()
   }
+  throw new ApiError(0, 'GW-E-604')
 }
 
 /** 写请求（POST/PUT/DELETE）：不自动重放；成功后清空读缓存。 */

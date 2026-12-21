@@ -574,6 +574,16 @@
       }
     }
     var getCache = /* @__PURE__ */ new Map()
+    var MAX_CACHE_ENTRIES = 64
+    function setCache(path, entry) {
+      getCache.delete(path)
+      while (getCache.size >= MAX_CACHE_ENTRIES) {
+        const oldest = getCache.keys().next().value
+        if (oldest === void 0) break
+        getCache.delete(oldest)
+      }
+      getCache.set(path, entry)
+    }
     function isAborted(err) {
       return err instanceof ApiError && err.code === 'ABORTED'
     }
@@ -605,47 +615,55 @@
         return null
       }
     }
-    /** GET 请求：成功缓存 ETag；命中 304 复用缓存数据。 */
+    /** GET 请求：成功缓存 ETag；命中 304 复用缓存数据（若在途期间缓存被写请求清空，则改为无条件重取一次）。 */
     async function apiGet(path, opts = {}) {
-      const cached = getCache.get(path)
-      const headers = {
-        accept: 'application/json',
-        [DESKTOP_MARKER]: '1',
-      }
-      if (cached && !opts.force) headers['if-none-match'] = cached.etag
-      const guard = makeAbort(opts.signal, GET_TIMEOUT_MS)
-      try {
-        const res = await fetch(path, {
-          method: 'GET',
-          headers,
-          signal: guard.signal,
-          credentials: 'same-origin',
-          cache: 'no-store',
-        })
-        if (res.status === 304 && cached) return cached.data
-        const payload = await readEnvelope(res)
-        if (!res.ok || !payload || payload.ok !== true)
-          throw new ApiError(
-            res.status,
-            payload?.code ?? 'GW-E-604',
-            payload?.message,
-            payload?.errors,
-          )
-        const etag = res.headers.get('etag') ?? ''
-        if (etag)
-          getCache.set(path, {
-            etag,
-            data: payload.data,
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const force = opts.force === true || attempt > 0
+        const cached = getCache.get(path)
+        const headers = {
+          accept: 'application/json',
+          [DESKTOP_MARKER]: '1',
+        }
+        if (cached && !force) headers['if-none-match'] = cached.etag
+        const guard = makeAbort(opts.signal, GET_TIMEOUT_MS)
+        try {
+          const res = await fetch(path, {
+            method: 'GET',
+            headers,
+            signal: guard.signal,
+            credentials: 'same-origin',
+            cache: 'no-store',
           })
-        else getCache.delete(path)
-        return payload.data
-      } catch (err) {
-        if (err instanceof ApiError) throw err
-        if (opts.signal?.aborted) throw new ApiError(0, 'ABORTED')
-        throw new ApiError(0, guard.timedOut() ? 'GW-E-604' : 'GW-E-604')
-      } finally {
-        guard.done()
+          if (res.status === 304) {
+            if (cached && getCache.get(path) === cached) return cached.data
+            if (attempt > 0) throw new ApiError(304, 'GW-E-604')
+            continue
+          }
+          const payload = await readEnvelope(res)
+          if (!res.ok || !payload || payload.ok !== true)
+            throw new ApiError(
+              res.status,
+              payload?.code ?? 'GW-E-604',
+              payload?.message,
+              payload?.errors,
+            )
+          const etag = res.headers.get('etag') ?? ''
+          if (etag)
+            setCache(path, {
+              etag,
+              data: payload.data,
+            })
+          else getCache.delete(path)
+          return payload.data
+        } catch (err) {
+          if (err instanceof ApiError) throw err
+          if (opts.signal?.aborted) throw new ApiError(0, 'ABORTED')
+          throw new ApiError(0, guard.timedOut() ? 'GW-E-604' : 'GW-E-604')
+        } finally {
+          guard.done()
+        }
       }
+      throw new ApiError(0, 'GW-E-604')
     }
     /** 写请求（POST/PUT/DELETE）：不自动重放；成功后清空读缓存。 */
     async function apiWrite(method, path, body, opts = {}) {
@@ -2188,6 +2206,7 @@
             !explicitSet.has(t.name) &&
             t.managed &&
             t.baseCandidate === true &&
+            t.unlockPolicy !== 'manual' &&
             !t.tags.includes('destructive'),
         )
         .sort((a, b) => cmpStr(a.pluginId ?? '', b.pluginId ?? '') || cmpStr(a.name, b.name))

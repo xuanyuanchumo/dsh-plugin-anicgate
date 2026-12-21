@@ -228,6 +228,7 @@ function computePreview(detail: WorkspaceDetail, draft: Draft, limits: Limits): 
         !explicitSet.has(t.name) &&
         t.managed &&
         t.baseCandidate === true &&
+        t.unlockPolicy !== 'manual' &&
         !t.tags.includes('destructive'),
     )
     .sort((a, b) => cmpStr(a.pluginId ?? '', b.pluginId ?? '') || cmpStr(a.name, b.name))

@@ -752,3 +752,49 @@ describe('decideStep', () => {
     expect(d.nextState.baseSet).toEqual(['a_write', 'shell'])
   })
 })
+
+describe('v1.11 PTC effective budget semantics', () => {
+  it('evaluates overBudget against the relaxed budget instead of nominal maxActiveTools', () => {
+    clearViewCache()
+    const { pool, cfg } = makePool({
+      baseTools: ['a_read'],
+      maxActiveTools: 3,
+      maxActiveTokens: 50000,
+      maxUnlockPerStep: 1,
+      unlockCooldownSteps: 0,
+      ptcPolicy: 'relax',
+      workspace: { autoPull: { mode: 'off' } },
+    })
+    const prof = applyWorkspacePatch(
+      null,
+      { mode: 'custom', pinned: ['a_write', 'shell', 'test_run'] },
+      { key: 'L:c:/proj/ptc', roots: ['c:/proj/ptc'], now: 1000, defaultAutoPullMode: 'suggest' },
+    )
+    const view = composeWorkspaceView('w1', prof, 1, pool.current(), cfg)
+    expect(view.overBudget).toBe(true)
+    const state: SessionState = {
+      ...createSessionState('P', 1000),
+      workspaceKey: prof.key,
+      pinnedSnapshot: ['a_write', 'shell', 'test_run'],
+      workspaceOverBudget: view.overBudget,
+    }
+    const relaxed = decideStep({
+      state,
+      pool: pool.current(),
+      texts: [],
+      cfg,
+      ctx: ctx({ stepKey: 'ptc-relax', ptc: true, workspaceView: view }),
+    })
+    expect(relaxed.nextState.activeSet?.size).toBe(4)
+    expect(relaxed.nextState.overBudget).toBe(false)
+    const nominal = decideStep({
+      state,
+      pool: pool.current(),
+      texts: [],
+      cfg,
+      ctx: ctx({ stepKey: 'ptc-native', ptc: false, workspaceView: view }),
+    })
+    expect(nominal.nextState.activeSet?.size).toBe(4)
+    expect(nominal.nextState.overBudget).toBe(true)
+  })
+})

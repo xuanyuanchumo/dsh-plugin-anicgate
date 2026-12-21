@@ -320,10 +320,12 @@ export function decideStep(input: DecideInput): Decision {
   const diff = diffSet(prevVisible, finalNames)
   const changed = structuralChanged || diff.added.length > 0 || diff.removed.length > 0
   const finalTokens = tokensOf(pool, finalSet)
+  // v1.11：overBudget 与有效预算口径一致；PTC 放宽模式下由实际工具数/Token 对照放宽后预算，
+  // 不再因视图层按名义预算记录的 workspaceOverBudget 误报。
   const overBudget =
-    finalSet.size > cfg.maxActiveTools ||
-    finalTokens > cfg.maxActiveTokens ||
-    state.workspaceOverBudget
+    finalSet.size > activeBudget ||
+    finalTokens > tokenBudget ||
+    (state.workspaceOverBudget && !relax)
   if (finalTokens > tokenBudget * cfg.tokenWarnRatio) warnings.push('TOKEN_WARN')
 
   const fpChanged = state.appliedFingerprint !== null && state.appliedFingerprint !== fpAfter

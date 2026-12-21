@@ -268,6 +268,7 @@ export function projectDetail(
       eligibleByScope: inScope(rec, scope),
       baseCandidate:
         cfg.baseTools.includes(rec.name) || rec.manifest?.hints?.baseCandidate === true,
+      unlockPolicy: rec.manifest?.hints?.unlockPolicy ?? 'auto',
       callsInWindow: usage.get(rec.name)?.calls ?? 0,
       sessionsInWindow: usage.get(rec.name)?.sessions ?? 0,
     }

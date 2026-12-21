@@ -1326,6 +1326,12 @@ describe('workspace v1.9 hardening', () => {
           suggestions: Array.from({ length: 33 }, (_, i) => ({ tool: `t${i}` })),
         }),
       ).toBe(false)
+      expect(
+        isValidProfile({ ...good, denied: [{ tool: 'a1', source: 'other' as 'manual' }] }),
+      ).toBe(false)
+      expect(
+        isValidProfile({ ...good, suggestions: [{ tool: 'a1', calls: -1, sessions: 1, at: 1 }] }),
+      ).toBe(false)
     } finally {
       await fs.rm(dir, { recursive: true, force: true })
     }
@@ -1502,5 +1508,71 @@ describe('v1.10 suggestion lifecycle and store hardening', () => {
       await fs.rm(dir, { recursive: true, force: true })
       await fs.rm(outside, { recursive: true, force: true })
     }
+  })
+})
+
+describe('v1.11 workspace observation and detail fixes', () => {
+  it('releases the previous observed key on directory switch without leaking session counts or stale indexes', async () => {
+    const home = await fs.mkdtemp(join(tmpdir(), 'tg-v111-'))
+    try {
+      const { pool, cfg } = makePoolAndCfg()
+      const manager = new WorkspaceManager({
+        getConfig: () => cfg,
+        getPool: () => pool.current(),
+        now: () => 2000,
+        audit: () => {},
+        env: { DSH_HOME: home } as NodeJS.ProcessEnv,
+        homeDir: '/home/me',
+      })
+      await manager.init()
+      const a = manager.resolveFact('C:\\Work\\A', 'workingDirectory', { sessionId: 's1' })
+      expect(a.index).toBe('w1')
+      expect(manager.listWorkspaces()).toHaveLength(1)
+      expect(manager.listWorkspaces()[0]?.sessionCount).toBe(1)
+
+      const b = manager.resolveFact('C:\\Work\\B', 'workingDirectory', {
+        sessionId: 's1',
+        previousKey: a.keyString,
+      })
+      expect(b.keyString).toBe('L:c:/work/b')
+      // 旧未配置空间被移除后索引重建，新返回的 index 必须与最新列表一致
+      expect(b.index).toBe('w1')
+      const list = manager.listWorkspaces()
+      expect(list).toHaveLength(1)
+      expect(list[0]).toMatchObject({ index: 'w1', configured: false, sessionCount: 1 })
+
+      const none = manager.resolveFact(null, 'none', { sessionId: 's1', previousKey: b.keyString })
+      expect(none.resolved).toBeNull()
+      expect(manager.listWorkspaces()).toHaveLength(0)
+    } finally {
+      await fs.rm(home, { recursive: true, force: true })
+    }
+  })
+
+  it('exposes unlockPolicy on detail tools and excludes explicit baseTools from auto-pull eligibility', () => {
+    const { pool, cfg } = makePoolAndCfg({ baseTools: ['a1'] })
+    const prof = applyWorkspacePatch(
+      null,
+      { mode: 'custom' },
+      { key: 'L:c:/p', roots: ['c:/p'], now: 1000, defaultAutoPullMode: 'suggest' },
+    )
+    const view = composeWorkspaceView('w1', prof, 1, pool.current(), cfg)
+    const entry = {
+      index: 'w1',
+      key: prof.key,
+      pathTail: 'p',
+      displayName: 'p',
+      roots: ['c:/p'],
+      canonical: 'c:/p',
+      kind: 'local' as const,
+      configured: true,
+    }
+    const detail = projectDetail(entry, prof, view, pool.current(), cfg, new Map(), 1)
+    expect(detail.tools.find((t) => t.name === 'manual1')?.unlockPolicy).toBe('manual')
+    expect(detail.tools.find((t) => t.name === 'a1')?.unlockPolicy).toBe('auto')
+    expect(eligibilityForAutoPull('a1', view, prof, pool.current(), cfg, 2000)).toEqual({
+      eligible: false,
+      reason: 'pinned',
+    })
   })
 })

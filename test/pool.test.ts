@@ -420,4 +420,39 @@ describe('PoolRegistry', () => {
     fresh()
     dispose2()
   })
+
+  it('replaces a full batch under capacity without false overflow, rebinds keywords on cap change, resets availability on owner change (v1.11)', () => {
+    const { pool, cfg } = setup({ maxPoolTools: 2 })
+    const d = (name: string) => ({ name, description: name, parameters: {} })
+    let s = pool.rebuild([d('a1'), d('b1')])
+    expect(s.names).toEqual(['a1', 'b1'])
+    // 整批替换：旧记录先剔除，不再占用容量导致新工具全部溢出
+    s = pool.rebuild([d('c1'), d('d1')])
+    expect(s.names).toEqual(['c1', 'd1'])
+    expect(s.overflow).toBe(0)
+    expect(s.overflowNames).toEqual([])
+    // maxPoolTools 与 toolKeywords 同时热更新：既有记录也必须重算关键词
+    pool.setConfig(
+      normalizeConfig({ maxPoolTools: 3, toolKeywords: { c1: ['freshkw'] } }, cfg).config,
+    )
+    expect(pool.current().byName.get('c1')?.keywords).toContain('freshkw')
+    expect(pool.current().all).toHaveLength(2)
+    // 归属切换到新插件：旧归属的可用性上报清零，新插件低 revision 可重新申报
+    pool.rebuild(defs)
+    const disposeOld = pool.reportAvailability({
+      toolName: 'shell',
+      available: false,
+      revision: 5,
+      checkedAt: 't',
+    })
+    expect(pool.current().byName.get('shell')?.availability?.revision).toBe(5)
+    pool.declare(manifest('shell', 'p2'))
+    expect(pool.current().byName.get('shell')?.availability).toBeNull()
+    pool.reportAvailability({ toolName: 'shell', available: true, revision: 1, checkedAt: 't' })
+    expect(pool.current().byName.get('shell')?.availability).toEqual({
+      available: true,
+      revision: 1,
+    })
+    disposeOld()
+  })
 })
