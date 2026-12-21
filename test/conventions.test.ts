@@ -41,6 +41,12 @@ describe('engineering conventions (static)', () => {
         violations.push(`${rel}: dynamic code or unsafe HTML sink`)
     }
     expect(violations).toEqual([])
+    // 宿主 main 插槽经 display:contents 把 .tg-root 暴露为 flex 主面板的直接 flex item：
+    // width:auto + margin:auto 会按各标签内容固有宽度收缩，必须显式 width:100% + min-width:0。
+    const ui = await fs.readFile(join(SRC_ROOT, 'client', 'ui.ts'), 'utf8')
+    const rootRule = ui.match(/\.tg-root\s*\{[^}]*\}/)?.[0] ?? ''
+    expect(rootRule).toMatch(/\bwidth:\s*100%/)
+    expect(rootRule).toMatch(/\bmin-width:\s*0/)
   })
 
   it('keeps runtime source free of undeclared host private package imports', async () => {
