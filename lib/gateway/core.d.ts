@@ -57,7 +57,7 @@ export declare function extractMessageText(messages: unknown): {
  * 不依赖 Cordis 运行时（index.ts 负责事件接入），可脱离宿主在测试中驱动。
  */
 export declare class GatewayCore implements ToolGatewayService {
-    readonly apiVersion = "1.16.1";
+    readonly apiVersion = "1.16.2";
     private cfg;
     readonly auditLog: AuditLog;
     readonly metrics: Metrics;
