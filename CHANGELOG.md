@@ -2,6 +2,35 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.13.0] - 2026-12-21
+
+审计迭代与边界加固版本（`feature/DSH-23-audit-v113`）：结合 `docs/` 25 篇规范、DSH 宿主能力与源码复核，修复 `next-session` 放宽冻结不完整、配置热更新/工作空间写操作到下一步前的权限空窗、`workspaceOverBudget` 滞留、工具注销后陈旧 `denied` 遮蔽重新注册、宿主无 `tools/change` 时轮询兜底缺失与 `session/event` 未订阅等缺口；保持 `engines.dsh: ">=0.2.3-alpha.2"` 不设上界与协议向后兼容，`API_VERSION` 升至 `1.13.0`。
+
+### Added
+
+- **回归与属性测试**：新增 `test/property.test.ts`（fast-check）覆盖路径规范化幂等/根锚点、关键词评分确定性/有界排序、工作空间有效视图合并不变式；`core.test.ts` +3、`policy.test.ts` +1，共 **10 文件 138 条**全部通过。
+- **可观测指标**：`pool_poll_total`、`workspace_root_change_events_total`、`workspace_root_change_unmatched_total`、`workspace_root_change_refreshed_total`、`session_event_error_total`。
+- **会话运行时字段**：`SessionRuntime.frozenView`/`frozenAvailable`/`workspaceRootPending`，`WorkspaceView` 导出 `mergeDeferredWorkspaceView`。
+
+### Changed
+
+- **工作空间生效时机（P-07/U-12）**：`runPreStep` 以 `frozenView` + `mergeDeferredWorkspaceView(frozen, current, frozenAvailable, pool, cfg)` 合成每步有效视图——收紧（新增 `denied`、缩小 scope、删除档案/恢复 inherit）立即对账，放宽（解除旧 `denied`、扩大 scope、新增 `pinned`）对旧会话继续阻塞到新会话；`applyMode='immediate'` 仍下一步合并新增项；`decideStep`、`applyVisibility`、半开探测、隐藏调用兜底、`unlock`/`explain`/`status` 共用同一有效视图。
+- **预算状态**：`workspaceOverBudget` 每步按有效视图重算，预算回调/放宽后自动清除。
+- **工具池**：`runPreStep` 在宿主无 `tools/change` 或事件尚未到达（`toolsChangeSeen=false`）时执行 50 ms 节流轮询 `pollPoolIfDue()`；`index.ts` 收到首个 `tools/change` 后调用 `noteToolsChange()` 关闭轮询。
+- **事件接入**：`src/index.ts` 订阅 `session/event`（safe 包装），`core.onSessionEvent` 仅处理 `workspace-root/change` 并置 `workspaceRootPending` 提示位，下一步消费计数；每步仍直读 `workingDirectory.get/host` 或 `session.header.cwd`，不维护 `wsCache`。
+
+### Fixed
+
+- **权限空窗**：`GatewayCore.onConfigApplied` 不再清空 `views`、不再因任意 workspace 配置变化解冻快照或清空 `workspaceOverBudget`；`putWorkspace`/`deleteWorkspace`/`actWorkspaceSuggestion` 成功后不再 `views.clear()`，避免热更新/管理写到下一步前隐藏调用绕过工作空间限制。
+- **工具注销状态清理**：`decideStep` 在 `needResolve` 时从 `state.denied` 清理不在 `pool.names ∪ pool.overflowNames` 中的已注销工具（保留 `maxPoolTools` 溢出工具），重新注册不再被陈旧禁用静默屏蔽。
+- **文档集**：全部 25 篇规范、`docs/doc-manifest.json`、`docs/README.md`、根 `README.md` 同步 v1.13；修正 12 A11/A12/A14 与 08 中 `wsCache`/`realpath`/`factSource` 等过时描述，并同步 10 文件 138 条、产物体积（`lib/index.js` 230.9 KB / 236,405 B，`client.js` 212.6 KB / 217,676 B，`lib/contracts.js` 136 B）。
+
+### Security
+
+- **消除热更新/管理写权限空窗**：配置应用与 `PUT/DELETE` 工作空间、建议操作保留现有有效视图与冻结快照，下一步 pre-step 再按新策略合并；兜底/解释/状态使用同一有效视图，隐藏调用在重算前仍受旧视图约束。
+- **放宽延迟防绕过**：`next-session` 下解除旧 `denied`、扩大 scope、新增 pinned 不再对旧会话即时生效；所有旧会话中原本因 scope/denied 阻塞的工具继续阻塞至新会话。
+- **事件安全**：`session/event` 与 `tools/change` 回调均 safe 包装，异常仅计数不向宿主事件派发抛错；工具注销清理 `state.denied` 时保留 `pool.overflowNames`，防止被 `maxPoolTools` 溢出的工具丢失禁用态。
+
 ## [1.12.0] - 2026-12-21
 
 审计迭代与边界加固版本（`feature/DSH-22-audit-v112`）：复核 `docs/` 25 篇规范、宿主能力与源码，修复工作空间幽灵观察项与 DELETE 误报 404、存储锁异常路径忙等、`maxPoolTools` 热缩容存量滞留与溢出可见性泄漏、配置词表静默截断与校验缺口、会话手动禁用上限误耦合；保持 `engines.dsh: ">=0.2.3-alpha.2"` 不设上界与协议向后兼容，`API_VERSION` 升至 `1.12.0`。

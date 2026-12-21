@@ -199,8 +199,8 @@ describe('pre-step / workspace scenario A,B with a,b,c,d plugins', () => {
 
     // 状态 / 解释
     const status = core.status('A2')
-    expect(status.gateway.version).toBe('1.12.0')
-    expect(status.gateway.apiVersion).toBe('1.12.0')
+    expect(status.gateway.version).toBe('1.13.0')
+    expect(status.gateway.apiVersion).toBe('1.13.0')
     expect(status.pool.total).toBe(6)
     expect(status.pool.managed).toBe(6)
     expect(status.session?.workspace).toMatchObject({
@@ -990,5 +990,188 @@ describe('v1.12 workspace delete summary, session deny cap and overflow visibili
     expect(core.deny('OV1', 'a2').ok).toBe(true)
     // 手动重施约束时，溢出且未通过 pass-through 过滤的旧 active 工具必须进入宿主 deny 集
     expect(ag.log.deny.at(-1)).toContain('b1')
+  })
+})
+
+describe('v1.13 deferred workspace relaxation, config hot-update safety, tool polling and session events', () => {
+  it('defers scope/denied/pinned relaxation to next session while tightening applies immediately', async () => {
+    const core = makeCore({
+      baseTools: ['a1'],
+      workspace: { autoPull: { mode: 'off' } },
+    })
+    await core.init()
+    const seed = makeAgent('W0', 'C:\\W\\Defer')
+    await core.onPreStep(seed, { messages: [], stepKey: 'w0' })
+    const idx = core.listWorkspaces()[0]!.index
+    const strict = await core.putWorkspace(
+      idx,
+      {
+        mode: 'custom',
+        scope: {
+          restrict: true,
+          allowPlugins: [],
+          allowTools: ['a1', 'b1', 'c1', 'd1'],
+          allowTags: [],
+        },
+        denied: ['d1'],
+        pinned: ['a1'],
+      },
+      { ifMatch: 0 },
+    )
+    expect(strict.ok).toBe(true)
+
+    const ag = makeAgent('W1', 'C:\\W\\Defer')
+    await core.onPreStep(ag, { ...msg('使用 c1'), stepKey: 'w1-1' })
+    expect([...core.sessionState('W1')!.activeSet].sort()).toEqual(['a1', 'c1'])
+    expect(core.sessionView('W1')!.denied.has('d1')).toBe(true)
+    const pre1 = ag.log.preExec.at(-1)!
+    expect(await pre1({ name: 'd1', agent: ag }, async () => ({ kind: 'allow' }))).toMatchObject({
+      kind: 'deny',
+      info: { code: 'WORKSPACE_DENIED' },
+    })
+    expect(await pre1({ name: 'c2', agent: ag }, async () => ({ kind: 'allow' }))).toMatchObject({
+      kind: 'deny',
+      info: { code: 'WORKSPACE_SCOPE_BLOCKED' },
+    })
+
+    // 配置热更新（即使 workspace 配置变化）不得清空视图或解冻快照：下一步前仍保留权限判断
+    expect(core.patchConfig({ workspace: { maxPinnedTools: 40 } }).ok).toBe(true)
+    const preAfterCfg = ag.log.preExec.at(-1)!
+    expect(
+      await preAfterCfg({ name: 'd1', agent: ag }, async () => ({ kind: 'allow' })),
+    ).toMatchObject({ kind: 'deny', info: { code: 'WORKSPACE_DENIED' } })
+
+    // 放宽：解除禁止、扩大 scope、新增常驻 → 旧会话保持冻结，新会话生效
+    const relaxed = await core.putWorkspace(
+      idx,
+      {
+        scope: {
+          restrict: true,
+          allowPlugins: [],
+          allowTools: ['a1', 'b1', 'c1', 'd1', 'c2'],
+          allowTags: [],
+        },
+        denied: [],
+        pinned: ['a1', 'b1'],
+      },
+      { ifMatch: strict.detail!.revision },
+    )
+    expect(relaxed.ok).toBe(true)
+    await core.onPreStep(ag, { messages: [], stepKey: 'w1-2' })
+    expect(core.sessionState('W1')!.pinnedSnapshot).toEqual(['a1'])
+    expect(core.sessionState('W1')!.activeSet.has('b1')).toBe(false)
+    expect(core.sessionView('W1')!.pinnedEff).toEqual(['a1'])
+    expect(core.sessionView('W1')!.denied.has('d1')).toBe(true)
+    expect(core.sessionView('W1')!.allowed.has('c2')).toBe(false)
+    const pre2 = ag.log.preExec.at(-1)!
+    expect(await pre2({ name: 'd1', agent: ag }, async () => ({ kind: 'allow' }))).toMatchObject({
+      kind: 'deny',
+      info: { code: 'WORKSPACE_DENIED' },
+    })
+    expect(await pre2({ name: 'c2', agent: ag }, async () => ({ kind: 'allow' }))).toMatchObject({
+      kind: 'deny',
+      info: { code: 'WORKSPACE_SCOPE_BLOCKED' },
+    })
+
+    const fresh = makeAgent('W2', 'C:\\W\\Defer')
+    await core.onPreStep(fresh, { ...msg('使用 d1'), stepKey: 'w2-1' })
+    expect(core.sessionState('W2')!.pinnedSnapshot).toEqual(['a1', 'b1'])
+    expect(core.sessionState('W2')!.activeSet.has('b1')).toBe(true)
+    expect(core.sessionState('W2')!.activeSet.has('d1')).toBe(true)
+
+    // 收紧立即对旧会话生效（下一步对账，只减不增）
+    const tightened = await core.putWorkspace(
+      idx,
+      { denied: ['a1'] },
+      { ifMatch: relaxed.detail!.revision },
+    )
+    expect(tightened.ok).toBe(true)
+    await core.onPreStep(ag, { messages: [], stepKey: 'w1-3' })
+    expect(core.sessionView('W1')!.denied.has('a1')).toBe(true)
+    expect(core.sessionState('W1')!.activeSet.has('a1')).toBe(false)
+
+    // 恢复 inherit 时立即清空旧快照（即使 revision 恰好未变化也不得用旧 pinned 继续 seed）
+    const inherit = await core.putWorkspace(
+      idx,
+      { mode: 'inherit' },
+      { ifMatch: tightened.detail!.revision },
+    )
+    expect(inherit.ok).toBe(true)
+    await core.onPreStep(ag, { messages: [], stepKey: 'w1-4' })
+    expect(core.sessionView('W1')!.mode).toBe('inherit')
+    expect(core.sessionState('W1')!.pinnedSnapshot).toEqual([])
+  })
+
+  it('polls host tools at 50ms cadence when tools/change is absent or unseen, and stops after event seen', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'tg-core-'))
+    tmpDirs.push(home)
+    let now = 1_700_000_000_000
+    let defs: HostToolDef[] = DEFS.map((d) => ({ ...d }))
+    const core = new GatewayCore({
+      config: { baseTools: ['a1'], workspace: { autoPull: { mode: 'off' } } },
+      env: { DSH_HOME: home } as NodeJS.ProcessEnv,
+      capabilities: CAPS,
+      toolsSource: () => defs,
+      now: () => now,
+    })
+    core.refreshPoolFromTools()
+    await core.init()
+    const ag = makeAgent('P1', 'C:\\W\\Poll')
+    await core.onPreStep(ag, { messages: [], stepKey: 'p1' })
+    expect(core.metrics.counter('pool_poll_total')).toBe(0)
+    await core.onPreStep(ag, { messages: [], stepKey: 'p2' })
+    expect(core.metrics.counter('pool_poll_total')).toBe(1)
+
+    defs = [...defs, { name: 'e1', description: 'echo', parameters: {} }]
+    now += 10
+    await core.onPreStep(ag, { messages: [], stepKey: 'p3' })
+    expect(core.status().pool.total).toBe(6)
+    now += 40
+    await core.onPreStep(ag, { messages: [], stepKey: 'p4' })
+    expect(core.status().pool.total).toBe(7)
+    expect(core.metrics.counter('pool_poll_total')).toBe(2)
+
+    const home2 = mkdtempSync(join(tmpdir(), 'tg-core-'))
+    tmpDirs.push(home2)
+    let now2 = 1_700_000_000_000
+    let defs2: HostToolDef[] = DEFS.map((d) => ({ ...d }))
+    const core2 = new GatewayCore({
+      config: { baseTools: ['a1'], workspace: { autoPull: { mode: 'off' } } },
+      env: { DSH_HOME: home2 } as NodeJS.ProcessEnv,
+      capabilities: { ...CAPS, toolsChange: true },
+      toolsSource: () => defs2,
+      now: () => now2,
+    })
+    core2.refreshPoolFromTools()
+    await core2.init()
+    const ag2 = makeAgent('P2', 'C:\\W\\Poll')
+    await core2.onPreStep(ag2, { messages: [], stepKey: 'p1' })
+    core2.noteToolsChange()
+    defs2 = [...defs2, { name: 'e1', description: 'echo', parameters: {} }]
+    now2 += 1000
+    await core2.onPreStep(ag2, { messages: [], stepKey: 'p2' })
+    expect(core2.status().pool.total).toBe(6)
+    expect(core2.metrics.counter('pool_poll_total')).toBe(0)
+  })
+
+  it('tracks session/event workspace-root/change and consumes the refresh hint on next pre-step', async () => {
+    const core = makeCore({ baseTools: ['a1'], workspace: { autoPull: { mode: 'off' } } })
+    await core.init()
+    const ag = makeAgent('E1', 'C:\\W\\One')
+    await core.onPreStep(ag, { messages: [], stepKey: 'e1' })
+    core.onSessionEvent({ id: 'E1' }, { type: 'agent/other', data: {} })
+    expect(core.metrics.counter('workspace_root_change_events_total')).toBe(0)
+    core.onSessionEvent(
+      { id: 'E1' },
+      { type: 'workspace-root/change', data: { cwd: 'C:\\W\\One' } },
+    )
+    expect(core.metrics.counter('workspace_root_change_events_total')).toBe(1)
+    core.onSessionEvent(
+      { id: 'unknown' },
+      { type: 'workspace-root/change', data: { cwd: 'C:\\W\\Two' } },
+    )
+    expect(core.metrics.counter('workspace_root_change_unmatched_total')).toBe(1)
+    await core.onPreStep(ag, { messages: [], stepKey: 'e2' })
+    expect(core.metrics.counter('workspace_root_change_refreshed_total')).toBe(1)
   })
 })

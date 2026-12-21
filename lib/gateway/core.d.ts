@@ -42,6 +42,8 @@ export interface GatewayCoreOptions {
     applyConfig?: (next: Config) => void;
 }
 declare function agentKeyOf(agent: AgentLike | undefined): string;
+/** v1.13：从 session/event 的 session 对象提取稳定 id（session.id 为 branded string）。 */
+export declare function sessionIdOf(session: unknown): string | null;
 /** 从宿主 pre-step 载荷提取幂等键：优先 stepKey，其次真实宿主的 turn:step。 */
 export declare function deriveStepKey(payload?: Record<string, unknown>): string | null;
 /** 从 UserMessage 列表提取纯文本（只取文本块；忽略工具参数值）。 */
@@ -54,7 +56,7 @@ export declare function extractMessageText(messages: unknown): {
  * 不依赖 Cordis 运行时（index.ts 负责事件接入），可脱离宿主在测试中驱动。
  */
 export declare class GatewayCore implements ToolGatewayService {
-    readonly apiVersion = "1.12.0";
+    readonly apiVersion = "1.13.0";
     private cfg;
     readonly auditLog: AuditLog;
     readonly metrics: Metrics;
@@ -75,6 +77,9 @@ export declare class GatewayCore implements ToolGatewayService {
     private readonly views;
     private configRevision;
     private poolVersionChecked;
+    /** v1.13：未观测到 tools/change 时的每步快照轮询兜底（GW-FR-001 / 12 A1，50 ms 节流）。 */
+    private toolsChangeSeen;
+    private toolsPollAt;
     private usageCounter;
     private inited;
     private cfgApplyHook?;
@@ -111,6 +116,15 @@ export declare class GatewayCore implements ToolGatewayService {
     declare(manifest: ToolManifest): () => void;
     reportAvailability(report: Parameters<PoolRegistry['reportAvailability']>[0]): () => void;
     reportAvailabilityBatch(reports: Parameters<PoolRegistry['reportAvailabilityBatch']>[0]): () => void;
+    /** v1.13：index.ts 收到 tools/change 时标记事件通道已生效，关闭每步轮询兜底。 */
+    noteToolsChange(): void;
+    /** 宿主无 tools/change 或事件尚未到达时，按 50 ms 节流在 pre-step 比对一次池快照。 */
+    private pollPoolIfDue;
+    /**
+     * v1.13：消费宿主 session/event(workspace-root/change) 提示位（GW-FR-023）。
+     * 每步解析仍直接读取 workingDirectory/header.cwd 兜底；事件仅作下一步刷新标记与可观测计数。
+     */
+    onSessionEvent(session: unknown, event: unknown): void;
     /** 从宿主 tools.getAll() 拉取定义并重建池（异常保留旧快照）。 */
     refreshPoolFromTools(): PoolSnapshot;
     /** v1.8：观测宿主定义中的 guidance 可读性与 deferLoading（首见记指标，不改变策略）。 */
@@ -123,10 +137,12 @@ export declare class GatewayCore implements ToolGatewayService {
     onAgentDisposed(agent: AgentLike): Promise<void>;
     private runAgentDisposed;
     /**
-     * 配置热更新：清空视图缓存、标记 base 重算、重挂 hook，并对 enabled=false / observe-only 立即恢复宿主约束。
-     * @param workspaceChanged 工作空间配置变化时解除快照冻结，下一步按新策略重算
+     * 配置热更新：保留现有视图快照（避免重启前权限空窗）、标记 base 重算、重挂 hook，
+     * 并对 enabled=false / observe-only 立即恢复宿主约束。
+     * v1.13：不再因任意 workspace 配置变化解冻快照或清空超预算标记；
+     * next-session 语义由 frozenView 合并实现，预算状态在下一步按有效视图重算。
      */
-    onConfigApplied(workspaceChanged?: boolean, modeChanged?: boolean): void;
+    onConfigApplied(_workspaceChanged?: boolean, modeChanged?: boolean): void;
     private disposeAdapter;
     /** 降级/关闭/observe-only 时释放全部会话的宿主 restrict，避免残留约束。 */
     private restoreAllRestrictions;

@@ -1,4 +1,5 @@
 import type { SessionState } from '../model/types.js'
+import type { WorkspaceView } from '../workspace/types.js'
 
 export const UNINIT_KEY = '\u0000uninit'
 
@@ -46,7 +47,12 @@ export interface SessionRuntime {
   /** 已冻结快照对应的 workspace revision（new-session 语义下的“当前有效版本”）。 */
   snapshotWorkspaceRevision: number
   snapshotFrozen: boolean
+  /** v1.13：上次冻结时的基础视图与可用工具名，用于“收紧即时、放宽下个会话”合成有效视图。 */
+  frozenView: WorkspaceView | null
+  frozenAvailable: ReadonlySet<string> | null
   pendingReconcile: boolean
+  /** v1.13：session/event(workspace-root/change) 已到达的提示位，下一步比对后消费。 */
+  workspaceRootPending: boolean
   lastObservedCanonical: string | null
 }
 
@@ -72,7 +78,10 @@ export function createRuntime(): SessionRuntime {
     boundSource: 'none',
     snapshotWorkspaceRevision: 0,
     snapshotFrozen: false,
+    frozenView: null,
+    frozenAvailable: null,
     pendingReconcile: false,
+    workspaceRootPending: false,
     lastObservedCanonical: null,
   }
 }

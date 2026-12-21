@@ -198,6 +198,7 @@ export function apply(ctx: Context, config: Config): void {
         }
       }
       onSafe('tools/change', (() => {
+        core.noteToolsChange()
         if (debounce) clearTimeout(debounce)
         const wait = Math.max(50, core.config().debounceMs)
         debounce = setTimeout(() => {
@@ -225,6 +226,14 @@ export function apply(ctx: Context, config: Config): void {
         const agent = extractAgent(payload)
         if (agent)
           void core.onAgentDisposed(agent).catch(() => core.metrics.inc('dispose_error_total'))
+      }) as never)
+      // v1.13：会话工作目录切换事件（GW-FR-023）；回调不抛错，避免宿主事件派发回滚
+      onSafe('session/event', ((session: unknown, event: unknown) => {
+        try {
+          core.onSessionEvent(session, event)
+        } catch {
+          core.metrics.inc('session_event_error_total')
+        }
       }) as never)
       onSafe('agent/pre-step', (async (
         payload: unknown,

@@ -798,3 +798,49 @@ describe('v1.11 PTC effective budget semantics', () => {
     expect(nominal.nextState.overBudget).toBe(true)
   })
 })
+
+describe('v1.13 denied reconciliation on tool registration changes', () => {
+  it('purges denied names for unregistered tools on pool version change but keeps overflow tools', () => {
+    const { pool, cfg } = makePool({ maxPoolTools: 3, maxBaseTools: 1 })
+    const snap = pool.current()
+    const overflowName = snap.overflowNames[0]!
+    const victim = snap.names.find((n) => n !== overflowName && !snap.overflowNames.includes(n))!
+    const initial: SessionState = {
+      ...createSessionState('D', 1000),
+      denied: new Set([victim, overflowName]),
+    }
+    const d1 = decideStep({
+      state: initial,
+      pool: snap,
+      texts: [],
+      cfg,
+      ctx: ctx({ stepKey: 'd1', now: 1000 }),
+    })
+    const s1 = applyDecision(initial, d1)
+    expect(s1.denied.has(victim)).toBe(true)
+    expect(s1.denied.has(overflowName)).toBe(true)
+
+    pool.rebuild(DEFS.filter((d) => d.name !== victim))
+    const d2 = decideStep({
+      state: s1,
+      pool: pool.current(),
+      texts: [],
+      cfg,
+      ctx: ctx({ stepKey: 'd2', now: 1001 }),
+    })
+    const s2 = applyDecision(s1, d2)
+    expect(s2.denied.has(victim)).toBe(false)
+    expect(s2.denied.has(overflowName)).toBe(true)
+
+    pool.rebuild(DEFS)
+    const d3 = decideStep({
+      state: s2,
+      pool: pool.current(),
+      texts: [victim],
+      cfg,
+      ctx: ctx({ stepKey: 'd3', now: 1002 }),
+    })
+    const s3 = applyDecision(s2, d3)
+    expect(s3.denied.has(victim)).toBe(false)
+  })
+})

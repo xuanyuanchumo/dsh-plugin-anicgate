@@ -84,6 +84,7 @@ describe('single-package cordis entry surface', () => {
       'tools/change',
       'agent/created',
       'agent/disposed',
+      'session/event',
       'agent/pre-step',
     ])
     expect(provided).toEqual(['toolGateway'])
@@ -92,7 +93,7 @@ describe('single-package cordis entry surface', () => {
     expect(effectDisposers).toHaveLength(1)
 
     effectDisposers[0]!()
-    expect(listenerDisposed.length).toBe(4)
+    expect(listenerDisposed.length).toBe(5)
     expect(serviceDisposed).toBe(1)
     expect(toolUnregistered).toBe(1)
     expect(unregisteredRoutes).toHaveLength(10)

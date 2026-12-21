@@ -191,6 +191,71 @@ export function composeWorkspaceView(
   return cachePut(cacheKey, view)
 }
 
+/**
+ * v1.13：按“收紧即时、放宽下个会话”合成会话有效视图（P-07/U-12）。
+ * 冻结视图保留上次快照生效的允许/禁止与常驻；当前视图新增的收紧立即生效，
+ * 而冻结时已存在但被旧策略排除的工具（范围放宽/解除禁止）继续阻塞到新会话。
+ * 冻结之后新注册/新可用的工具不在 frozenAvailable 中，按当前策略正常参与筛选。
+ */
+export function mergeDeferredWorkspaceView(
+  frozen: WorkspaceView,
+  current: WorkspaceView,
+  frozenAvailable: ReadonlySet<string>,
+  pool: PoolSnapshot,
+  cfg: Config,
+): WorkspaceView {
+  if (current.mode !== 'custom') return current
+  const allowed = new Set<string>()
+  for (const n of current.allowed) {
+    if (frozenAvailable.has(n) && !frozen.allowed.has(n)) continue
+    allowed.add(n)
+  }
+  const denied = new Set<string>(current.denied)
+  for (const n of frozen.denied) {
+    if (pool.availableNames.has(n)) denied.add(n)
+  }
+  for (const n of denied) allowed.delete(n)
+
+  const pinnedEff: string[] = []
+  for (const n of frozen.pinnedEff) {
+    if (denied.has(n) || !allowed.has(n)) continue
+    const rec = pool.byName.get(n)
+    if (!rec || !rec.registered) continue
+    if (rec.availability !== null && !rec.availability.available) continue
+    if (!pinnedEff.includes(n)) pinnedEff.push(n)
+  }
+
+  const { baseSet } = resolveBase(pool, cfg)
+  const seed: string[] = [...pinnedEff]
+  const seen = new Set<string>(pinnedEff)
+  const baseExcluded: string[] = []
+  for (const name of baseSet) {
+    if (seen.has(name)) continue
+    if (!allowed.has(name)) {
+      baseExcluded.push(name)
+      continue
+    }
+    seed.push(name)
+    seen.add(name)
+  }
+  const tokensOf = (names: readonly string[]): number =>
+    names.reduce((s, n) => s + (pool.byName.get(n)?.tokens ?? 0), 0)
+  const seedTokens = tokensOf(seed)
+  const allTokens = pool.totalTokens
+  return {
+    ...current,
+    pinnedEff,
+    denied,
+    allowed,
+    seed,
+    seedTokens,
+    allTokens,
+    savedRatio: allTokens > 0 ? Math.round((1 - seedTokens / allTokens) * 1000) / 1000 : 0,
+    overBudget: seed.length > cfg.maxActiveTools || seedTokens > cfg.maxActiveTokens,
+    baseExcluded,
+  }
+}
+
 /** 视图 → WorkspacePreview（04 §3.3 / 12 A17）。 */
 export function projectPreview(view: WorkspaceView): WorkspacePreview {
   const pinned = new Set(view.pinnedEff)

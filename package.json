@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-anicgate",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "description": "DSH single-package plugin: workspace-scoped minimal tool sets with progressive disclosure, dynamic filtering, cache-first tool visibility control, and a bundled React operations panel.",
   "keywords": [
     "cache-first",

@@ -59,9 +59,24 @@ export function decideStep(input: DecideInput): Decision {
   const blocked: Blocked[] = []
   const warnings: string[] = []
 
+  // [1] base resolve (session_init / needBaseResolve / pool.version 变化)
+  const needResolve =
+    state.steps === 0 || state.needBaseResolve || state.basePoolVersion !== pool.version
   const active = new Set(state.activeSet)
   const suspended = new Set(state.suspended)
-  const denied = new Set(state.denied)
+  let userDenied = state.denied
+  if (needResolve) {
+    // v1.13：池版本变化/重建时清理已注销工具的用户禁用项（保留 maxPoolTools 溢出工具），
+    // 使后续工具重新注册时不被陈旧 denied 静默屏蔽（03 §4.2 / 12）。
+    const known = new Set([...pool.names, ...pool.overflowNames])
+    for (const n of state.denied) {
+      if (!known.has(n)) {
+        userDenied = new Set([...state.denied].filter((x) => known.has(x)))
+        break
+      }
+    }
+  }
+  const denied = new Set(userDenied)
   if (view) for (const d of view.denied) denied.add(d)
   const pinned = dedupe(state.pinnedSnapshot)
 
@@ -74,8 +89,6 @@ export function decideStep(input: DecideInput): Decision {
   // [1] base resolve (session_init / needBaseResolve / pool.version 变化)
   let baseSet = state.baseSet
   let structuralChanged = false
-  const needResolve =
-    state.steps === 0 || state.needBaseResolve || state.basePoolVersion !== pool.version
   if (needResolve) {
     const r = resolveBase(pool, cfg)
     const changedBase = !sameStringSet(new Set(state.baseSet), new Set(r.baseSet))
@@ -340,7 +353,7 @@ export function decideStep(input: DecideInput): Decision {
     activeSet: finalSet,
     suspended,
     // 仅回写用户禁用集；工作空间硬禁止属于视图层，绝不沉淀进 state.denied（保持原因码与放宽语义独立）
-    denied: new Set(state.denied),
+    denied: new Set(userDenied),
     cooldownRemaining: cooldownNext,
     cacheHitStreak,
     fingerprintChanges,

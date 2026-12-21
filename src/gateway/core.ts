@@ -35,9 +35,10 @@ import { sha256Hex } from '../cache/sha256.js'
 import { cmpStr, dedupe } from '../util/text.js'
 import { WorkspaceManager, type ResolvedWorkspace } from '../workspace/manager.js'
 import { hashKey, sessionHash } from '../workspace/usage.js'
+import { mergeDeferredWorkspaceView } from '../workspace/view.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.12.0'
+const VERSION = '1.13.0'
 const HINT_CAP = 16
 const PROBE_BASE_MS = 60_000
 const PROBE_MAX_MS = 600_000
@@ -76,6 +77,16 @@ function cloneJson<T>(value: T): T {
 function agentKeyOf(agent: AgentLike | undefined): string {
   const id = agent?.sessionId ?? agent?.session?.id ?? agent?.id ?? agent?.session?.header?.cwd
   return typeof id === 'string' && id.length > 0 ? id : 'unknown'
+}
+
+/** v1.13：从 session/event 的 session 对象提取稳定 id（session.id 为 branded string）。 */
+export function sessionIdOf(session: unknown): string | null {
+  if (typeof session === 'string' && session.length > 0) return session
+  if (session && typeof session === 'object') {
+    const id = (session as { id?: unknown }).id
+    if (typeof id === 'string' && id.length > 0) return id
+  }
+  return null
 }
 
 /** 从宿主 pre-step 载荷提取幂等键：优先 stepKey，其次真实宿主的 turn:step。 */
@@ -181,6 +192,9 @@ export class GatewayCore implements ToolGatewayService {
   private readonly views = new Map<string, WorkspaceView>()
   private configRevision = 1
   private poolVersionChecked = -1
+  /** v1.13：未观测到 tools/change 时的每步快照轮询兜底（GW-FR-001 / 12 A1，50 ms 节流）。 */
+  private toolsChangeSeen = false
+  private toolsPollAt: number | null = null
   private usageCounter = 0
   private inited: Promise<void> | null = null
   private cfgApplyHook?: (next: Config) => void
@@ -373,6 +387,41 @@ export class GatewayCore implements ToolGatewayService {
     return this.pool.reportAvailabilityBatch(reports)
   }
 
+  /** v1.13：index.ts 收到 tools/change 时标记事件通道已生效，关闭每步轮询兜底。 */
+  noteToolsChange(): void {
+    this.toolsChangeSeen = true
+  }
+
+  /** 宿主无 tools/change 或事件尚未到达时，按 50 ms 节流在 pre-step 比对一次池快照。 */
+  private pollPoolIfDue(): void {
+    const now = this.now()
+    if (this.toolsPollAt !== null && now - this.toolsPollAt < 50) return
+    this.toolsPollAt = now
+    this.metrics.inc('pool_poll_total')
+    this.refreshPoolFromTools()
+  }
+
+  /**
+   * v1.13：消费宿主 session/event(workspace-root/change) 提示位（GW-FR-023）。
+   * 每步解析仍直接读取 workingDirectory/header.cwd 兜底；事件仅作下一步刷新标记与可观测计数。
+   */
+  onSessionEvent(session: unknown, event: unknown): void {
+    if (this.disposed) return
+    const ev = event as { type?: unknown } | null | undefined
+    if (!ev || typeof ev !== 'object' || ev.type !== 'workspace-root/change') return
+    this.metrics.inc('workspace_root_change_events_total')
+    const sid = sessionIdOf(session)
+    if (!sid) return
+    let matched = false
+    for (const entry of this.sessions.list()) {
+      const agent = this.agentRefs.get(entry.agentId)
+      if (entry.agentId !== sid && (!agent || agentKeyOf(agent) !== sid)) continue
+      entry.runtime.workspaceRootPending = true
+      matched = true
+    }
+    if (!matched) this.metrics.inc('workspace_root_change_unmatched_total')
+  }
+
   /** 从宿主 tools.getAll() 拉取定义并重建池（异常保留旧快照）。 */
   refreshPoolFromTools(): PoolSnapshot {
     if (this.toolsSource) {
@@ -440,9 +489,13 @@ export class GatewayCore implements ToolGatewayService {
     }
     this.attachAgent(entry, agent)
 
-    if (this.poolVersionChecked !== this.pool.current().version || entry.state.steps === 0)
+    // 池版本变化或首步重建；宿主无 tools/change 或事件尚未到达时启用 50 ms 节流轮询兜底（GW-FR-001 / 12 A1）
+    if (this.poolVersionChecked !== this.pool.current().version || entry.state.steps === 0) {
       this.refreshPoolFromTools()
-    else if (this.pool.pendingCount() > 0) this.sweepPending()
+    } else {
+      if (this.pool.pendingCount() > 0) this.sweepPending()
+      if (!this.capabilities.toolsChange || !this.toolsChangeSeen) this.pollPoolIfDue()
+    }
 
     // E-03：校验上一步 restrict 是否与宿主可见集一致（保守：仅在宿主返回非全量视图时比对）
     this.verifyAppliedSet(agent, entry)
@@ -463,27 +516,31 @@ export class GatewayCore implements ToolGatewayService {
       })
       this.metrics.inc('workspace_resolve_failed_total')
     }
-    this.views.set(key, ws.view)
-
-    // 半开探测：降级后仅在退避到期时重试 restrict；成功恢复 scope-restrict 并审计 adapter_restored
-    let probed = false
-    if (this.adapterDegraded && this.cfg.enabled && this.effectiveMode() !== 'observe-only') {
-      if (this.now() >= this.nextProbeAt) probed = this.tryProbeDegraded(agent, entry, ws.view)
-    }
-
-    // —— workspaceStep（12 A14）：首步/切换冻结快照；收紧由 decideStep [3] 对账 ——
+    // —— workspaceStep（12 A14）：首步/切换冻结快照；收紧即时、放宽下个会话 ——
     const state = entry.state
     const rt = entry.runtime
     const firstStep = !rt.snapshotFrozen
     const switched = state.workspaceKey !== ws.keyString
-    let prepared: SessionState = state
+    const refreezeNow =
+      !firstStep &&
+      !switched &&
+      (ws.view.mode !== 'custom' ||
+        (state.workspaceRevision !== ws.view.revision &&
+          ((this.cfg.workspace.applyMode === 'immediate' && ws.profile) || ws.profile === null)))
+    const freezeView = (view: WorkspaceView): void => {
+      rt.frozenView = view
+      rt.frozenAvailable = new Set(pool.availableNames)
+      rt.snapshotWorkspaceRevision = view.revision
+    }
+    let effectiveView: WorkspaceView
+    let wsPatch: Partial<SessionState> = {}
     if (firstStep || switched) {
-      prepared = {
-        ...state,
+      effectiveView = ws.view
+      freezeView(effectiveView)
+      wsPatch = {
         workspaceKey: ws.keyString,
         pinnedSnapshot: ws.view.mode === 'custom' ? [...ws.view.pinnedEff] : [],
         workspaceRevision: ws.view.revision,
-        workspaceOverBudget: ws.view.overBudget,
         cooldownRemaining: 0,
       }
       if (!firstStep && switched) {
@@ -495,19 +552,45 @@ export class GatewayCore implements ToolGatewayService {
           workspace: ws.index ?? undefined,
         })
       }
-    } else if (
-      !firstStep &&
-      state.workspaceRevision !== ws.view.revision &&
-      ((this.cfg.workspace.applyMode === 'immediate' && ws.profile) || ws.profile === null)
-    ) {
-      // v1.11：档案被删除（profile=null）时同步清空快照与超预算标记，避免旧 pinned/预算状态永久滞留；
-      // 普通自定义档案仍尊从 applyMode（next-session 时现有会话保持旧快照）。
-      prepared = {
-        ...prepared,
+    } else if (refreezeNow) {
+      // v1.11/v1.13：applyMode=immediate、档案删除/恢复 inherit 时下一步同步快照；
+      // v1.12 的普通配置热更新不再解冻快照，避免无关 workspace 配置改动导致 next-session 语义被绕过。
+      effectiveView = ws.view
+      freezeView(effectiveView)
+      wsPatch = {
         pinnedSnapshot: ws.view.mode === 'custom' ? [...ws.view.pinnedEff] : [],
         workspaceRevision: ws.view.revision,
-        workspaceOverBudget: ws.view.overBudget,
       }
+    } else {
+      const frozen = rt.frozenView
+      effectiveView =
+        frozen && ws.view.mode === 'custom'
+          ? mergeDeferredWorkspaceView(
+              frozen,
+              ws.view,
+              rt.frozenAvailable ?? new Set(pool.availableNames),
+              pool,
+              this.cfg,
+            )
+          : ws.view
+    }
+    if (rt.workspaceRootPending) {
+      rt.workspaceRootPending = false
+      this.metrics.inc('workspace_root_change_refreshed_total')
+    }
+    this.views.set(key, effectiveView)
+
+    // 半开探测：降级后仅在退避到期时重试 restrict；成功恢复 scope-restrict 并审计 adapter_restored
+    // 探测会更新 entry.state.adapterMode，因此须在构造 prepared 之前执行，避免旧快照覆盖
+    let probed = false
+    if (this.adapterDegraded && this.cfg.enabled && this.effectiveMode() !== 'observe-only') {
+      if (this.now() >= this.nextProbeAt)
+        probed = this.tryProbeDegraded(agent, entry, effectiveView)
+    }
+    const prepared: SessionState = {
+      ...entry.state,
+      ...wsPatch,
+      workspaceOverBudget: effectiveView.overBudget,
     }
 
     const msg = extractMessageText(payload?.messages)
@@ -527,7 +610,7 @@ export class GatewayCore implements ToolGatewayService {
       workspaceFacts: wsFacts,
       now: this.now(),
       ptc: Boolean(payload?.ptc || payload?.ptcActive),
-      workspaceView: ws.view,
+      workspaceView: effectiveView,
       workspaceSwitched: !firstStep && switched,
     }
     const t0 = performance.now()
@@ -549,7 +632,7 @@ export class GatewayCore implements ToolGatewayService {
         !rt.restrictionActive ||
         rt.adapterMode !== this.effectiveMode())
     let applied = probed
-    if (needsApply) applied = this.applyVisibility(entry, agent, ws.view)
+    if (needsApply) applied = this.applyVisibility(entry, agent, effectiveView)
     // 失败/降级不提交 applied* / 指纹统计（12 A6）：仅在真正需要应用却失败、或降级中探测未恢复时回滚，
     // 避免正常缓存命中步被误回滚，也避免降级多步期间每步重复判定指纹变化
     const applyFailed = (needsApply && !applied) || (this.adapterDegraded && !probed)
@@ -641,11 +724,12 @@ export class GatewayCore implements ToolGatewayService {
   }
 
   /**
-   * 配置热更新：清空视图缓存、标记 base 重算、重挂 hook，并对 enabled=false / observe-only 立即恢复宿主约束。
-   * @param workspaceChanged 工作空间配置变化时解除快照冻结，下一步按新策略重算
+   * 配置热更新：保留现有视图快照（避免重启前权限空窗）、标记 base 重算、重挂 hook，
+   * 并对 enabled=false / observe-only 立即恢复宿主约束。
+   * v1.13：不再因任意 workspace 配置变化解冻快照或清空超预算标记；
+   * next-session 语义由 frozenView 合并实现，预算状态在下一步按有效视图重算。
    */
-  onConfigApplied(workspaceChanged = false, modeChanged = false): void {
-    this.views.clear()
+  onConfigApplied(_workspaceChanged = false, modeChanged = false): void {
     const observeOnly = !this.cfg.enabled || this.effectiveMode() === 'observe-only'
     if (observeOnly) {
       this.adapterDegraded = false
@@ -661,11 +745,8 @@ export class GatewayCore implements ToolGatewayService {
     }
     for (const entry of this.sessions.list()) {
       entry.state.needBaseResolve = true
-      // v1.11：仅工作空间配置变化时重置超预算标记；无关配置热更新不得丢失存量超限状态
-      if (workspaceChanged) entry.state.workspaceOverBudget = false
       entry.runtime.verifyPending = null
       entry.runtime.mismatchRetries = 0
-      if (workspaceChanged) entry.runtime.snapshotFrozen = false
       if (!observeOnly) entry.runtime.restrictionActive = false
       // hook 集合可能随 guardEnabled/fallbackGuard 变化：重挂一次保证热更新闭环
       try {
@@ -1386,14 +1467,13 @@ export class GatewayCore implements ToolGatewayService {
   ): Promise<WorkspaceResult> {
     await this.init()
     const res = await this.workspace.putWorkspace(index, patch, opts)
-    if (res.ok) this.views.clear()
+    // v1.13：保留 session 有效视图到下一步重算（收紧即时、放宽下个会话），避免管理写操作后出现权限空窗
     return res
   }
 
   async deleteWorkspace(index: string, opts: { ifMatch: number }): Promise<WorkspaceResult> {
     await this.init()
     const res = await this.workspace.deleteWorkspace(index, opts)
-    if (res.ok) this.views.clear()
     return res
   }
 
@@ -1405,7 +1485,6 @@ export class GatewayCore implements ToolGatewayService {
   ): Promise<WorkspaceResult> {
     await this.init()
     const res = await this.workspace.actWorkspaceSuggestion(index, toolName, action, opts)
-    if (res.ok) this.views.clear()
     return res
   }
 
