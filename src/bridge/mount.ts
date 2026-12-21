@@ -5,7 +5,12 @@
  * - 返回统一 disposer，由根入口的唯一 ctx.effect 负责 HMR/卸载清理。
  */
 import type { BridgeConfig } from './config.js'
-import { createBridge, registerBridge, type WebServerFace } from './routes.js'
+import {
+  createBridge,
+  registerBridge,
+  type BridgePersistence,
+  type WebServerFace,
+} from './routes.js'
 import type { GatewayServiceFace } from './service.js'
 
 export interface BridgeHostFace {
@@ -30,6 +35,8 @@ export interface MountBridgeOptions {
   config: BridgeConfig
   /** 动态配置源（面板 PUT /config 后同步超时/限流）。 */
   getConfig?: () => BridgeConfig
+  /** v1.16：可选配置持久化适配器（宿主 configEditor 可选能力）。 */
+  persistence?: BridgePersistence
   getService: () => GatewayServiceFace | null | undefined
 }
 
@@ -42,6 +49,7 @@ export function mountBridge(host: BridgeHostFace, opts: MountBridgeOptions): (()
     getService: opts.getService,
     config: opts.config,
     ...(opts.getConfig ? { getConfig: opts.getConfig } : {}),
+    ...(opts.persistence ? { persistence: opts.persistence } : {}),
   })
   return registerBridge(webServer, bridge)
 }

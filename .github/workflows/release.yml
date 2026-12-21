@@ -1,0 +1,106 @@
+name: Release
+
+# 标签驱动发布（v*）：完整门禁 → 校验 tag 与版本 → 打包 → 创建/补传 GitHub Release 资产。
+# 纪律：tag 不可移动、tag 必须来自全绿门禁、不覆盖既有同名资产（只补缺）。
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish (for example v1.16.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: release (GitHub Release)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install pnpm and dependencies
+        run: |
+          set -euo pipefail
+          npm install -g pnpm@11.20.0
+          pnpm install --frozen-lockfile
+
+      - name: Resolve tag and verify version
+        run: |
+          set -euo pipefail
+          tag="${{ inputs.tag || github.ref_name }}"
+          version="$(node -p "JSON.parse(require('node:fs').readFileSync('package.json','utf8')).version")"
+          if [[ "$tag" != "v$version" ]]; then
+            echo "::error::tag $tag does not match package.json version v$version"
+            exit 1
+          fi
+          if [[ "$version" == *-* ]]; then echo "PRERELEASE=true" >> "$GITHUB_ENV"; else echo "PRERELEASE=false" >> "$GITHUB_ENV"; fi
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "PACKAGE_VERSION=$version" >> "$GITHUB_ENV"
+          printf 'tag=%s version=%s commit=%s\n' "$tag" "$version" "$(git rev-parse HEAD)"
+
+      - name: Verify gates
+        run: |
+          set -euo pipefail
+          pnpm run gate
+          git diff --exit-code -- SHA256SUMS
+
+      - name: Extract release notes
+        run: |
+          set -euo pipefail
+          node --input-type=module -e "import { readFileSync, writeFileSync } from 'node:fs'; const t = readFileSync('CHANGELOG.md','utf8'); const start = t.search(/^## /m); if (start < 0) { console.error('CHANGELOG has no version section'); process.exit(1) } const rest = t.slice(start); const next = rest.slice(1).search(/^## /m); const section = next === -1 ? rest : rest.slice(0, next + 1); writeFileSync('release-notes.md', section.trimEnd() + '\n');"
+          head -n 12 release-notes.md
+
+      - name: Pack tarball
+        id: pack
+        run: |
+          set -euo pipefail
+          tgz="$(npm pack --silent | tail -n 1)"
+          if [[ ! -f "$tgz" ]]; then echo "::error::npm pack produced no tarball"; exit 1; fi
+          echo "tgz=$tgz" >> "$GITHUB_OUTPUT"
+          ls -l "$tgz" SHA256SUMS
+          sha256sum "$tgz"
+
+      - name: Create or append GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tgz="${{ steps.pack.outputs.tgz }}"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists; append only missing assets."
+            existing="$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name')"
+            for asset in "$tgz" SHA256SUMS; do
+              name="$(basename "$asset")"
+              if grep -qxF "$name" <<< "$existing"; then
+                echo "skip existing asset: $name"
+              else
+                gh release upload "$RELEASE_TAG" "$asset"
+              fi
+            done
+          else
+            flags=(--title "$RELEASE_TAG" --notes-file release-notes.md --verify-tag)
+            if [[ "$PRERELEASE" == "true" ]]; then flags+=(--prerelease); fi
+            gh release create "$RELEASE_TAG" "$tgz" SHA256SUMS "${flags[@]}"
+          fi
+          gh release view "$RELEASE_TAG" --json tagName,url,assets --jq '{tag: .tagName, url: .url, assets: [.assets[] | {name, size}]}'

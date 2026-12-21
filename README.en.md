@@ -1,0 +1,74 @@
+# dsh-plugin-anicgate (ANIC Gate Tool Gateway)
+
+> Single-package DeepSeek Harness (DSH) plugin: workspace-scoped minimal tool sets, progressive disclosure, dynamic filtering and cache-first visibility control, with a bundled React operations panel and host-side HTTP bridge.
+>
+> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.4 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
+
+[中文 README](./README.md) · [Documentation set](./docs/README.md) · [Changelog](./CHANGELOG.md)
+
+## Features
+
+- **Workspace-scoped minimal tool sets**: three-state per-workspace tool matrix (allowed / pinned / denied), scope narrowing and auto-pull suggestions; new sessions start from `pinned ∪ base ∩ available ∩ allowed`.
+- **Progressive disclosure + dynamic filtering**: expose a minimal set on the first step, unlock candidates by deterministic rules and intent signals; hidden tools are blocked twice (`tools/pre-execute` early reject + `guard` final reject, DSH 0.3 compatible).
+- **Cache-first visibility**: stable fingerprints over visible tool sets and schemas avoid needless host changes and protect provider prefix-cache hits.
+- **Workspace isolation**: policies, auto-pull settings and usage counters live under `<DSH_HOME>/tool-gateway/` with atomic writes, `.bak` recovery, checksums and a single-writer queue.
+- **Operations panel**: six tabs (Overview / Workspaces / Pool / Session / Audit / Config) with independent vertical scrolling, client-side pagination (20/50/100, default 20), cross-tab navigation, UTF-16 deterministic ordering and official `--dsw-alias-*` theme tokens via `ModuleLoader meta.stylesheets`. Locale (`locale/zh.json`, `locale/en.json`) and a self-contained 36×36 icon are exposed through official display metadata.
+- **Persistent config (v1.16)**: on hosts exposing `ctx.configEditor`, panel saves are written through the official config editor to the profile patch and hot-reloaded by DSH Loader; older hosts fall back to runtime-only updates with an explicit UI hint and toast.
+- **Security boundary**: loopback + same-origin + desktop-marker guarded HTTP bridge, strict JSON content type, token-bucket write rate limit, body/timeout limits, uniform error envelope, symlink-safe workspace store (`0700/0600` on POSIX), word-list bounds and structured `ToolErrorInfo` rejections.
+
+## Installation (DSH Desktop)
+
+```bash
+# From GitHub main
+dsh plugin --profile desktop add github:xuanyuanchumo/dsh-plugin-anicgate
+
+# Local development (link to repository root)
+dsh plugin --profile desktop add link:<repo-root>
+```
+
+Restart DSH Desktop after installation; a **工具网关 / Tool Gateway** entry appears in the sidebar. Data is stored under `<DSH_HOME or ~/.dsh>/tool-gateway`.
+
+## Configuration
+
+The root `cordis.patch.yml` row has one plugin row with nested `config.bridge`. Profile or later patches replace the `config` block as a whole (no deep merge). Runtime edits through the panel `PUT /config` use optimistic concurrency (`If-Match`), and on hosts with `ctx.configEditor` are persisted back to the profile patch via the official host API.
+
+- `bridge` fields: `enabled`, `maxBodyBytes`, `timeoutMs`, `writeRatePerSec`, `writeRateBurst`, `readRatePerSec`, `readRateBurst`.
+- Disable the panel with `bridge.enabled: false`; gateway policy continues to run.
+
+## Development & Verification
+
+```bash
+pnpm install
+pnpm run gate            # check → compat:check → selfcheck → typecheck → test:coverage → build → pack:check → docs:check → release:check
+pnpm run e2e:sandbox     # real DSH host + isolated temp DSH_HOME sandbox E2E (26 checks)
+pnpm run verify:real     # real-machine integration (23 checks, isolated profile; never touches ~/.dsh data)
+```
+
+v1.16 baseline: 13 test files / 159 tests (90.48% line coverage), sandbox E2E 26/26, real-host integration 23/23, headless-Chrome UI probe 27/27, `client.js` 240,510 B (≤ 320 KB), release closure 43 files.
+
+Requires Node ≥ 24.11.0 and pnpm 11.x. Stack: TypeScript 7, Vite+ (`vp` 1.9 / Vite 8.4 / Vitest 5.1 / Oxlint / Oxfmt), React 19 (host-provided).
+
+## Compatibility
+
+- `engines.dsh: ">=0.2.3-alpha.2"` — lower bound only, no upper bound. Unknown future hosts are assumed installable and degrade at runtime when optional services (webServer, workingDirectory, roots, slots, locale, configEditor) are absent.
+- Shared host dependencies are optional peers with synchronized `devDependencies`.
+- Manifest: `dsh-plugin.json` 0.15 format with `x-host-compat.policy: "open-ended"`.
+
+## Documentation
+
+- [Docs overview (Chinese, full set)](./docs/README.md)
+- [Gateway specification set (17 documents)](./docs/网关端规范/00-文档索引.md)
+- [Plugin specification set (7 documents)](./docs/插件端规范/00-文档索引.md)
+- [Changelog](./CHANGELOG.md)
+
+## Related Plugins
+
+- [dsh-plugin-git-dev-kb](https://github.com/xuanyuanchumo/dsh-plugin-git-dev-kb) — team Git/GitHub engineering knowledge base and read-only pre-checks for DSH.
+
+## AI Generation Notice
+
+Portions of this project (code, tests and documentation) were produced or refined with AI coding assistance under human review and are validated by the automated gates, sandbox E2E and real-host checks described above.
+
+## License
+
+MIT © [xuanyuanchumo](https://github.com/xuanyuanchumo). See [LICENSE](./LICENSE) and [NOTICE](./NOTICE).

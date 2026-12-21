@@ -225,10 +225,13 @@ export interface WorkspacePatch {
 export interface ConfigEnvelope {
   revision: number
   config: Record<string, unknown>
+  /** v1.16：宿主 configEditor 能力探测结果（缺失时仅运行时生效）。 */
+  persistence?: { supported: boolean }
 }
 
 export interface ConfigUpdateResult {
   revision: number
   config: Record<string, unknown>
   warnings?: string[]
+  persistence?: { supported?: boolean; persisted: boolean; reason?: string }
 }

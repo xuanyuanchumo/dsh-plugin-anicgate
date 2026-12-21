@@ -47,11 +47,28 @@ export interface WebServerFace {
   register?: (route: WebRoute) => () => void
 }
 
+export interface BridgePersistenceInfo {
+  supported: boolean
+}
+
+export interface BridgePersistenceResult {
+  persisted: boolean
+  reason?: 'unavailable' | 'failed'
+}
+
+/** v1.16：可选配置持久化适配器（index.ts 按宿主 configEditor 能力注入）。 */
+export interface BridgePersistence {
+  info(): BridgePersistenceInfo
+  persist(nextConfig: Record<string, unknown>): Promise<BridgePersistenceResult>
+}
+
 export interface BridgeDeps {
   getService: () => GatewayServiceFace | null | undefined
   config: BridgeConfig
   /** 可选动态配置源：面板 PUT /config 后在不重挂路由的前提下同步超时/限流阈值。 */
   getConfig?: () => BridgeConfig
+  /** 可选官方配置持久化能力；缺失时 PUT /config 仅运行时生效并明确回报。 */
+  persistence?: BridgePersistence
   now?: () => number
 }
 
@@ -75,6 +92,7 @@ interface RouteContext {
   cfg: BridgeConfig
   body: unknown
   mode: Method
+  persistence?: BridgePersistence
 }
 
 interface Reply {
@@ -359,20 +377,26 @@ function buildExactGroups(): ExactGroup[] {
       methods: {
         GET: {
           write: false,
-          handle: ({ service }) => {
+          handle: ({ service, persistence }) => {
             if (typeof service.getConfig !== 'function') throw new BridgeError('GW-E-604', 503)
             const env = service.getConfig()
-            return { data: env, etag: revisionEtag(env.revision) }
+            return {
+              data: {
+                ...env,
+                persistence: { supported: persistence?.info().supported === true },
+              },
+              etag: revisionEtag(env.revision),
+            }
           },
         },
         PUT: {
           write: true,
-          handle: ({ service, body, req }) => {
+          handle: async ({ service, body, req, persistence }) => {
             if (typeof service.updateConfig !== 'function') throw new BridgeError('GW-E-604', 503)
             const ifMatch = parseIfMatch(req)
             if (ifMatch === null) throw new BridgeError('GW-E-601', 400)
             const patch = asObject(body)
-            const res = service.updateConfig(patch, { ifMatch })
+            const res = await service.updateConfig(patch, { ifMatch })
             if (!res.ok)
               throw new BridgeError(
                 res.code ?? 'GW-E-601',
@@ -380,11 +404,34 @@ function buildExactGroups(): ExactGroup[] {
                 undefined,
                 res.errors,
               )
+            let warnings = res.warnings ? [...res.warnings] : []
+            let persisted = false
+            let reason: BridgePersistenceResult['reason']
+            if (persistence) {
+              try {
+                const saved = await persistence.persist(res.config as Record<string, unknown>)
+                persisted = saved.persisted === true
+                if (!persisted) reason = saved.reason ?? 'failed'
+              } catch {
+                reason = 'failed'
+              }
+              // 官方热重载已完成时新实例会读取新的 storeDir，不再需要提示重启
+              if (persisted) {
+                warnings = warnings.filter((w) => w !== 'WORKSPACE_STORE_DIR_RESTART_REQUIRED')
+              }
+            } else {
+              reason = 'unavailable'
+            }
             return {
               data: {
                 revision: res.revision,
                 config: res.config,
-                ...(res.warnings && res.warnings.length > 0 ? { warnings: res.warnings } : {}),
+                ...(warnings.length > 0 ? { warnings } : {}),
+                persistence: {
+                  supported: persistence?.info().supported === true,
+                  persisted,
+                  ...(reason ? { reason } : {}),
+                },
               },
             }
           },
@@ -558,6 +605,7 @@ export function createBridge(deps: BridgeDeps): Bridge {
           cfg,
           body,
           mode: methodRaw,
+          ...(deps.persistence ? { persistence: deps.persistence } : {}),
         })
       }
       return (endpoint as EndpointDef).handle({
@@ -567,6 +615,7 @@ export function createBridge(deps: BridgeDeps): Bridge {
         cfg,
         body,
         mode: methodRaw,
+        ...(deps.persistence ? { persistence: deps.persistence } : {}),
       })
     })()
 

@@ -111,11 +111,11 @@ function makeService(overrides: Partial<GatewayServiceFace> & Record<string, unk
     deleted: false,
   }
   const svc: GatewayServiceFace & Record<string, unknown> = {
-    apiVersion: '1.15.0',
+    apiVersion: '1.16.0',
     status(agentId?: string) {
       calls.push(`status:${agentId ?? ''}`)
       return {
-        gateway: { version: '1.15.0', apiVersion: '1.15.0' },
+        gateway: { version: '1.16.0', apiVersion: '1.16.0' },
         pool: { total: 6 },
         sessions: [{ index: 's1', startedAt: 1, steps: 2, activeCount: 1 }],
         session: agentId === 'agent-1' ? { index: 's1', activeSet: ['c1'] } : null,
@@ -379,7 +379,7 @@ describe('bridge read routes', () => {
     const res = await call(bridge, 'GET', `${API_BASE}/status`)
     expect(res.statusCode).toBe(200)
     expect(res.json().ok).toBe(true)
-    expect(res.json().data.gateway.version).toBe('1.15.0')
+    expect(res.json().data.gateway.version).toBe('1.16.0')
     expect(res.headers.etag).toBeTruthy()
     expect(res.headers['x-content-type-options']).toBe('nosniff')
     expect(res.headers['x-frame-options']).toBe('DENY')
@@ -821,6 +821,112 @@ describe('bridge config routes', () => {
     const disabled = await call(hot, 'GET', `${API_BASE}/status`)
     expect(disabled.statusCode).toBe(503)
     expect(disabled.json().code).toBe('GW-E-604')
+  })
+
+  it('reports and applies optional host config persistence without regressing fallback', async () => {
+    const { svc, state } = makeService()
+    const persisted: Array<Record<string, unknown>> = []
+    const okBridge = createBridge({
+      getService: () => svc,
+      config: BASE_CFG,
+      persistence: {
+        info: () => ({ supported: true }),
+        persist: async (cfg) => {
+          persisted.push(cfg)
+          return { persisted: true }
+        },
+      },
+    })
+    const get = await call(okBridge, 'GET', `${API_BASE}/config`)
+    expect(get.json().data.persistence).toEqual({ supported: true })
+    const warnSvc = {
+      ...svc,
+      updateConfig: () => ({
+        ok: true,
+        revision: state.revision,
+        config: state.cfg,
+        warnings: ['WORKSPACE_STORE_DIR_RESTART_REQUIRED'],
+      }),
+    }
+    const okRes = await call(
+      createBridge({
+        getService: () => warnSvc,
+        config: BASE_CFG,
+        persistence: {
+          info: () => ({ supported: true }),
+          persist: async (cfg) => {
+            persisted.push(cfg)
+            return { persisted: true }
+          },
+        },
+      }),
+      'PUT',
+      `${API_BASE}/config`,
+      { body: { maxActiveTools: 70 }, headers: { 'if-match': '3' } },
+    )
+    expect(okRes.statusCode).toBe(200)
+    expect(okRes.json().data.persistence).toEqual({ supported: true, persisted: true })
+    expect(okRes.json().data.warnings).toBeUndefined()
+    expect(persisted).toContainEqual(state.cfg)
+
+    const failRes = await call(
+      createBridge({
+        getService: () => warnSvc,
+        config: BASE_CFG,
+        persistence: {
+          info: () => ({ supported: true }),
+          persist: async () => ({ persisted: false, reason: 'failed' }),
+        },
+      }),
+      'PUT',
+      `${API_BASE}/config`,
+      { body: { maxActiveTools: 70 }, headers: { 'if-match': '3' } },
+    )
+    expect(failRes.statusCode).toBe(200)
+    expect(failRes.json().data.persistence).toEqual({
+      supported: true,
+      persisted: false,
+      reason: 'failed',
+    })
+    expect(failRes.json().data.warnings).toEqual(['WORKSPACE_STORE_DIR_RESTART_REQUIRED'])
+
+    const thrownRes = await call(
+      createBridge({
+        getService: () => svc,
+        config: BASE_CFG,
+        persistence: {
+          info: () => ({ supported: true }),
+          persist: async () => {
+            throw new Error('secret-path C:/Users/private')
+          },
+        },
+      }),
+      'PUT',
+      `${API_BASE}/config`,
+      { body: { maxActiveTools: 70 }, headers: { 'if-match': '3' } },
+    )
+    expect(thrownRes.statusCode).toBe(200)
+    expect(thrownRes.json().data.persistence).toEqual({
+      supported: true,
+      persisted: false,
+      reason: 'failed',
+    })
+    expect(thrownRes.text).not.toContain('secret-path')
+
+    const fresh = makeService()
+    const noPersistence = bridgeFor(fresh.svc)
+    const fallbackGet = await call(noPersistence, 'GET', `${API_BASE}/config`)
+    expect(fallbackGet.json().data.persistence).toEqual({ supported: false })
+    const fallbackPut = await call(noPersistence, 'PUT', `${API_BASE}/config`, {
+      body: { maxActiveTools: 70 },
+      headers: { 'if-match': '3' },
+    })
+    expect(fallbackPut.statusCode).toBe(200)
+    expect(fallbackPut.json().data.persistence).toEqual({
+      supported: false,
+      persisted: false,
+      reason: 'unavailable',
+    })
   })
 })
 

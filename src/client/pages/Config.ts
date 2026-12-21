@@ -313,13 +313,29 @@ export function ConfigPage(props: {
     setDraft(checked.value)
     apiWrite<ConfigUpdateResult>('PUT', API.config, checked.value, { ifMatch: env.revision })
       .then((res) => {
-        const nextEnv: ConfigEnvelope = { revision: res.revision, config: res.config }
+        const nextEnv: ConfigEnvelope = {
+          revision: res.revision,
+          config: res.config,
+          ...(res.persistence
+            ? { persistence: { supported: res.persistence.supported === true } }
+            : {}),
+        }
         setEnv(nextEnv)
         setDraft(JSON.parse(JSON.stringify(res.config)) as Obj)
         setConflict(false)
         setRemoteRevision(null)
         setError(null)
-        props.notify('success', t('gateway.config.saved', { revision: res.revision }))
+        const persisted = res.persistence?.persisted === true
+        props.notify(
+          persisted ? 'success' : 'info',
+          persisted
+            ? t('gateway.config.saved', { revision: res.revision })
+            : t(
+                res.persistence?.reason === 'failed'
+                  ? 'gateway.config.persistFailedToast'
+                  : 'gateway.config.runtimeOnlyToast',
+              ),
+        )
         for (const w of res.warnings ?? []) {
           props.notify(
             'info',
@@ -327,6 +343,12 @@ export function ConfigPage(props: {
               ? t('gateway.config.warning.restartRequired')
               : w,
           )
+        }
+        if (persisted) {
+          // 官方配置编辑器会触发 Loader 热重载；旧实例响应后重新拉取新实例的 revision/配置
+          overwriteRef.current = true
+          forceNextRef.current = true
+          setLocalKey((k) => k + 1)
         }
       })
       .catch((err) => {
@@ -479,6 +501,13 @@ export function ConfigPage(props: {
             { key: 'retry', variant: 'default', onClick: () => setLocalKey((k) => k + 1) },
             t('gateway.config.retry'),
           ),
+        )
+      : null,
+    env.persistence?.supported === false
+      ? h(
+          'div',
+          { className: 'tg-banner tg-banner--info', role: 'status' },
+          h('span', null, t('gateway.config.runtimeOnly')),
         )
       : null,
     conflict

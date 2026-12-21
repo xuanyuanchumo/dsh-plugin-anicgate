@@ -51,6 +51,12 @@ export interface ConfigUpdateResult {
     revision?: number;
     config?: Record<string, unknown>;
     warnings?: string[];
+    /** v1.16：持久化结果由 HTTP 桥按宿主 configEditor 能力附加。 */
+    persistence?: {
+        supported?: boolean;
+        persisted?: boolean;
+        reason?: string;
+    };
 }
 export interface ManualResultLike {
     ok: boolean;
@@ -106,5 +112,5 @@ export interface GatewayServiceFace {
     getConfig?(): ConfigEnvelope;
     updateConfig?(patch: unknown, opts: {
         ifMatch: number;
-    }): ConfigUpdateResult;
+    }): ConfigUpdateResult | Promise<ConfigUpdateResult>;
 }

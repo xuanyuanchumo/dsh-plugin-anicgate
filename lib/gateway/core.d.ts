@@ -39,6 +39,8 @@ export interface GatewayCoreOptions {
     hostOn?: EventSubscribe;
     /** 配置热更新回调（面板 PUT /config 后由桥调用）。 */
     applyConfig?: (next: Config) => void;
+    /** v1.16：跨官方 configEditor 热重载延续的初始配置修订号（默认 1，单测与单实例不变）。 */
+    initialConfigRevision?: number;
 }
 declare function agentKeyOf(agent: AgentLike | undefined): string;
 /** v1.13：从 session/event 的 session 对象提取稳定 id（session.id 为 branded string）。 */
@@ -55,7 +57,7 @@ export declare function extractMessageText(messages: unknown): {
  * 不依赖 Cordis 运行时（index.ts 负责事件接入），可脱离宿主在测试中驱动。
  */
 export declare class GatewayCore implements ToolGatewayService {
-    readonly apiVersion = "1.15.0";
+    readonly apiVersion = "1.16.0";
     private cfg;
     readonly auditLog: AuditLog;
     readonly metrics: Metrics;

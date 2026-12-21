@@ -1,7 +1,7 @@
 {
   "name": "dsh-plugin-anicgate",
-  "version": "1.15.0",
-  "description": "DSH single-package plugin: workspace-scoped minimal tool sets with progressive disclosure, dynamic filtering, cache-first tool visibility control, and a bundled React operations panel.",
+  "version": "1.16.0",
+  "description": "DSH single-package plugin: workspace-scoped minimal tool sets with progressive disclosure, dynamic filtering, cache-first tool visibility control, persistent config hot-reload, and a bundled React operations panel.",
   "keywords": [
     "cache-first",
     "deepseek-harness",
@@ -27,6 +27,9 @@
     "dsh-plugin.json",
     "cordis.patch.yml",
     "README.md",
+    "README.en.md",
+    "LICENSE",
+    "NOTICE",
     "CHANGELOG.md",
     "locale/en.json",
     "locale/zh.json",
@@ -66,9 +69,10 @@
     "compat:check": "node scripts/check-dsh-compat.mjs",
     "docs:check": "node docs/check-docs.mjs",
     "release:check": "node scripts/check-release.mjs",
+    "selfcheck": "node scripts/selfcheck.mjs",
     "verify:real": "node scripts/verify-real.mjs",
     "e2e:sandbox": "node scripts/e2e-sandbox.mjs",
-    "gate": "pnpm run check && pnpm run compat:check && pnpm run typecheck && pnpm run test && pnpm run build && pnpm run pack:check && pnpm run docs:check && pnpm run release:check"
+    "gate": "pnpm run check && pnpm run compat:check && pnpm run selfcheck && pnpm run typecheck && pnpm run test:coverage && pnpm run build && pnpm run pack:check && pnpm run docs:check && pnpm run release:check"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.2.0",

@@ -4,6 +4,7 @@ import { agentKeyOf, GatewayCore, type AgentLike, type GatewayCoreOptions } from
 import { DEFAULT_CONFIG, normalizeConfig, type Config as GatewayConfig } from './config.js'
 import { detectCapabilities, type ToolsScopeFace } from './host/adapter.js'
 import { mountBridge } from './bridge/mount.js'
+import { createHostConfigPersistence } from './host/config-editor.js'
 import type { GatewayServiceFace } from './bridge/service.js'
 import type { HostToolDef } from './pool/pool.js'
 
@@ -126,6 +127,9 @@ function extractAgent(payload: unknown): AgentLike | null {
   return null
 }
 
+/** v1.16：官方 configEditor 持久化会触发 Loader 热重载；模块级种子延续配置修订号，避免旧窗口 If-Match 误命中。 */
+let configRevisionSeed = 0
+
 /**
  * 单包插件宿主入口：装配网关核心（宿主事件监听 + `toolGateway` 服务 + 可选 `gateway_status`）
  * 与同包内嵌面板桥（可选 webServer 的 10 条 `/api/tool-gateway/*` 路由）。
@@ -146,6 +150,7 @@ export function apply(ctx: Context, config: Config): void {
   const opts: GatewayCoreOptions = {
     config: rawConfig ?? normalized.config,
     capabilities,
+    initialConfigRevision: ++configRevisionSeed,
     toolsSource: () => readToolDefs(tools),
     hostOn: typeof host.on === 'function' ? host.on.bind(ctx) : undefined,
     onAudit: (event) => {
@@ -319,10 +324,12 @@ export function apply(ctx: Context, config: Config): void {
     disposers.push(offConfigUpdated)
     // 内嵌面板桥：与核心共用同一实例与生命周期；webServer 缺失或挂载失败只降级 UI，不影响策略。
     try {
+      const persistence = createHostConfigPersistence(host)
       const disposeBridge = mountBridge(host, {
         config: bridgeConfig,
         getConfig: () => core.config().bridge,
         getService: () => core as unknown as GatewayServiceFace,
+        persistence,
       })
       if (typeof disposeBridge === 'function') disposers.push(disposeBridge)
     } catch (err) {

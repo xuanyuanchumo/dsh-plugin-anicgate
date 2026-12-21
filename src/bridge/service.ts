@@ -58,6 +58,8 @@ export interface ConfigUpdateResult {
   revision?: number
   config?: Record<string, unknown>
   warnings?: string[]
+  /** v1.16：持久化结果由 HTTP 桥按宿主 configEditor 能力附加。 */
+  persistence?: { supported?: boolean; persisted?: boolean; reason?: string }
 }
 
 export interface ManualResultLike {
@@ -117,5 +119,8 @@ export interface GatewayServiceFace {
   poolEntries?(agentId?: string): PoolEntryLike[]
   auditEvents?(limit?: number, kind?: string): unknown[]
   getConfig?(): ConfigEnvelope
-  updateConfig?(patch: unknown, opts: { ifMatch: number }): ConfigUpdateResult
+  updateConfig?(
+    patch: unknown,
+    opts: { ifMatch: number },
+  ): ConfigUpdateResult | Promise<ConfigUpdateResult>
 }

@@ -244,6 +244,11 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'gateway.config.mode.dispatchProxyNote':
       'dispatch-proxy 为 v2.0 预留，当前按 scope-restrict 执行',
     'gateway.config.warning.restartRequired': '已保存；工作空间存储目录变更需重启宿主后生效',
+    'gateway.config.runtimeOnly':
+      '当前宿主未提供配置持久化能力：保存仅本次运行生效，重启后将恢复 profile 配置。',
+    'gateway.config.runtimeOnlyToast': '配置已热更新生效，但未写入宿主配置（重启后恢复）。',
+    'gateway.config.persistFailedToast':
+      '配置已热更新生效，但写入宿主配置失败（重启后可能恢复）；请检查宿主配置层或稍后重试。',
     'gateway.config.loadError': '配置刷新失败：{code}',
     'gateway.config.retry': '重试',
     'gateway.config.idleDemoteNote': '0 表示不启用；正数须在 14–90 之间',
@@ -514,6 +519,12 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
       'dispatch-proxy is reserved for v2.0 and currently executes as scope-restrict',
     'gateway.config.warning.restartRequired':
       'Saved; restart the host to apply the workspace store directory change',
+    'gateway.config.runtimeOnly':
+      'This host does not expose config persistence: saves apply to the current run only and return to profile config after restart.',
+    'gateway.config.runtimeOnlyToast':
+      'Configuration hot-applied, but not written to host config (restored on restart).',
+    'gateway.config.persistFailedToast':
+      'Configuration hot-applied, but host config persistence failed (may revert on restart); check the host config layer or retry.',
     'gateway.config.loadError': 'Config refresh failed: {code}',
     'gateway.config.retry': 'Retry',
     'gateway.config.idleDemoteNote': '0 disables; positive values must be 14–90',

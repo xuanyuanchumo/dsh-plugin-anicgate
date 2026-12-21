@@ -1,0 +1,14 @@
+dsh-plugin-anicgate
+Copyright (c) 2026 xuanyuanchumo
+
+This product includes no bundled third-party runtime code. The published
+artifacts (`lib/` and `client.js`) bundle only this project's source code;
+host packages (`@deepseek-ai/*` and React 19) are provided by DeepSeek
+Harness at runtime and are not vendored.
+
+Engineering conventions (manifest shape, release-closure checks, static
+compatibility guards, docs-set versioning and dual sandbox/real-host
+verification) were informed by the publicly available DSH community
+knowledge bases `dsh-plugin-dev-kb` and `dsh-plugin-git-dev-kb`.
+No copyright-protected source text from those projects is copied into this
+plugin.

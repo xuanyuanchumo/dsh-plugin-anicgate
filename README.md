@@ -2,7 +2,7 @@
 
 > 单包 DSH 插件：**工作空间最小工具集 + 渐进披露 + 动态筛选 + 缓存优先**，并内置只读优先的 React 运维面板与宿主侧 HTTP 桥。
 >
-> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查，并以真实 DSH 0.3.0-rc.4 随包官方文档补齐 0.3 API 契约；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7/v1.8/v1.9/v1.10/v1.11/v1.12/v1.13/v1.14/v1.15 已在真实 DSH 0.3.0-rc.4 桌面宿主完成沙箱与真机验证。
+> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查，并以真实 DSH 0.3.0-rc.4 随包官方文档补齐 0.3 API 契约；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7～v1.16 已在真实 DSH 0.3.0-rc.4 桌面宿主完成沙箱与真机验证。
 
 ## 特性
 
@@ -12,6 +12,16 @@
 - **工作空间隔离**：工作空间策略、自动拉取与用量统计保存在 `<DSH_HOME>/tool-gateway/`（原子写 + `.bak` + 校验和 + 单写队列），默认不触碰宿主其他数据。
 - **运维面板**：六标签（Overview / Workspaces / Pool / Session / Audit / Config），支持策略矩阵、预览、乐观锁保存（`If-Match`）、审计与只读解释；面板失败仅丢 UI，不影响网关策略。`.tg-root` 为独立纵向滚动容器（适配宿主固定视口高度，长内容不被裁切）；工具池/审计统一客户端分页（默认 20 条/页，可选 20/50/100，页码窗口 + 首末页 + 摘要，搜索/筛选/改页大小自动回第 1 页）；表格最小宽度 720px，窄屏在容器内横向滚动且可聚焦，长详情换行并保留 `title` 全文；总览五卡片快捷入口、工具池↔审计按工具预筛选、会话/工作空间互跳与无会话一键绑定。样式经宿主 `ModuleLoader meta.stylesheets` 安装并只使用官方语义 token（明暗主题自适应、0.5px 中性描边、hover 媒体守卫、减动效与移动端触控尺寸）；语言切换即时重渲染；插件管理页展示 `locale/en.json`、`locale/zh.json` 与 36×36 透明底 `icon.svg`。
 - **安全边界**：HTTP 桥仅本机回环 + 同源 + 桌面标记校验（加密 socket 默认端口感知与严格 JSON Content-Type）；写路由令牌桶限流；请求体上限、超时、统一错误码信封与可选字段路径 `errors`；`bridge.enabled=false` 热禁用即时 503；工作空间存储 1 MiB/128 档案硬上限、`lstat` 拒绝符号链接与非普通文件、POSIX `0700/0600` 权限；GET 304 在途缓存失效时无条件重取（v1.11）；词表超量/非法键/控制字符拒绝（v1.12）；配置/工作空间热更新保留有效视图、`frozenView` 延迟放宽与每步重算超预算（v1.13）；隐藏调用统一返回结构化 `ToolErrorInfo`（`name=GatewayHiddenToolError` + `code`），宿主事件监听器全量防抛（v1.14）。
+
+## v1.16 配置持久化与发布成熟度迭代摘要
+
+v1.16（`feature/DSH-26-config-persistence-and-release-maturity`）在 v1.15 面板迭代基础上补齐配置持久化闭环与可持续发布面（`API_VERSION` 升至 `1.16.0`，仅新增可选字段，宿主版本上界保持开放）：
+
+- **官方配置持久化与热重载**：面板保存成功后经宿主可选 `ctx.configEditor.edit(entry, change)` 将完整规范化配置持久化到 profile `cordis.patch.yml`，由 Cordis Loader 校验并触发热重载；完全重启同 profile 后配置仍保持。`GET /config` 返回 `persistence.supported`，`PUT /config` 返回 `{supported,persisted,reason?}`；旧宿主/多实例歧义回退运行时热更新（`reason='unavailable'`）并在配置页显示 `tg-banner--info` 提示，写入/校验失败隔离为 `reason='failed'` 且不回显路径或堆栈；持久化成功时过滤 `WORKSPACE_STORE_DIR_RESTART_REQUIRED`。
+- **修订号跨热重载连续**：`GatewayCoreOptions.initialConfigRevision` + `src/index.ts` 模块级 `configRevisionSeed` 让新实例延续已提交修订号，旧窗口携带热重载前 `If-Match` 保存仍得到 409 `GW-E-605`，不会因修订号重置为 1 而覆盖新配置。
+- **性能与质量**：新增 `test/config-editor.test.ts` 7 条、`test/performance.test.ts`（500 工具 rebuild avg 11.79 ms / p95 17.4 ms、去重 step avg 3.52 ms / p95 4.31 ms，阈值 rebuild p95 < 250 ms、step p95 < 100 ms）、`bridge.test.ts` +1、`core.test.ts` +1、`conventions.test.ts` +1；共 **13 文件 159 条**，行覆盖 90.48% / 分支 83.45%。
+- **包面与发布**：新增 `LICENSE`（MIT）、`NOTICE`、`README.en.md`、`.gitattributes`、`.editorconfig`、`scripts/selfcheck.mjs`（22 项自检）与 `.github/workflows/{ci,release,publish}.yml`（actions 固定 SHA、Node 24 + pnpm 11.20、最小权限/concurrency/timeout、publish 开关与 OIDC 可信发布）；`gate` 为 `check → compat:check → selfcheck → typecheck → test:coverage → build → pack:check → docs:check → release:check`。
+- **验证**：先沙箱后真机——沙箱 E2E **26/26**（新增持久化/热重载/修订连续/patch 落盘 `debounceMs: 321`/二次热重载保持/重启保持），真机 `verify:real` **23/23**（新增 `persistence.supported=true` 与 `persisted=true` 断言），无头 Chrome 真实宿主 UI 探针 **27/27**（版本 `1.16.0`）；`lib/index.js` 234.3 KB（239,960 B）、`client.js` 234.9 KB（240,510 B ≤ 320 KB）；25 篇文档同步 v1.16。
 
 ## v1.15 面板滚动、分页与连通迭代摘要
 
@@ -42,22 +52,24 @@ v1.13（`feature/DSH-23-audit-v113`）在保持 `engines.dsh` 无上界与协议
 - **宿主事件接入**：`src/index.ts` 订阅 `session/event`（safe 包装）并消费 `workspace-root/change` 提示位；每步仍直读 `workingDirectory.get/host` 或 `session.header.cwd` 兜底，不维护 `wsCache`。
 - **质量**：10 文件 138 条单测全过（新增 7 条，含 `test/property.test.ts` fast-check 属性测试）、`vp check` 0 error / 0 warning、`typecheck` 双 tsconfig、`gate` 全绿、沙箱 20/20、真机 22/22（`version/apiVersion=1.13.0`）；docs 25 篇同步 v1.13。
 
-## 单包结构（v1.15 面板迭代）
+## 单包结构（v1.16）
 
-| 路径                                                                                                   | 说明                                                                                                                                               |
-| ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/index.ts`                                                                                         | 单包 Cordis 入口：仅导出 Loader 四件套 `name`/`inject`/`Config`/`apply`；统一装配网关内核与 HTTP 桥，单次 `ctx.effect` 清理                        |
-| `src/config.ts`                                                                                        | Schemastery 根配置（`enabled`/`mode`/`workspace`/嵌套 `bridge` 等）与严格校验                                                                      |
-| `src/contracts.ts`                                                                                     | 公共契约类型（经 `exports["./types"]` → `dsh-plugin-anicgate/types` 导出）                                                                         |
-| `src/policy/` `pool/` `session/` `workspace/` `cache/` `host/` `explain/` `gateway/` `metrics/` `api/` | 网关内核（与 React/DOM 解耦）                                                                                                                      |
-| `src/bridge/`                                                                                          | 同包宿主侧 HTTP 桥（`/api/tool-gateway/*`：10 条注册 / 16 条逻辑路由）                                                                             |
-| `src/shared/limits.ts`                                                                                 | 配置范围与实体上限单一事实来源（服务端校验与客户端表单共用，零依赖）                                                                               |
-| `src/client/`                                                                                          | React 19 操作面板（纯 `.ts` + `h()`，`pagination.ts` 分页纯函数，`meta.stylesheets` 自包含样式，构建为根 `client.js`）                             |
-| `locale/` `icon.svg`                                                                                   | 官方展示元数据：中英文标题/描述（不激活即可展示）与 36×36 透明底单主题图标（`exports["./icon"]`）                                                  |
-| `lib/`                                                                                                 | 构建产物：`index.js`（约 230.8 KB / 236,335 B） / `index.d.ts` / `contracts.js`（136 B） / `contracts.d.ts`                                        |
-| `client.js`                                                                                            | 浏览器面板产物：自包含 IIFE（`__DSH_PLUGIN_ANICGATE__`，233.0 KB / 238,561 B，含 `meta.stylesheets`）                                              |
-| `test/`                                                                                                | 11 文件 148 条单测（网关内核 + 面板桥 + 单包入口 / HMR / slot / guidance 观测 / v1.10～v1.15 可靠性与静态规范 / 分页纯函数 / fast-check 属性测试） |
-| `scripts/`                                                                                             | 构建、发布面、兼容性、文档、发布闭包、沙箱与真机验证脚本                                                                                           |
+| 路径                                                                                                   | 说明                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/index.ts`                                                                                         | 单包 Cordis 入口：仅导出 Loader 四件套 `name`/`inject`/`Config`/`apply`；统一装配网关内核、HTTP 桥与官方可选配置持久化，单次 `ctx.effect` 清理          |
+| `src/config.ts`                                                                                        | Schemastery 根配置（`enabled`/`mode`/`workspace`/嵌套 `bridge` 等）与严格校验                                                                           |
+| `src/contracts.ts`                                                                                     | 公共契约类型（经 `exports["./types"]` → `dsh-plugin-anicgate/types` 导出，含 `ConfigPersistence*`）                                                     |
+| `src/policy/` `pool/` `session/` `workspace/` `cache/` `host/` `explain/` `gateway/` `metrics/` `api/` | 网关内核（与 React/DOM 解耦；`host/config-editor.ts` 为 v1.16 官方 configEditor 持久化适配器）                                                          |
+| `src/bridge/`                                                                                          | 同包宿主侧 HTTP 桥（`/api/tool-gateway/*`：10 条注册 / 16 条逻辑路由，`/config` 回报 `persistence`）                                                    |
+| `src/shared/limits.ts`                                                                                 | 配置范围与实体上限单一事实来源（服务端校验与客户端表单共用，零依赖）                                                                                    |
+| `src/client/`                                                                                          | React 19 操作面板（纯 `.ts` + `h()`，`pagination.ts` 分页纯函数，`meta.stylesheets` 自包含样式，构建为根 `client.js`）                                  |
+| `locale/` `icon.svg`                                                                                   | 官方展示元数据：中英文标题/描述（不激活即可展示）与 36×36 透明底单主题图标（`exports["./icon"]`）                                                       |
+| `lib/`                                                                                                 | 构建产物：`index.js`（234.3 KB / 239,960 B） / `index.d.ts` / `contracts.js`（136 B） / `contracts.d.ts`                                                |
+| `client.js`                                                                                            | 浏览器面板产物：自包含 IIFE（`__DSH_PLUGIN_ANICGATE__`，234.9 KB / 240,510 B，含 `meta.stylesheets`）                                                   |
+| `test/`                                                                                                | 13 文件 159 条单测（网关内核 + 面板桥 + 单包入口 / HMR / slot / v1.10～v1.16 可靠性、配置持久化与 500 工具性能基准 / 分页纯函数 / fast-check 属性测试） |
+| `scripts/`                                                                                             | 构建、发布面、兼容性、自检（`selfcheck.mjs`）、文档、发布闭包、沙箱与真机验证脚本                                                                       |
+| `.github/workflows/`                                                                                   | CI / Release / Publish 工作流（SHA 固定 actions、Node 24 + pnpm 11.20、最小权限、OIDC 可信发布）                                                        |
+| `README.en.md` `LICENSE` `NOTICE`                                                                      | 英文说明、MIT 许可证与版权声明                                                                                                                          |
 
 导出面（仅官方标准键）：
 
@@ -77,8 +89,8 @@ v1.13（`feature/DSH-23-audit-v113`）在保持 `engines.dsh` 无上界与协议
 尚未发布到 npm 时，可从 GitHub 分支安装：
 
 ```bash
-# 单包（v1.15 分支；合入 main 后可省略 #branch）
-dsh plugin --profile desktop add github:xuanyuanchumo/dsh-plugin-anicgate#feature/DSH-25-panel-scroll-pagination
+# 单包（v1.16 分支；合入 main 后可省略 #branch）
+dsh plugin --profile desktop add github:xuanyuanchumo/dsh-plugin-anicgate#feature/DSH-26-config-persistence-and-release-maturity
 
 # 本地开发（link 安装，参数为仓库根路径）
 dsh plugin --profile desktop add link:<仓库根路径>
@@ -103,7 +115,7 @@ dsh plugin --profile desktop add link:<仓库根路径>
           timeoutMs: 60000
 ```
 
-- profile 或后层 patch 对同一 `id` 的 `config` 是**整块替换**（非深合并）；运行时修改建议走面板 `PUT /config`（带 `If-Match` 乐观锁）。
+- profile 或后层 patch 对同一 `id` 的 `config` 是**整块替换**（非深合并）；运行时修改建议走面板 `PUT /config`（带 `If-Match` 乐观锁）。v1.16 起保存成功后经宿主官方可选 `ctx.configEditor.edit()` 持久化到 profile patch 并触发热重载，重启后仍生效；旧宿主无该能力时回退仅运行时热更新，面板会显示“仅本次运行生效”提示。
 - `bridge` 支持 7 个字段：`enabled`、`maxBodyBytes`、`timeoutMs`、`writeRatePerSec`、`writeRateBurst`、`readRatePerSec`、`readRateBurst`；缺省按默认值补齐，非法值拒绝保存。
 - 关闭面板：设置 `bridge.enabled: false`（只丢 UI，网关策略照常执行）。
 
@@ -111,15 +123,16 @@ dsh plugin --profile desktop add link:<仓库根路径>
 
 ```bash
 pnpm install
-pnpm run gate            # check → compat:check → typecheck → test → build → pack:check → docs:check → release:check
-pnpm run e2e:sandbox     # 真实 DSH 宿主 + 临时 DSH_HOME 沙箱 E2E（20 项）
-pnpm run verify:real     # 真机集成验证（22 项；不触碰真实 ~/.dsh 工作空间数据）
+pnpm run gate            # check → compat:check → selfcheck → typecheck → test:coverage → build → pack:check → docs:check → release:check
+pnpm run e2e:sandbox     # 真实 DSH 宿主 + 临时 DSH_HOME 沙箱 E2E（26 项，含 configEditor 持久化/热重载）
+pnpm run verify:real     # 真机集成验证（23 项；不触碰真实 ~/.dsh 工作空间数据）
 ```
 
 技术栈：TypeScript 7 + Vite+（`vp` 1.9，内置 Vite 8.4 / Vitest 5.1.2 / Oxlint / Oxfmt）+ React 19（宿主注入，不打包）+ 单包工程（无 workspace）。需要 Node ≥ 24.11.0、pnpm 11.x。
 
 ## 文档
 
+- [English README](./README.en.md)
 - [文档总览（两套规范导航与术语表）](./docs/README.md)
 - [网关端规范（需求、架构、策略、契约、数学模型、测试、安全、发布等 17 篇）](./docs/网关端规范/00-文档索引.md)
 - [插件端规范（工具声明契约、可用性自检、定义精简、标签提示、合规清单 7 篇）](./docs/插件端规范/00-文档索引.md)

@@ -38,7 +38,7 @@ import { hashKey, sessionHash } from '../workspace/usage.js'
 import { mergeDeferredWorkspaceView } from '../workspace/view.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.15.0'
+const VERSION = '1.16.0'
 const HINT_CAP = 16
 const PROBE_BASE_MS = 60_000
 const PROBE_MAX_MS = 600_000
@@ -66,6 +66,8 @@ export interface GatewayCoreOptions {
   hostOn?: EventSubscribe
   /** 配置热更新回调（面板 PUT /config 后由桥调用）。 */
   applyConfig?: (next: Config) => void
+  /** v1.16：跨官方 configEditor 热重载延续的初始配置修订号（默认 1，单测与单实例不变）。 */
+  initialConfigRevision?: number
 }
 
 /** 纯 JSON 深拷贝：配置只读输出用（无 undefined / 无循环）。 */
@@ -214,6 +216,13 @@ export class GatewayCore implements ToolGatewayService {
     const normalized = normalizeConfig(opts.config ?? {})
     this.cfg = normalized.config
     const initErrors = normalized.errors
+    if (
+      typeof opts.initialConfigRevision === 'number' &&
+      Number.isFinite(opts.initialConfigRevision) &&
+      opts.initialConfigRevision >= 1
+    ) {
+      this.configRevision = Math.floor(opts.initialConfigRevision)
+    }
     this.cfgApplyHook = opts.applyConfig
     this.auditLog = new AuditLog({
       now: this.now,

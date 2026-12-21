@@ -321,10 +321,21 @@ export interface AuditEvent {
     workspace?: string;
     detail?: Record<string, string | number | boolean>;
 }
+/** 配置持久化能力/结果（v1.16：可选宿主 configEditor，缺失时仅运行时生效）。 */
+export interface ConfigPersistenceInfo {
+    supported: boolean;
+}
+export interface ConfigPersistenceResult {
+    supported?: boolean;
+    persisted: boolean;
+    reason?: 'unavailable' | 'failed';
+}
 /** 配置信封（GET /config 的 data）。 */
 export interface ConfigEnvelope {
     revision: number;
     config: Record<string, unknown>;
+    /** v1.16：宿主官方配置持久化能力探测。 */
+    persistence?: ConfigPersistenceInfo;
 }
 /** PUT /config 结果：失败携带错误码（GW-E-601 / GW-E-605）与可读错误路径。 */
 export interface ConfigUpdateResult {
@@ -335,6 +346,8 @@ export interface ConfigUpdateResult {
     config?: Record<string, unknown>;
     /** v1.9：需重启才能完全生效的变更提示（如 WORKSPACE_STORE_DIR_RESTART_REQUIRED）。 */
     warnings?: string[];
+    /** v1.16：面板保存是否经官方配置编辑器持久化到宿主 profile。 */
+    persistence?: ConfigPersistenceResult;
 }
 /** C2：插件可见的网关服务（与 04 §3 一致）。 */
 export interface ToolGatewayService {
@@ -376,5 +389,5 @@ export interface ToolGatewayService {
         ifMatch: number;
     }): ConfigUpdateResult;
 }
-export declare const API_VERSION = "1.15.0";
+export declare const API_VERSION = "1.16.0";
 export declare const CONTRACTS_SCHEMA_VERSION: 1;

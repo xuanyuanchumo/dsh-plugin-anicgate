@@ -217,8 +217,8 @@ describe('pre-step / workspace scenario A,B with a,b,c,d plugins', () => {
 
     // 状态 / 解释
     const status = core.status('A2')
-    expect(status.gateway.version).toBe('1.15.0')
-    expect(status.gateway.apiVersion).toBe('1.15.0')
+    expect(status.gateway.version).toBe('1.16.0')
+    expect(status.gateway.apiVersion).toBe('1.16.0')
     expect(status.pool.total).toBe(6)
     expect(status.pool.managed).toBe(6)
     expect(status.session?.workspace).toMatchObject({
@@ -625,6 +625,34 @@ describe('v1.9 reliability & compatibility', () => {
     )
     expect(viaUpdate.ok).toBe(true)
     expect(viaUpdate.warnings).toEqual(['WORKSPACE_STORE_DIR_RESTART_REQUIRED'])
+  })
+
+  it('continues config revision from initialConfigRevision across configEditor hot reloads', () => {
+    const home = mkdtempSync(join(tmpdir(), 'tg-core-rev-'))
+    tmpDirs.push(home)
+    const next = new GatewayCore({
+      config: { workspace: { autoPull: { mode: 'off' } } },
+      env: { DSH_HOME: home } as NodeJS.ProcessEnv,
+      capabilities: CAPS,
+      toolsSource: () => DEFS,
+      initialConfigRevision: 4,
+    })
+    expect(next.configRevisionNumber()).toBe(4)
+    const stale = next.updateConfig({ debounceMs: 150 }, { ifMatch: 3 })
+    expect(stale.ok).toBe(false)
+    expect(stale.code).toBe('GW-E-605')
+    const ok = next.updateConfig({ debounceMs: 150 }, { ifMatch: 4 })
+    expect(ok.ok).toBe(true)
+    expect(ok.revision).toBe(5)
+
+    const fallback = new GatewayCore({
+      config: {},
+      env: { DSH_HOME: home } as NodeJS.ProcessEnv,
+      capabilities: CAPS,
+      toolsSource: () => DEFS,
+      initialConfigRevision: Number.NaN,
+    })
+    expect(fallback.configRevisionNumber()).toBe(1)
   })
 
   it('stabilizes degraded apply failures and resumes cleanly after half-open probe recovery', async () => {

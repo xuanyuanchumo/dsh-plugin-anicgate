@@ -172,6 +172,33 @@ describe('engineering conventions (static)', () => {
     expect(violations).toEqual([])
   })
 
+  it('keeps config persistence on official optional configEditor and honest UI fallback', async () => {
+    const index = await fs.readFile(join(SRC_ROOT, 'index.ts'), 'utf8')
+    expect(index).toContain('createHostConfigPersistence')
+    expect(index).toContain('persistence')
+    const host = await fs.readFile(join(SRC_ROOT, 'host', 'config-editor.ts'), 'utf8')
+    expect(host).toContain("get('configEditor', false)")
+    expect(host).toContain('target.editor.edit')
+    expect(host).toContain("reason: 'unavailable'")
+    expect(host).toContain("reason: 'failed'")
+    const routes = await fs.readFile(join(SRC_ROOT, 'bridge', 'routes.ts'), 'utf8')
+    expect(routes).toContain('persistence.persist')
+    expect(routes).toContain('WORKSPACE_STORE_DIR_RESTART_REQUIRED')
+    const config = await fs.readFile(join(SRC_ROOT, 'client', 'pages', 'Config.ts'), 'utf8')
+    expect(config).toContain('env.persistence?.supported === false')
+    expect(config).toContain('gateway.config.runtimeOnly')
+    expect(config).toContain('gateway.config.persistFailedToast')
+    const dict = await fs.readFile(join(SRC_ROOT, 'client', 'i18n', 'dict.ts'), 'utf8')
+    for (const key of [
+      'gateway.config.runtimeOnly',
+      'gateway.config.runtimeOnlyToast',
+      'gateway.config.persistFailedToast',
+    ]) {
+      const matches = dict.match(new RegExp(`'${key.replace('.', '\\.')}'`, 'g')) ?? []
+      expect(matches.length, `${key} zh+en`).toBe(2)
+    }
+  })
+
   it('keeps shared/ limits as a dependency-free constant module', async () => {
     const files = await walk(join(SRC_ROOT, 'shared'))
     expect(files.length).toBeGreaterThan(0)

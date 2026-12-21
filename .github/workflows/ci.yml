@@ -1,0 +1,40 @@
+name: CI
+
+# 最小权限 / SHA 固定 / concurrency / timeout；普通 CI 只跑 main 与 PR。
+# v* 标签由 release.yml（GitHub Release）与 publish.yml（npm Trusted Publishing）接管。
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install pnpm
+        run: npm install -g pnpm@11.20.0
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Gate
+        run: pnpm run gate
+      - name: Selfcheck
+        run: pnpm run selfcheck

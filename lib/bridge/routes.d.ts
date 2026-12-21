@@ -20,11 +20,25 @@ export interface WebRoute {
 export interface WebServerFace {
     register?: (route: WebRoute) => () => void;
 }
+export interface BridgePersistenceInfo {
+    supported: boolean;
+}
+export interface BridgePersistenceResult {
+    persisted: boolean;
+    reason?: 'unavailable' | 'failed';
+}
+/** v1.16：可选配置持久化适配器（index.ts 按宿主 configEditor 能力注入）。 */
+export interface BridgePersistence {
+    info(): BridgePersistenceInfo;
+    persist(nextConfig: Record<string, unknown>): Promise<BridgePersistenceResult>;
+}
 export interface BridgeDeps {
     getService: () => GatewayServiceFace | null | undefined;
     config: BridgeConfig;
     /** 可选动态配置源：面板 PUT /config 后在不重挂路由的前提下同步超时/限流阈值。 */
     getConfig?: () => BridgeConfig;
+    /** 可选官方配置持久化能力；缺失时 PUT /config 仅运行时生效并明确回报。 */
+    persistence?: BridgePersistence;
     now?: () => number;
 }
 /** 全部对外路由注册清单：9 条 exact + 1 条 workspaces 前缀（覆盖 6 条子路由与列表）。 */

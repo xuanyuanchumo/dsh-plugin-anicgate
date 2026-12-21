@@ -221,7 +221,7 @@ async function main() {
     const gw = status.json?.data?.gateway
     const caps = gw?.capabilities ?? {}
     check('GET /status served by real host', status.status === 200 && status.json?.ok === true)
-    const EXPECTED_VERSION = '1.15.0'
+    const EXPECTED_VERSION = '1.16.0'
     check(
       `gateway version/apiVersion = ${EXPECTED_VERSION}`,
       gw?.version === EXPECTED_VERSION && gw?.apiVersion === EXPECTED_VERSION,
@@ -276,15 +276,20 @@ async function main() {
         cfgData.config?.bridge?.maxBodyBytes === 262144,
       `rev=${cfgData.revision} mode=${cfgData.config?.mode} bridgeWrite=${cfgData.config?.bridge?.writeRatePerSec}`,
     )
+    check(
+      'GET /config exposes official configEditor persistence support',
+      cfgData.persistence?.supported === true,
+      JSON.stringify(cfgData.persistence),
+    )
     const put = await http(base, 'PUT', '/api/tool-gateway/config', {
       body: { ...cfgData.config, maxActiveTools: 55 },
       headers: { 'x-dsh-tg-desktop': '1', 'if-match': String(cfgData.revision) },
     })
     const newRev = put.json?.data?.revision
     check(
-      'PUT /config updates live config revision',
-      put.status === 200 && newRev === 2,
-      `rev=${newRev}`,
+      'PUT /config updates live config revision and persists via configEditor',
+      put.status === 200 && newRev === 2 && put.json?.data?.persistence?.persisted === true,
+      `rev=${newRev} persistence=${JSON.stringify(put.json?.data?.persistence)}`,
     )
     const conflict = await http(base, 'PUT', '/api/tool-gateway/config', {
       body: { ...cfgData.config, maxActiveTools: 56 },

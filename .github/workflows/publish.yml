@@ -1,0 +1,119 @@
+name: Publish
+
+# npm 发布（v* 标签驱动，带 provenance 证明）：
+# - 仓库变量 NPM_PUBLISH_ENABLED=true 时开启标签自动发布；未设置时只跑 release.yml，不碰 npm。
+# - 首选 npm Trusted Publishing（GitHub OIDC）：在 npmjs.com 包设置 → Trusted publishing 添加
+#   GitHub Actions（xuanyuanchumo / dsh-plugin-anicgate / publish.yml / environment 留空）。
+# - 兜底 Secret NPM_TK；已存在版本直接跳过（幂等，不覆盖既有版本）；预发布版本发到 dist-tag next。
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to publish (for example v1.16.0)
+        required: true
+        type: string
+      dry_run:
+        description: Run gates and pack only, do not publish
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+  NPM_CONFIG_PROVENANCE: 'true'
+  NPM_CONFIG_FUND: 'false'
+  NPM_CONFIG_AUDIT: 'false'
+
+jobs:
+  publish:
+    name: publish (npm)
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.NPM_PUBLISH_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Ensure npm CLI supports trusted publishing
+        run: |
+          set -euo pipefail
+          npm install -g npm@^11.5.1 pnpm@11.20.0
+          npm --version
+          pnpm --version
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Resolve tag and verify version
+        run: |
+          set -euo pipefail
+          tag="${{ inputs.tag || github.ref_name }}"
+          version="$(node -p "JSON.parse(require('node:fs').readFileSync('package.json','utf8')).version")"
+          if [[ "$tag" != "v$version" ]]; then
+            echo "::error::tag $tag does not match package.json version v$version"
+            exit 1
+          fi
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "PACKAGE_VERSION=$version" >> "$GITHUB_ENV"
+          printf 'tag=%s version=%s commit=%s\n' "$tag" "$version" "$(git rev-parse HEAD)"
+
+      - name: Gate
+        run: |
+          set -euo pipefail
+          pnpm run gate
+          pnpm run selfcheck
+          npm pack --dry-run >/dev/null
+
+      - name: Publish to npm
+        if: ${{ inputs.dry_run != true }}
+        env:
+          NPM_TK: ${{ secrets.NPM_TK }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${NPM_TK:-}" ]]; then
+            npm config set //registry.npmjs.org/:_authToken "$NPM_TK"
+          fi
+          if npm view "dsh-plugin-anicgate@${PACKAGE_VERSION}" version --registry https://registry.npmjs.org >/dev/null 2>&1; then
+            echo "dsh-plugin-anicgate@${PACKAGE_VERSION} already published; skip."
+            exit 0
+          fi
+          dist_tag=latest
+          if [[ "$PACKAGE_VERSION" == *-* ]]; then dist_tag=next; fi
+          npm publish --access public --provenance --tag "$dist_tag"
+
+      - name: Verify registry state
+        if: ${{ inputs.dry_run != true }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 36); do
+            if npm view "dsh-plugin-anicgate@${PACKAGE_VERSION}" version --registry https://registry.npmjs.org >/dev/null 2>&1; then
+              latest="$(npm view dsh-plugin-anicgate dist-tags.latest --registry https://registry.npmjs.org 2>/dev/null || true)"
+              echo "registry visible: dsh-plugin-anicgate@${PACKAGE_VERSION} latest=${latest}"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::dsh-plugin-anicgate@${PACKAGE_VERSION} not visible on registry within 3 minutes"
+          exit 1

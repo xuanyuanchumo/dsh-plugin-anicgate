@@ -2,7 +2,7 @@
   "manifestVersion": "0.15",
   "id": "dsh-plugin-anicgate",
   "name": "dsh-plugin-anicgate",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "license": "MIT",
   "description": "Single-package DSH plugin: workspace-scoped minimal tool sets with progressive disclosure, dynamic filtering and cache-first visibility control, plus a bundled React operations panel.",
   "facets": {
@@ -42,7 +42,7 @@
     {
       "name": "tool-gateway.web.routes",
       "scope": "network-local",
-      "reason": "Register the /api/tool-gateway/* panel bridge on the host webServer (loopback + same-origin + desktop-marker guarded) and expose the optional toolGateway service view; no filesystem or process access."
+      "reason": "Register the /api/tool-gateway/* panel bridge on the host webServer (loopback + same-origin + desktop-marker guarded) and expose the optional toolGateway service view. When the host exposes ctx.configEditor, panel config saves are persisted through that official service into the profile patch and hot-reloaded by DSH Loader; no direct filesystem write is performed by the bridge."
     }
   ],
   "contributes": {
@@ -137,6 +137,6 @@
     "floor": "0.2.3-alpha.2",
     "verified": ["0.2.3-alpha.4", "0.3.0-rc.1", "0.3.0-rc.2", "0.3.0-rc.4"],
     "gate": "package.json engines.dsh is the install gate and has no upper bound. compat.hosts is informational for community tooling; every entry is a lower bound, never an allowlist snapshot.",
-    "runtime": "Unknown future hosts are assumed installable; optional host services (webServer / workingDirectory / roots / slots / locale) degrade fail-soft at runtime instead of blocking the install."
+    "runtime": "Unknown future hosts are assumed installable; optional host services (webServer / workingDirectory / roots / slots / locale / configEditor) degrade fail-soft at runtime instead of blocking the install."
   }
 }

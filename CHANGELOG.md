@@ -2,6 +2,38 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.16.0] - 2026-12-21
+
+配置持久化与发布成熟度迭代版本（`feature/DSH-26-config-persistence-and-release-maturity`）：面板保存的配置在真实宿主上经官方可选 `ctx.configEditor.edit()` 持久化到 profile patch 并由 Loader 触发热重载，旧宿主/歧义回退运行时热更新且诚实提示；配置修订号跨热重载延续防止旧窗口误命中；补齐 500 工具性能基准、包面文件、自检门禁与 CI/Release/Publish 工作流；保持 `engines.dsh: ">=0.2.3-alpha.2"` 无上界与协议向后兼容，`API_VERSION` 升至 `1.16.0`。
+
+### Added
+
+- **官方配置持久化适配器**：新增 `src/host/config-editor.ts`（`createHostConfigPersistence(host)`）——能力探测 `ctx.get('configEditor', false)` / direct property；`entries()` 解析 own `fiber.entry` 优先、否则按 `options.name/id === 'dsh-plugin-anicgate'` 唯一匹配（多实例歧义返回不可用）；`persist()` 串行队列 + 规范化配置防御克隆，调用 `editor.edit(entry, () => raw)` 持久化完整 raw config 并触发官方热重载；成功 `{supported:true,persisted:true}`，失败/不可用 `{supported:true|false,persisted:false,reason:'failed'|'unavailable'}`，日志只记 sanitized error name。
+- **桥契约增量**：`ConfigPersistenceInfo/Result`、`ConfigEnvelope/ConfigUpdateResult.persistence?`；`GET /config` 增 `persistence:{supported}`；`PUT /config` 为 async，成功响应附 `persistence`，持久化成功时过滤 `WORKSPACE_STORE_DIR_RESTART_REQUIRED`；provider 抛错转 `failed` 且不回显原始错误；`src/bridge/service.ts` 的 `GatewayServiceFace.updateConfig` 支持 Promise。
+- **配置修订连续性**：`GatewayCoreOptions.initialConfigRevision` + `src/index.ts` 模块级 `configRevisionSeed`，官方热重载后新实例延续上一修订号，旧窗口 `If-Match` 仍 409；进程完全重启后从 1 开始。
+- **配置页 UX**：`supported===false` 显示 `tg-banner--info` 运行时提示；保存按 `persisted` 显示成功/持久化失败/仅运行时 toast；持久化成功重新拉取新实例 `revision` 与配置；`dict.ts` 新增中英文案 `gateway.config.runtimeOnly`/`runtimeOnlyToast`/`persistFailedToast`。
+- **测试**：`test/config-editor.test.ts` 7 条、`test/performance.test.ts` 1 条（500 工具 rebuild avg 11.79 ms / p95 17.4 ms、去重 step avg 3.52 ms / p95 4.31 ms；阈值 rebuild p95 < 250 ms、step p95 < 100 ms）、`test/bridge.test.ts` +1（persistence 成功/失败/抛错/无 provider）、`test/core.test.ts` +1（`initialConfigRevision`）、`test/conventions.test.ts` +1；共 **13 文件 159 条**，行覆盖 90.48%。
+- **包面与供应链**：新增 `LICENSE`（MIT 2026 xuanyuanchumo）、`NOTICE`、`README.en.md`（Features/Installation/Configuration/Development/Compatibility/Docs/Related Plugins/AI Generation Notice/License）、`.gitattributes`、`.editorconfig`、`scripts/selfcheck.mjs`（22 项自检）与 `.github/workflows/{ci,release,publish}.yml`（actions 固定 SHA、Node 24 + pnpm 11.20、最小权限、concurrency、timeout；publish 受 `vars.NPM_PUBLISH_ENABLED` 或 `workflow_dispatch` 控制，`NPM_TK` 仅非空时配置，支持 npm OIDC 可信发布）。`package.json` `files` 纳入 `README.en.md`/`LICENSE`/`NOTICE`；`gate` 增 `selfcheck` 并使用 `test:coverage`。
+- **验证**：沙箱 E2E 由 20 项扩至 **26 项**（新增持久化能力探测、PUT 持久化、热重载后修订连续、patch 落盘 `debounceMs: 321`、二次热重载保持、重启后保持）；真机 `verify:real` 由 22 项扩至 **23 项**（`persistence.supported=true` 与 `persisted=true` 断言）；无头 Chrome 真实宿主 UI 探针 27/27（版本 `1.16.0`）。
+
+### Changed
+
+- **版本同步**：`package.json`、`dsh-plugin.json`、`src/contracts.ts API_VERSION`、`src/gateway/core.ts VERSION`、`scripts/verify-real.mjs EXPECTED_VERSION` 与测试断言统一升至 `1.16.0`；`dsh-plugin.json` 更新 `web.routes` reason（官方 configEditor 持久化、不直接读写 profile）与 `x-host-compat.runtime` 可选服务列表（补 `configEditor`）。
+- **文档集**：25 篇规范、`docs/doc-manifest.json`（setVersion 1.16）、`docs/README.md`、根 `README.md`、`README.en.md`、`CHANGELOG.md` 同步 v1.16；新增 GW-FR-031/AC-19/GW-NFR-025/US-12/GW-T-528、A20/AL-17、SEC-23、L-24、R-44、UX-T-17 与 08 §2.9/§2.10 实证。
+- **门禁与产物**：`pnpm run gate` = `check → compat:check → selfcheck → typecheck → test:coverage → build → pack:check → docs:check → release:check`；`lib/index.js` 239,960 B（234.3 KB）、`lib/contracts.js` 136 B、`client.js` 240,510 B（234.9 KB，≤320 KB）；发布闭包新增 `README.en.md`/`LICENSE`/`NOTICE` 并重算 `SHA256SUMS`。
+
+### Fixed
+
+- **配置重启丢失**：面板保存原先仅内存热更新，重启后恢复默认；v1.16 在支持 `configEditor` 的宿主上写入 profile patch 并由官方热重载，完全重启后仍保持；旧宿主缺失能力时明确提示“仅本次运行生效”，不伪造持久化成功。
+- **热重载修订号重置竞争**：官方热重载会重建实例使 `configRevision` 回到 1，旧窗口携带 `If-Match: 1` 可能覆盖新配置；v1.16 通过模块级种子延续修订号，沙箱/真机实测旧 `If-Match` 仍被 409 `GW-E-605` 拒绝。
+- **错误信息泄露面**：持久化异常不进入 HTTP 响应体或日志细节（仅 `reason` 白名单 + sanitized error name），不泄露 profile 路径/堆栈。
+
+### Security
+
+- **不私写 profile**：配置持久化只调用官方可选 `configEditor.edit()`（由 Cordis Loader 校验并协调 profile patch），不直接拼接路径或写 `cordis.patch.yml`；能力缺失/多实例歧义回退运行时热更新（SEC-23、L-24）。
+- **写入隔离与并发**：内存更新失败（400/409/500）不触发持久化；持久化队列严格串行且传入防御克隆，失败不否定已生效内存配置且不伪报成功。
+- **发布供应链**：CI/Release/Publish 工作流固定 action commit SHA、显式最小权限（publish 仅 `id-token: write` + contents read）、concurrency 取消旧运行、timeout 限制；`selfcheck` 静态校验并由 `gate` 强制执行。
+
 ## [1.15.0] - 2026-12-21
 
 面板滚动、分页与跨页连通迭代版本（`feature/DSH-25-panel-scroll-pagination`）：针对真实宿主固定视口高度导致长内容被裁切、工具池/审计信息截断与列表过长难以定位的问题，修复面板独立滚动容器，新增统一客户端分页组件与纯函数、表格容器横向滚动与长文本换行，并补齐六标签快捷入口与工具池↔审计预筛选联动；保持 `engines.dsh: ">=0.2.3-alpha.2"` 不设上界与协议向后兼容，`API_VERSION` 升至 `1.15.0`。

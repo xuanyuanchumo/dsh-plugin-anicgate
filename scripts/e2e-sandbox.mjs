@@ -138,6 +138,32 @@ async function http(base, method, path, { body, headers = {} } = {}) {
   return { status: res.status, headers: res.headers, text, json }
 }
 
+async function launchServer() {
+  serverOutput = ''
+  const port = await freePort()
+  server = spawn(
+    dshRuntime.cmd,
+    [...dshRuntime.prefix, profile, '--no-open', '--port', String(port)],
+    {
+      cwd: root,
+      env: dshRuntime.env,
+      shell: dshRuntime.shell,
+    },
+  )
+  const info = await waitForServer(server)
+  const base = `http://127.0.0.1:${info.port}`
+  console.log(`server: ${base}`)
+  // 用一次性 token 换取会话 cookie（与浏览器打开 dsh web URL 等价）
+  const loginRes = await fetch(info.url, { redirect: 'manual' })
+  const setCookies =
+    typeof loginRes.headers.getSetCookie === 'function' ? loginRes.headers.getSetCookie() : []
+  cookieHeader = setCookies
+    .map((c) => c.split(';')[0])
+    .filter(Boolean)
+    .join('; ')
+  return { base, info, loginRes, setCookies }
+}
+
 async function main() {
   console.log(`dsh=${dshBin}\nprofile=${profile}\nsandbox=${sandbox}`)
   try {
@@ -173,27 +199,7 @@ async function main() {
       console.log('  (fallback) wrote explicit cordis.patch.yml insert entry')
     }
 
-    const port = await freePort()
-    server = spawn(
-      dshRuntime.cmd,
-      [...dshRuntime.prefix, profile, '--no-open', '--port', String(port)],
-      {
-        cwd: root,
-        env: dshRuntime.env,
-        shell: dshRuntime.shell,
-      },
-    )
-    const info = await waitForServer(server)
-    const base = `http://127.0.0.1:${info.port}`
-    console.log(`server: ${base}`)
-    // 用一次性 token 换取会话 cookie（与浏览器打开 dsh web URL 等价）
-    const loginRes = await fetch(info.url, { redirect: 'manual' })
-    const setCookies =
-      typeof loginRes.headers.getSetCookie === 'function' ? loginRes.headers.getSetCookie() : []
-    cookieHeader = setCookies
-      .map((c) => c.split(';')[0])
-      .filter(Boolean)
-      .join('; ')
+    const { base, loginRes, setCookies } = await launchServer()
     check(
       'token login yields session cookie',
       cookieHeader.length > 0 || loginRes.status === 200,
@@ -287,6 +293,11 @@ async function main() {
       cfg.status === 200 && /^"\d+"$/u.test(cfg.headers.get('etag') ?? ''),
       cfg.headers.get('etag') ?? '',
     )
+    check(
+      'GET /config reports official configEditor persistence support',
+      cfg.json?.data?.persistence?.supported === true,
+      JSON.stringify(cfg.json?.data?.persistence),
+    )
     const cfgNoMatch = await http(base, 'PUT', '/api/tool-gateway/config', {
       body: {},
       headers: { 'x-dsh-tg-desktop': '1' },
@@ -300,9 +311,60 @@ async function main() {
       headers: { 'x-dsh-tg-desktop': '1', 'if-match': cfg.headers.get('etag') ?? '' },
     })
     check(
-      'PUT /config with If-Match → 200 revision+1',
-      cfgPut.status === 200 && typeof cfgPut.json?.data?.revision === 'number',
-      `revision=${cfgPut.json?.data?.revision}`,
+      'PUT /config with If-Match → 200 revision+1 + persisted via configEditor',
+      cfgPut.status === 200 &&
+        typeof cfgPut.json?.data?.revision === 'number' &&
+        cfgPut.json?.data?.persistence?.persisted === true,
+      `revision=${cfgPut.json?.data?.revision} persistence=${JSON.stringify(cfgPut.json?.data?.persistence)}`,
+    )
+
+    const cfgAfterHot = await http(base, 'GET', '/api/tool-gateway/config')
+    check(
+      'config hot reload completes and revision continues across configEditor reload',
+      cfgAfterHot.status === 200 &&
+        cfgAfterHot.json?.data?.persistence?.supported === true &&
+        cfgAfterHot.json?.data?.revision === cfgPut.json?.data?.revision,
+      `status=${cfgAfterHot.status} revision=${cfgAfterHot.json?.data?.revision} expected=${cfgPut.json?.data?.revision}`,
+    )
+    const cfgPersist = await http(base, 'PUT', '/api/tool-gateway/config', {
+      body: { debounceMs: 321 },
+      headers: {
+        'x-dsh-tg-desktop': '1',
+        'if-match': cfgAfterHot.headers.get('etag') ?? '',
+      },
+    })
+    check(
+      'PUT /config real value persisted to profile patch via configEditor',
+      cfgPersist.status === 200 &&
+        cfgPersist.json?.data?.config?.debounceMs === 321 &&
+        cfgPersist.json?.data?.persistence?.persisted === true,
+      `debounceMs=${cfgPersist.json?.data?.config?.debounceMs} persistence=${JSON.stringify(cfgPersist.json?.data?.persistence)}`,
+    )
+    const patchAfter = existsSync(join(profileDir, 'cordis.patch.yml'))
+      ? readFileSync(join(profileDir, 'cordis.patch.yml'), 'utf8')
+      : ''
+    check(
+      'profile cordis.patch.yml contains persisted debounceMs: 321',
+      /debounceMs:\s*321\b/u.test(patchAfter),
+      patchAfter.slice(-260).replace(/\s+/gu, ' '),
+    )
+    const cfgAfterPersist = await http(base, 'GET', '/api/tool-gateway/config')
+    check(
+      'GET /config after second hot reload keeps debounceMs=321 and monotonic revision',
+      cfgAfterPersist.status === 200 &&
+        cfgAfterPersist.json?.data?.config?.debounceMs === 321 &&
+        cfgAfterPersist.json?.data?.revision === cfgPersist.json?.data?.revision,
+      `revision=${cfgAfterPersist.json?.data?.revision} expected=${cfgPersist.json?.data?.revision} debounceMs=${cfgAfterPersist.json?.data?.config?.debounceMs}`,
+    )
+
+    // 生命周期闭环：完全停止并重启同一 profile 后配置仍生效
+    await stopServer()
+    const restarted = await launchServer()
+    const cfgRestart = await http(restarted.base, 'GET', '/api/tool-gateway/config')
+    check(
+      'persisted config survives full server restart (debounceMs=321)',
+      cfgRestart.status === 200 && cfgRestart.json?.data?.config?.debounceMs === 321,
+      `status=${cfgRestart.status} debounceMs=${cfgRestart.json?.data?.config?.debounceMs}`,
     )
   } catch (err) {
     check(
