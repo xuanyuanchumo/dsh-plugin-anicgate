@@ -32,7 +32,7 @@ import type {
   ToolsScopeFace,
 } from '../host/adapter.js'
 import type { EventSubscribe } from '../host/adapter.js'
-import { HostAdapter as DefaultAdapter } from '../host/adapter.js'
+import { buildDenyList, HostAdapter as DefaultAdapter } from '../host/adapter.js'
 import type { HostWorkspaceSource } from '../host/workspace-source.js'
 import {
   emptyHostPluginCatalog,
@@ -68,7 +68,7 @@ import { hashKey, sessionHash } from '../workspace/usage.js'
 import { mergeDeferredWorkspaceView } from '../workspace/view.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.20.0'
+const VERSION = '1.21.0'
 const HINT_CAP = 16
 const PROBE_BASE_MS = 60_000
 const PROBE_MAX_MS = 600_000
@@ -526,7 +526,7 @@ export class GatewayCore implements ToolGatewayService {
       if (!rt.restrictionActive) continue
       const agent = this.agentRefs.get(entry.agentId)
       if (!agent) continue
-      const key = this.hostUniverseKey()
+      const key = this.hostUniverseKey(agent, rt.hostExemptNames, rt.seenHostNames)
       if (rt.appliedUniverseKey === key) continue
       const view = this.views.get(entry.agentId) ?? null
       try {
@@ -582,6 +582,11 @@ export class GatewayCore implements ToolGatewayService {
       return
     }
     this.attachAgent(entry, agent)
+    // 未收到 agent/created（旧宿主或外部构造）时，在首步施加约束前补齐宿主可见快照
+    if (entry.runtime.observedHostNames === null) {
+      const pre = this.readHostVisibleNames(agent)
+      if (pre) entry.runtime.observedHostNames = new Set(pre)
+    }
 
     // 池版本变化或首步重建；宿主无 tools/change 或事件尚未到达时启用 50 ms 节流轮询兜底（GW-FR-001 / 12 A1）
     if (this.poolVersionChecked !== this.pool.current().version || entry.state.steps === 0) {
@@ -724,7 +729,8 @@ export class GatewayCore implements ToolGatewayService {
         firstStep ||
         switched ||
         !rt.restrictionActive ||
-        rt.appliedUniverseKey !== this.hostUniverseKey() ||
+        rt.appliedUniverseKey !==
+          this.hostUniverseKey(agent, rt.hostExemptNames, rt.seenHostNames) ||
         rt.adapterMode !== this.effectiveMode())
     let applied = probed
     if (needsApply) applied = this.applyVisibility(entry, agent, effectiveView)
@@ -785,13 +791,132 @@ export class GatewayCore implements ToolGatewayService {
       })
   }
 
-  /** 由 index.ts 在 agent/created 时调用（可选：提前挂 hook）。 */
+  /** 由 index.ts 在 agent/created 时调用（可选：提前挂 hook 并在首次模型请求前预置基础可见集）。 */
   onAgentCreated(agent: AgentLike): void {
     if (this.disposed || !this.cfg.enabled) return
     const key = agentKeyOf(agent)
     const entry = this.sessions.ensure(key)
     this.agentRefs.set(key, agent)
     this.attachAgent(entry, agent)
+    const rt = entry.runtime
+    if (rt.observedHostNames === null) {
+      const pre = this.readHostVisibleNames(agent)
+      if (pre) {
+        rt.observedHostNames = new Set(pre)
+        for (const n of pre) rt.seenHostNames.add(n)
+      }
+    }
+    this.primeSessionRestriction(entry, agent)
+  }
+
+  /** 记录施加 restrict 后仍可见的隐藏集合成员（host own/include 注册不受 restrict 约束）。 */
+  private refreshHostExemptNames(
+    entry: SessionEntry,
+    agent: AgentLike,
+    visible: ReadonlySet<string>,
+    allNames: readonly string[],
+  ): void {
+    const names = this.readHostVisibleNames(agent)
+    if (names === null) return
+    for (const n of names) entry.runtime.seenHostNames.add(n)
+    const hidden = new Set(allNames.filter((n) => !visible.has(n)))
+    const exempt = new Set<string>()
+    for (const n of names) {
+      if (hidden.has(n)) exempt.add(n)
+    }
+    entry.runtime.hostExemptNames = exempt
+  }
+
+  /**
+   * v1.21：在 agent/created 时预置首次模型请求的 restrict 可见集。
+   * 宿主 Driver 在 agent/pre-step 之前就完成 ToolStep 捕获，因此只在 pre-step 施加 restrict
+   * 会让每个新会话的第一次请求仍暴露全部工具（单轮问答零收益）。此处按当前池的 base ∪ 内部入口
+   * 与工作空间视图预置首步约束并同步 activeSet/baseSet；首次 pre-step 仍以 steps===0 权威重算。
+   * 任何失败只计数，不影响 agent 创建（由 pre-step 正常重试）。
+   */
+  private primeSessionRestriction(entry: SessionEntry, agent: AgentLike): void {
+    if (
+      this.cfg.unmanagedPolicy === 'pass-through' ||
+      this.effectiveMode() === 'observe-only' ||
+      !this.capabilities.restrict ||
+      this.adapterDegraded
+    )
+      return
+    const rt = entry.runtime
+    if (entry.state.steps > 0 || rt.restrictionActive) return
+    try {
+      let pool = this.pool.current()
+      if (this.poolVersionChecked !== pool.version) pool = this.refreshPoolFromTools()
+      if (pool.names.length === 0) return
+      const scopeNames = this.readHostVisibleNames(agent) ?? []
+      let sourceNames: string[] = []
+      try {
+        sourceNames = this.toolsSource?.().map((d) => d.name) ?? []
+      } catch {
+        // 宿主枚举失败时退回池快照
+      }
+      const allNames = dedupe([
+        ...pool.names,
+        ...pool.overflowNames,
+        ...sourceNames,
+        ...scopeNames,
+        ...rt.seenHostNames,
+      ])
+      if (allNames.length === 0) return
+      const fact = this.readWorkspaceFact(agent)
+      let view: WorkspaceView | null = null
+      try {
+        view = this.workspace.resolveFact(fact.raw, fact.source, {
+          hostId: fact.hostId,
+          sessionId: entry.index,
+          previousKey: rt.boundKey,
+        }).view
+      } catch {
+        view = null
+      }
+      const custom = view !== null && view.mode === 'custom'
+      const base = resolveBase(pool, this.cfg).baseSet
+      const canShow = (n: string): boolean => {
+        if (entry.state.denied.has(n)) return false
+        if (view?.denied.has(n)) return false
+        if (custom && view && !view.allowed.has(n)) return false
+        return true
+      }
+      const visible = new Set<string>()
+      for (const n of dedupe([...base, ...pool.internalNames])) {
+        if (!canShow(n)) continue
+        const rec = pool.byName.get(n)
+        if (rec) {
+          if (!rec.registered) continue
+          if (rec.availability !== null && !rec.availability.available) continue
+          if (
+            this.cfg.unmanagedPolicy === 'deny' &&
+            rec.manifestStatus !== 'managed' &&
+            !pool.internalNames.includes(n)
+          )
+            continue
+        } else if (!pool.internalNames.includes(n)) continue
+        visible.add(n)
+      }
+      const res = this.adapter.applyRestriction(agent.ctx?.tools, visible, allNames)
+      if (!res.ok) {
+        this.metrics.inc('restrict_prime_failed_total')
+        return
+      }
+      this.refreshHostExemptNames(entry, agent, visible, allNames)
+      for (const n of allNames) rt.seenHostNames.add(n)
+      rt.adapterDisposer = res.dispose
+      rt.adapterMode = res.mode
+      rt.restrictionActive = true
+      rt.appliedUniverseKey = this.hostUniverseKey(agent, rt.hostExemptNames, rt.seenHostNames)
+      rt.appliedDenyKey = this.denyKeyOf(visible, allNames)
+      entry.state.adapterMode = res.mode
+      entry.state.baseSet = [...base]
+      entry.state.activeSet = new Set(visible)
+      this.metrics.inc('restrict_primed_total')
+    } catch {
+      this.metrics.inc('restrict_prime_failed_total')
+    }
   }
 
   onAgentDisposed(agent: AgentLike): Promise<void> {
@@ -870,6 +995,7 @@ export class GatewayCore implements ToolGatewayService {
     rt.adapterDisposer = null
     rt.restrictionActive = false
     rt.appliedUniverseKey = null
+    rt.appliedDenyKey = null
     rt.verifyPending = null
   }
 
@@ -981,6 +1107,12 @@ export class GatewayCore implements ToolGatewayService {
       else if (custom && view && !view.allowed.has(name)) code = 'WORKSPACE_SCOPE_BLOCKED'
       else if (pool.internalNames.includes(name)) return { allow: true }
       else if (passThrough && rec.manifestStatus !== 'managed') return { allow: true }
+      else if (
+        this.cfg.unmanagedPolicy !== 'deny' &&
+        entry.runtime.hostExemptNames.has(name) &&
+        !isManualOnly(rec, this.cfg)
+      )
+        return { allow: true }
       else if (state.suspended.has(name)) code = 'SUSPENDED'
       else if (this.cfg.unmanagedPolicy === 'deny' && rec.manifestStatus !== 'managed')
         code = 'UNMANAGED'
@@ -993,6 +1125,10 @@ export class GatewayCore implements ToolGatewayService {
       else if (custom && view && !view.allowed.has(name)) code = 'WORKSPACE_SCOPE_BLOCKED'
       else if (pool.internalNames.includes(name)) return { allow: true }
       else if (passThrough && !rec) return { allow: true }
+      // 宿主 own/include 工具即使不在池快照中也由 DSH 直接向模型广告且不受 restrict 隐藏；
+      // progressive 下放行以免告警可见工具无法调用，deny 策略仍按未纳管阻断。
+      else if (this.cfg.unmanagedPolicy !== 'deny' && entry.runtime.hostExemptNames.has(name))
+        return { allow: true }
       else if (state.suspended.has(name)) code = 'SUSPENDED'
       else code = 'NOT_REGISTERED'
     }
@@ -1094,7 +1230,11 @@ export class GatewayCore implements ToolGatewayService {
     return visible
   }
 
-  private hostUniverseKey(): string {
+  private hostUniverseKey(
+    agent?: AgentLike,
+    exempt?: ReadonlySet<string>,
+    extraSeen?: ReadonlySet<string>,
+  ): string {
     const pool = this.pool.current()
     let sourceNames: string[] = []
     try {
@@ -1102,15 +1242,33 @@ export class GatewayCore implements ToolGatewayService {
     } catch {
       // 宿主工具枚举失败时退回池快照
     }
-    return dedupe([...pool.names, ...pool.overflowNames, ...sourceNames])
+    let scopeNames: string[] = []
+    if (agent) {
+      // v1.21：host-exempt（own/include）工具不受 restrict 约束，其异步出现/消失不应改变全集键，
+      // 否则会触发“重施 restrict → 宿主 tools/change → 重施”回环，导致宿主可见集抖动。
+      scopeNames = this.readHostVisibleNames(agent) ?? []
+    }
+    const extraNames = extraSeen ? [...extraSeen] : []
+    return dedupe([
+      ...pool.names,
+      ...pool.overflowNames,
+      ...sourceNames,
+      ...scopeNames,
+      ...extraNames,
+    ])
+      .filter((n) => !exempt?.has(n))
       .sort(cmpStr)
       .join('\u0000')
+  }
+
+  private denyKeyOf(visible: ReadonlySet<string>, allNames: readonly string[]): string {
+    return buildDenyList(visible, allNames).sort(cmpStr).join('\u0000')
   }
 
   private computeVisible(
     entry: SessionEntry,
     view: WorkspaceView | null,
-  ): { visible: Set<string>; allNames: string[]; universeKey: string } {
+  ): { visible: Set<string>; allNames: string[] } {
     const pool = this.pool.current()
     const visible = this.visibleSetOf(entry.state, view, pool)
     let sourceNames: string[] = []
@@ -1119,14 +1277,33 @@ export class GatewayCore implements ToolGatewayService {
     } catch {
       // 宿主工具枚举失败时退回池快照，保证 applyVisibility 不抛出
     }
-    const allNames = dedupe([...pool.names, ...pool.overflowNames, ...sourceNames])
-    return {
-      visible,
-      allNames,
-      universeKey: dedupe([...allNames])
-        .sort(cmpStr)
-        .join('\u0000'),
+    // v1.21：补入活跃 Agent 作用域工具（如预设或 CUA 动态注册、尚未进入池快照的 web_fetch/cua_run_code）。
+    // 否则 deny 名单缺项会让 progressive/deny 的隐藏集出现可见性泄漏；pass-through 需同步放行未纳管项。
+    const agent = this.agentRefs.get(entry.agentId)
+    const scopeNames = agent ? (this.readHostVisibleNames(agent) ?? []) : []
+    for (const n of scopeNames) entry.runtime.seenHostNames.add(n)
+    const allNames = dedupe([
+      ...pool.names,
+      ...pool.overflowNames,
+      ...sourceNames,
+      ...scopeNames,
+      ...entry.runtime.seenHostNames,
+    ])
+    for (const n of allNames) entry.runtime.seenHostNames.add(n)
+    if (this.cfg.unmanagedPolicy === 'pass-through') {
+      for (const n of scopeNames) {
+        if (pool.internalNames.includes(n)) continue
+        if (entry.state.denied.has(n)) continue
+        if (view?.denied.has(n)) continue
+        if (view?.mode === 'custom' && !view.allowed.has(n)) continue
+        const rec = pool.byName.get(n)
+        if (rec && rec.manifestStatus === 'managed') continue
+        if (rec && rec.availability !== null && !rec.availability.available) continue
+        if (pool.overflowNames.includes(n)) continue
+        visible.add(n)
+      }
     }
+    return { visible, allNames }
   }
 
   private readHostVisibleNames(agent: AgentLike): string[] | null {
@@ -1169,27 +1346,34 @@ export class GatewayCore implements ToolGatewayService {
     const looksGlobal =
       pending.hidden.length > 0 && poolNames.length > 0 && poolNames.every((n) => hostSet.has(n))
     if (looksGlobal) return
-    const leaked = pending.hidden.filter((n) => hostSet.has(n))
-    const missing = pending.expected.filter((n) => !hostSet.has(n))
+    // v1.21：own/include 注册工具不受 restrict 约束，不计为泄漏；只在首次观测到的宿主快照内判定缺失
+    const exempt = rt.hostExemptNames
+    const observed = rt.observedHostNames
+    const leaked = pending.hidden.filter((n) => hostSet.has(n) && !exempt.has(n))
+    const missing = pending.expected.filter(
+      (n) => !hostSet.has(n) && !exempt.has(n) && (observed === null || observed.has(n)),
+    )
     if (leaked.length === 0 && missing.length === 0) {
       rt.mismatchRetries = 0
       return
     }
-    this.metrics.inc('apply_mismatch_total')
-    this.auditLog.push({
-      kind: 'apply_mismatch',
-      actor: 'system',
-      reasonCode: 'GW-E-204',
-      detail: { leaked: leaked.length, missing: missing.length },
-    })
-    rt.mismatchRetries += 1
-    this.disposeAdapter(rt)
-    rt.adapterMode = 'observe-only'
-    entry.state.adapterMode = 'observe-only'
-    if (rt.mismatchRetries > 1) {
-      this.enterDegraded('APPLY_MISMATCH', `leaked=${leaked.length},missing=${missing.length}`)
-    } else {
-      this.metrics.inc('apply_mismatch_retry_total')
+    if (leaked.length > 0 || missing.length > 0) {
+      this.metrics.inc('apply_mismatch_total')
+      this.auditLog.push({
+        kind: 'apply_mismatch',
+        actor: 'system',
+        reasonCode: 'GW-E-204',
+        detail: { leaked: leaked.length, missing: missing.length },
+      })
+      rt.mismatchRetries += 1
+      this.disposeAdapter(rt)
+      rt.adapterMode = 'observe-only'
+      entry.state.adapterMode = 'observe-only'
+      if (rt.mismatchRetries > 1) {
+        this.enterDegraded('APPLY_MISMATCH', `leaked=${leaked.length},missing=${missing.length}`)
+      } else {
+        this.metrics.inc('apply_mismatch_retry_total')
+      }
     }
   }
 
@@ -1215,18 +1399,32 @@ export class GatewayCore implements ToolGatewayService {
       return false
     }
     const rt = entry.runtime
-    const { visible, allNames, universeKey } = this.computeVisible(entry, view)
+    const { visible, allNames } = this.computeVisible(entry, view)
+    const denyKey = this.denyKeyOf(visible, allNames)
+    if (
+      rt.restrictionActive &&
+      rt.adapterMode === 'scope-restrict' &&
+      rt.appliedDenyKey === denyKey &&
+      (denyKey === '' || rt.adapterDisposer !== null)
+    ) {
+      this.refreshHostExemptNames(entry, agent, visible, allNames)
+      rt.appliedUniverseKey = this.hostUniverseKey(agent, rt.hostExemptNames, rt.seenHostNames)
+      return true
+    }
     const res = this.adapter.applyRestriction(agent.ctx?.tools, visible, allNames)
     if (!res.ok) {
       this.degradeProbeFailed(entry)
       return false
     }
+    this.refreshHostExemptNames(entry, agent, visible, allNames)
+    for (const n of allNames) rt.seenHostNames.add(n)
     const attempts = this.probeAttempt + 1
     this.disposeAdapter(rt)
     rt.adapterDisposer = res.dispose
     rt.adapterMode = res.mode
     rt.restrictionActive = true
-    rt.appliedUniverseKey = universeKey
+    rt.appliedUniverseKey = this.hostUniverseKey(agent, rt.hostExemptNames, rt.seenHostNames)
+    rt.appliedDenyKey = denyKey
     entry.state.adapterMode = res.mode
     const hidden = allNames.filter((n) => !visible.has(n) && !NON_DENIABLE.has(n))
     rt.verifyPending =
@@ -1269,14 +1467,35 @@ export class GatewayCore implements ToolGatewayService {
       this.enterDegraded('HOST_CAPABILITY_MISSING', 'restrict-unavailable')
       return false
     }
-    const { visible, allNames, universeKey } = this.computeVisible(entry, view)
+    const { visible, allNames } = this.computeVisible(entry, view)
+    const denyKey = this.denyKeyOf(visible, allNames)
+    if (
+      rt.restrictionActive &&
+      rt.adapterMode === 'scope-restrict' &&
+      rt.appliedDenyKey === denyKey &&
+      (denyKey === '' || rt.adapterDisposer !== null)
+    ) {
+      // v1.21：deny 集未变（例如宿主/池因 restrict 反馈产生可见性抖动）时不重复调用宿主 restrict，
+      // 避免再次触发 tools/change 形成回环；只刷新只读快照与全集键。
+      this.refreshHostExemptNames(entry, agent, visible, allNames)
+      rt.appliedUniverseKey = this.hostUniverseKey(agent, rt.hostExemptNames, rt.seenHostNames)
+      if (rt.verifyPending === null && allNames.length > 0) {
+        const hidden = buildDenyList(visible, allNames)
+        rt.verifyPending =
+          hidden.length > 0 ? { expected: [...visible].sort(), hidden: [...hidden].sort() } : null
+      }
+      return true
+    }
     const res = this.adapter.applyRestriction(agent.ctx?.tools, visible, allNames)
     if (res.ok) {
       this.disposeAdapter(rt)
+      this.refreshHostExemptNames(entry, agent, visible, allNames)
+      for (const n of allNames) rt.seenHostNames.add(n)
       rt.adapterDisposer = res.dispose
       rt.adapterMode = res.mode
       rt.restrictionActive = true
-      rt.appliedUniverseKey = universeKey
+      rt.appliedUniverseKey = this.hostUniverseKey(agent, rt.hostExemptNames, rt.seenHostNames)
+      rt.appliedDenyKey = denyKey
       entry.state.adapterMode = res.mode
       const hidden = allNames.filter((n) => !visible.has(n) && !NON_DENIABLE.has(n))
       rt.verifyPending =

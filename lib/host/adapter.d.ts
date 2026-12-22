@@ -64,6 +64,8 @@ export interface RestrictResult {
     hiddenCount?: number;
     reason?: string;
 }
+/** v1.21：计算与 adapter 一致的 deny 列表（去重、排除不可 deny 的保留名），供幂等比较复用。 */
+export declare function buildDenyList(visible: ReadonlySet<string>, allNames: readonly string[]): string[];
 /** 网关隐藏调用拒绝的结构化错误名（ToolErrorInfo.name；code 为 BlockCode）。 */
 export declare const HIDDEN_TOOL_ERROR_NAME = "GatewayHiddenToolError";
 /**

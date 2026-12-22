@@ -9,6 +9,14 @@ export interface SessionRuntime {
     restrictionActive: boolean;
     /** v1.20：最近一次成功 restrict 时的宿主工具全集指纹；全集变化时立即重施约束，封堵新工具旁路。 */
     appliedUniverseKey: string | null;
+    /** v1.21：宿主在首次 restrict 前向该 Agent 暴露的可见工具名快照（用于 E-03 差异判定）。 */
+    observedHostNames: Set<string> | null;
+    /** v1.21：施加 restrict 后仍可见的宿主作用域/自有工具（own 或 include 注册，不受 deny 约束）。 */
+    hostExemptNames: Set<string>;
+    /** v1.21：本会话曾观测到的宿主/池工具名并集，避免池因 restrict 可见性抖动时 deny 名单丢失工具。 */
+    seenHostNames: Set<string>;
+    /** v1.21：最近一次成功施加的 deny 列表排序键，用于跳过等价的重复 restrict（防止 tools/change 回环）。 */
+    appliedDenyKey: string | null;
     hookDisposers: Array<() => void>;
     /** 最近一次 apply 的期望集合与待校验信息（下一步校验宿主可见集，E-03）。 */
     verifyPending: {

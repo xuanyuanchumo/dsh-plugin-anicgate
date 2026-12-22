@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-anicgate",
-  "version": "1.20.0",
+  "version": "1.21.0",
   "description": "DSH single-package plugin: workspace-scoped minimal tool sets with progressive disclosure, dynamic filtering, cache-first tool visibility control, persistent config hot-reload, host workspace sync, plugin-grouped tool pool, audit query/export, and a bundled operations panel.",
   "keywords": [
     "cache-first",
@@ -71,6 +71,7 @@
     "release:check": "node scripts/check-release.mjs",
     "selfcheck": "node scripts/selfcheck.mjs",
     "verify:real": "node scripts/verify-real.mjs",
+    "eval:ab": "node scripts/eval-ab.mjs",
     "e2e:sandbox": "node scripts/e2e-sandbox.mjs",
     "gate": "pnpm run check && pnpm run compat:check && pnpm run selfcheck && pnpm run typecheck && pnpm run test:coverage && pnpm run build && pnpm run pack:check && pnpm run docs:check && pnpm run release:check"
   },
