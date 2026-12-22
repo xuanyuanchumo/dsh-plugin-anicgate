@@ -217,8 +217,8 @@ describe('pre-step / workspace scenario A,B with a,b,c,d plugins', () => {
 
     // 状态 / 解释
     const status = core.status('A2')
-    expect(status.gateway.version).toBe('1.20.0')
-    expect(status.gateway.apiVersion).toBe('1.20.0')
+    expect(status.gateway.version).toBe('1.21.0')
+    expect(status.gateway.apiVersion).toBe('1.21.0')
     expect(status.pool.total).toBe(6)
     expect(status.pool.managed).toBe(6)
     expect(status.session?.workspace).toMatchObject({

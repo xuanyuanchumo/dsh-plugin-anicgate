@@ -61,7 +61,7 @@ export declare function extractMessageText(messages: unknown): {
  * 不依赖 Cordis 运行时（index.ts 负责事件接入），可脱离宿主在测试中驱动。
  */
 export declare class GatewayCore implements ToolGatewayService {
-    readonly apiVersion = "1.20.0";
+    readonly apiVersion = "1.21.0";
     private cfg;
     readonly auditLog: AuditLog;
     readonly metrics: Metrics;
@@ -150,8 +150,18 @@ export declare class GatewayCore implements ToolGatewayService {
     private sweepPending;
     onPreStep(agent: AgentLike, payload?: Record<string, unknown>): Promise<void>;
     private runPreStep;
-    /** 由 index.ts 在 agent/created 时调用（可选：提前挂 hook）。 */
+    /** 由 index.ts 在 agent/created 时调用（可选：提前挂 hook 并在首次模型请求前预置基础可见集）。 */
     onAgentCreated(agent: AgentLike): void;
+    /** 记录施加 restrict 后仍可见的隐藏集合成员（host own/include 注册不受 restrict 约束）。 */
+    private refreshHostExemptNames;
+    /**
+     * v1.21：在 agent/created 时预置首次模型请求的 restrict 可见集。
+     * 宿主 Driver 在 agent/pre-step 之前就完成 ToolStep 捕获，因此只在 pre-step 施加 restrict
+     * 会让每个新会话的第一次请求仍暴露全部工具（单轮问答零收益）。此处按当前池的 base ∪ 内部入口
+     * 与工作空间视图预置首步约束并同步 activeSet/baseSet；首次 pre-step 仍以 steps===0 权威重算。
+     * 任何失败只计数，不影响 agent 创建（由 pre-step 正常重试）。
+     */
+    private primeSessionRestriction;
     onAgentDisposed(agent: AgentLike): Promise<void>;
     private runAgentDisposed;
     /**
@@ -173,6 +183,7 @@ export declare class GatewayCore implements ToolGatewayService {
     private visibleCall;
     private visibleSetOf;
     private hostUniverseKey;
+    private denyKeyOf;
     private computeVisible;
     private readHostVisibleNames;
     /** E-03：校验上一步 restrict 效果；不匹配先重试一次，再次不匹配进入降级并等待半开探测。 */

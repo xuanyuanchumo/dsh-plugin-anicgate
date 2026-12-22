@@ -1,0 +1,12 @@
+{
+  "name": "dsh-anicgate-eval-probe",
+  "version": "1.0.0",
+  "description": "Isolated A/B evaluation probe for dsh-plugin-anicgate: deterministic fake LLM adapter, synthetic echo tool, and real DSH agent-loop driver.",
+  "type": "module",
+  "main": "index.js",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

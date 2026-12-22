@@ -74,6 +74,18 @@ export interface RestrictResult {
 
 const NON_DENIABLE = new Set(['run_code'])
 
+/** v1.21：计算与 adapter 一致的 deny 列表（去重、排除不可 deny 的保留名），供幂等比较复用。 */
+export function buildDenyList(visible: ReadonlySet<string>, allNames: readonly string[]): string[] {
+  const deny: string[] = []
+  const seen = new Set<string>()
+  for (const name of allNames) {
+    if (seen.has(name)) continue
+    seen.add(name)
+    if (!visible.has(name) && !NON_DENIABLE.has(name)) deny.push(name)
+  }
+  return deny
+}
+
 /** 网关隐藏调用拒绝的结构化错误名（ToolErrorInfo.name；code 为 BlockCode）。 */
 export const HIDDEN_TOOL_ERROR_NAME = 'GatewayHiddenToolError'
 
@@ -100,13 +112,7 @@ export class HostAdapter {
     if (!scopeTools || typeof scopeTools.restrict !== 'function') {
       return { ok: false, dispose: null, mode: 'observe-only', reason: 'restrict-unavailable' }
     }
-    const deny: string[] = []
-    const seen = new Set<string>()
-    for (const name of allNames) {
-      if (seen.has(name)) continue
-      seen.add(name)
-      if (!visible.has(name) && !NON_DENIABLE.has(name)) deny.push(name)
-    }
+    const deny = buildDenyList(visible, allNames)
     if (deny.length === 0)
       return { ok: true, dispose: null, mode: 'scope-restrict', hiddenCount: 0 }
     try {

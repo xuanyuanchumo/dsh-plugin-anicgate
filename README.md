@@ -2,7 +2,7 @@
 
 > 单包 DSH 插件：**工作空间最小工具集 + 渐进披露 + 动态筛选 + 缓存优先**，并内置只读优先的 React 运维面板与宿主侧 HTTP 桥。
 >
-> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查，并以真实 DSH 0.3.0-rc.4 随包官方文档补齐 0.3 API 契约；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7～v1.20 已在真实 DSH 0.3.0-rc.4 桌面宿主完成沙箱与真机验证。
+> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查，并以真实 DSH 0.3.0-rc.4 随包官方文档补齐 0.3 API 契约；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7～v1.21 已在真实 DSH 0.3.0-rc.4 桌面宿主完成沙箱与真机验证。
 
 ## 特性
 
@@ -15,6 +15,15 @@
 - **审计服务端闭环**：`/audit/query` 提供 kind/tool/actor/workspace/reasonCode/q/时间范围过滤、排序、分页、统计与分面；`/audit/export` 支持 JSON/CSV（≤5000 条、truncated 标记、RFC 4180 转义与公式注入防护）；面板提供统计卡、筛选、事件详情与导出下载。
 - **运维面板**：六标签（Overview / Workspaces / Pool / Session / Audit / Config），支持策略矩阵、预览、乐观锁保存（`If-Match`）、审计与只读解释；面板失败仅丢 UI，不影响网关策略。`.tg-root` 为独立纵向滚动容器（适配宿主固定视口高度，长内容不被裁切）；工具池/审计统一客户端分页（默认 20 条/页，可选 20/50/100，页码窗口 + 首末页 + 摘要，搜索/筛选/改页大小自动回第 1 页）；表格最小宽度 720px，窄屏在容器内横向滚动且可聚焦，长详情换行并保留 `title` 全文；总览五卡片快捷入口、工具池↔审计按工具预筛选、会话/工作空间互跳与无会话一键绑定。样式经宿主 `ModuleLoader meta.stylesheets` 安装并只使用官方语义 token（明暗主题自适应、0.5px 中性描边、hover 媒体守卫、减动效与移动端触控尺寸）；语言切换即时重渲染；插件管理页展示 `locale/en.json`、`locale/zh.json` 与 36×36 透明底 `icon.svg`。
 - **安全边界**：HTTP 桥仅本机回环 + 同源 + 桌面标记校验（加密 socket 默认端口感知与严格 JSON Content-Type）；写路由令牌桶限流；请求体上限、超时、统一错误码信封与可选字段路径 `errors`；`bridge.enabled=false` 热禁用即时 503；工作空间存储 1 MiB/128 档案硬上限、`lstat` 拒绝符号链接与非普通文件、POSIX `0700/0600` 权限；GET 304 在途缓存失效时无条件重取（v1.11）；词表超量/非法键/控制字符拒绝（v1.12）；配置/工作空间热更新保留有效视图、`frozenView` 延迟放宽与每步重算超预算（v1.13）；隐藏调用统一返回结构化 `ToolErrorInfo`（`name=GatewayHiddenToolError` + `code`），宿主事件监听器全量防抛（v1.14）。
+
+## v1.21 安装对比评估与首步渐进披露摘要
+
+v1.21（`feature/DSH-31-install-ab-eval`，`API_VERSION` 升至 `1.21.0`）在真实 DSH 0.3.0-rc.4 宿主中建立可复现的“安装 vs 未安装”三臂 A/B 评估台，并修复评估暴露的渐进披露与宿主作用域缺口；`engines.dsh` 仍为 `>=0.2.3-alpha.2` 且不设上界：
+
+- **评估台与场景**：`eval/probe-plugin/`（零宿主包 import 探针 + 合成工具 + 确定性假 LLM adapter）与 `scripts/eval-ab.mjs`（`pnpm run eval:ab`）；每次 run 新建隔离 `DSH_HOME`/profile，按 `baseline`（未安装）/`progressive`（安装默认）/`pass-through`（安装显式关闭）三臂与 `minimal`/`realistic`（8 个真实第三方插件）两集运行四轮 exposure、中性提示 `adaptive-task` 与 `direct-call-guard`；token 同时以启发式与真实 `tiktoken cl100k_base` 统计，输出 raw/summary 并自动断言。
+- **真实对比结果（3 次重复中位数）**：`minimal` 首请求工具 `35→8`（-77.1%）、schema `cl100k_base` `7926→1820`（-77.0%）、首请求总 token `31071→13899`（-55.3%），稳态 7 工具 / `cl100k` `1765`；`realistic` 首请求工具 `83→10`（-88.0%）、`cl100k` `16785→2447`（-85.4%）、总 token `69621→33879`（-51.3%），稳态 8 工具 / `cl100k` `2326`；显式 `pass-through` 与 baseline 基本一致（`minimal` 35/7926/31071，`realistic` 84/16850/69875，差异仅来自宿主异步工具就绪），证明收益来自 progressive 策略而非安装本身。工作流请求 `2→4`，工作流工具 token 累计（启发式）`minimal` `21944→10418`（-52.5%）、`realistic` `41930→12609`（-69.9%）；未激活直调执行 `guardEcho`：baseline/pass=1、progressive=0。完整矩阵 **156/156** 检查通过，3 次运行第 3–4 轮稳态指纹均稳定。
+- **评估驱动修复**：`primeSessionRestriction` 在 `agent/created`（preset 挂载完成、首步捕获前）同步施加 restrict 并同步 `baseSet/activeSet`（首请求即缩减，失败只计数不抛错）；`hostExemptNames` 识别宿主 own 层工具（如 `cua_run_code`）并在 progressive 守卫放行、`observedHostNames` 使 E-03 仅对首次观测快照判缺失；`seenHostNames` 累积历史全集、`appliedDenyKey` 幂等跳过相同 deny、`hostUniverseKey` 过滤 exempt，消除 `web_fetch` 异步就绪引发的 `tools/change`→重施 deny 反馈回环与约 2 秒周期震荡。`web_fetch` 等继承层 include 工具在 pre-step 后隐藏，`deny` 策略对未纳管工具的阻断不变。
+- **质量与验证（先沙箱后真机）**：18 个测试文件 225 条单测通过（新增 `test/v121.test.ts` 5 条）；覆盖率 Stmts 90.66% / Branch 83.91% / Funcs 92.75% / Lines 94.39%；`pnpm run gate` 全绿（130 文件格式、85 文件 lint 0 warning、26 篇 docs 0 warning、51 个发布闭包文件并重算 `SHA256SUMS`）；先沙箱 `e2e:sandbox` **35/35**（`policy=progressive baseTokens=1296 saved=11103`），后真机 `verify:real` **34/34**（`1.21.0/1.21.0`、`degraded=false`、`baseTokens=1119`、`saved=11342`、工具池 38、`self.version=1.21.0 tools=2`）；`client.js` 299.3 KB（≤320 KB）；新增 17 号评估报告并纳入 manifest，26 篇文档同步 v1.21。
 
 ## v1.20 渐进式披露与按需发现摘要
 

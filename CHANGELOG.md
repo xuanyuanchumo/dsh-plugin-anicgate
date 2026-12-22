@@ -2,6 +2,45 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.21.0] - 2026-12-22
+
+v1.21 评估驱动迭代（`feature/DSH-31-install-ab-eval`）：构建可复现的真实 DSH 宿主 A/B 评估台（未安装基线 / 安装并默认 progressive / 安装并显式 pass-through），量化工具暴露、schema token、发现/激活闭环、隐藏调用拦截与时延；修复评估暴露的三个核心缺口——首请求因 `agent/created` 未预置 restrict 仍暴露全量工具，宿主自有层工具（如 `cua_run_code`）未识别导致守卫/E-03 误判，以及受限回读集合导致的 `tools/change` → 重施 deny → 再采集反馈回环——并消除 `web_fetch` 异步就绪造成的可见性震荡。`engines.dsh` 仍为 `>=0.2.3-alpha.2` 且不设上界。
+
+### Added
+
+- **真实宿主 A/B 评估台**：`eval/probe-plugin/`（零宿主包 import 的隔离探针：合成 `anic_eval_echo`/`anic_eval_read` 工具 + 确定性假 LLM adapter + 按 `agentPresets.resolve/mount` 挂载默认 `standard` preset 驱动真实 `ctx.agents` 会话）与 `scripts/eval-ab.mjs`（`pnpm run eval:ab`）。每次 run 使用独立临时 `DSH_HOME` 与临时 profile；`minimal` 集与 `realistic` 集（自动探测并链接本机真实 8 个第三方插件）；输出 raw JSON、`summary.json`、`summary.md`；token 同时报告网关启发式与真实 `tiktoken cl100k_base`。
+- **评估场景与断言**：四轮 exposure（首请求指标 + 第 3–4 轮稳态指纹）、`adaptive-task`（中性提示经 `gateway_tools search/activate` 发现并执行隐藏工具）、`direct-call-guard`（假模型强调未激活工具验证拦截）；完整矩阵 `minimal,realistic × baseline,progressive,pass-through × 3 runs` 共 `156/156` 条检查全部通过。
+- **v1.21 回归测试**：新增 `test/v121.test.ts` 5 条，覆盖 `agent/created` 同步预置基础 restrict、pass-through 作用域工具保留可见、等 deny 幂等跳过与池收缩 deny 保持、E-03 校验忽略宿主豁免与未观测工具、历史作用域工具抖动不触发全集键变化。
+- **评估报告文档**：新增网关端规范 `17-安装对比评估报告.md`，记录实验设计、可复现命令、真实宿主数据、边界与结论。
+
+### Changed
+
+- **首步可见性预置（`GatewayCore.primeSessionRestriction`）**：`agent/created` 时同步按当前池 base ∪ 内部入口与工作空间视图调用 `restrict` 并同步 `activeSet`/`baseSet`，使新会话第一次模型请求即处于渐进披露可见集；失败仅计数不抛错，首步 pre-step 仍为权威重算。pass-through 与 observe-only 不预置。
+- **宿主作用域/自有层工具口径**：`computeVisible`/`hostUniverseKey` 合并活跃 Agent 的 `ctx.tools.getAll()` 名称；`refreshHostExemptNames` 记录施加 deny 后仍可见的 own/include 工具并在 progressive 下守卫放行（用户/工作空间禁止与 manual 仍生效，`deny` 策略仍阻断未纳管）；pass-through 将作用域内未纳管工具加入可见集以避免被新 deny 误隐藏。
+- **E-03 校验保守化**：`SessionRuntime` 新增 `observedHostNames` 与 `hostExemptNames`；仅对首次观测到的宿主可见快照判定缺失、只对非豁免隐藏项判定泄漏，消除宿主自有层/未注册池项导致的每步 `apply_mismatch` 重试。
+- **restrict 幂等与防回环**：`SessionRuntime` 新增 `seenHostNames` 与 `appliedDenyKey`；`computeVisible` 将历史已观测宿主/池工具名并入全集，避免工具池因 restrict 后可见性收缩丢失工具导致 deny 抖动；`applyVisibility` 在 deny 列表等价时跳过重复调用宿主 `restrict`（只刷新只读快照与全集键）。`hostUniverseKey` 排除 host-exempt 名，阻断“重施 restrict → tools/change → 收集池 → 重施”的反馈环。
+- **文档与版本**：`package.json`/`dsh-plugin.json`/`API_VERSION`/`VERSION`/`EXPECTED_VERSION` 升至 `1.21.0`；25 篇既有文档与清单同步 `v1.21` 并新增评估报告（共 26 篇）。
+
+### Fixed
+
+- **首请求渐进披露失效**：DSH agent loop 在 `agent/pre-step` 前已 `ToolStep.capture`，旧实现只在 pre-step 施加 restrict，导致每个新会话首请求仍暴露全量工具（真实 minimal 35 工具 / realistic 83 工具）；预置后首请求即降至基础集（minimal 8 / realistic 10→稳态 8），单轮问答也获得 token 收益。
+- **宿主可见但被网关误拦截**：宿主 own 层工具（如 `cua_run_code`）此前未识别为 host-exempt，progressive 下被 guard/E-03 误判；现记录为 `hostExemptNames` 并放行（宿主可见的 `include` 继承层工具如 `web_fetch` 仍由 pre-step 补入 deny 隐藏），同时补充回归测试。
+- **真实宿主验证脚本版本同步**：`scripts/verify-real.mjs` 断言与 `test/core.test.ts` 版本断言更新至 `1.21.0`。
+- **restrict 反馈回环导致宿主可见工具抖动**：真实宿主评估中发现工具池采集活跃 Agent 作用域可见性时，隐藏 `web_fetch` 会使池短暂丢失该工具，继而触发 `onHostToolsChanged` 以不含它的 deny 重施，宿主 `tools/change` 再触发采集形成每步震荡；通过 `seenHostNames` + `appliedDenyKey` 幂等 + 全集键排除 host-exempt 修复，实测 `minimal/progressive` 4 轮请求稳态指纹稳定（`stable=true`）。
+
+### Security
+
+- **作用域默认拒绝不被削弱**：新 deny 全集包含 Agent 作用域工具；用户显式 `deny`、工作空间禁用/范围外与 `manualOnly` 优先于 host-exempt 放行；`deny` 策略继续阻断未纳管工具。
+- **评估隔离**：探针与 A/B 脚本只在临时 `DSH_HOME`/临时 profile 运行，不写用户真实 `~/.dsh`；探针零宿主包 import，假模型确定性响应、不访问网络与用户文件。
+- **fail-soft**：预置与豁免采集异常被吞并计数（`restrict_prime_failed_total`），不阻断 `agent/created`；池为空或宿主缺少 `restrict` 时安全降级。
+
+### Verification
+
+- 单测：18 个测试文件 225 条全部通过（含 `test/v121.test.ts` 5 条）；覆盖率 Stmts 90.66% / Branch 83.91% / Funcs 92.75% / Lines 94.39%。
+- `pnpm run gate` 全绿：130 文件格式通过、85 文件 lint 0 error/0 warning、`compat:check`（floor `>=0.2.3-alpha.2` 无上界）、`selfcheck` 22 项、双 tsconfig typecheck、build、`pack:check` 6 组、`docs:check` 26 篇 0 warning、`release:check` 51 个闭包文件并重算 `SHA256SUMS`；`lib/index.js` 351.05 KB、`client.js` 299.3 KB（≤320 KB）。
+- 先沙箱后真机：沙箱 `pnpm run e2e:sandbox` **35/35**（默认 progressive、`baseTokens=1296`、`saved=11103`、动态目录 18 插件/1 已安装、配置持久化/热重载/重启保持）；真机 `pnpm run verify:real` **34/34**（DSH 0.3.0-rc.4、`1.21.0/1.21.0`、`degraded=false`、`baseTokens=1119`、`saved=11342`、工具池 38、`self={origin:'installed',version:'1.21.0',tools:2}`、`/pool/plugins total=244 installed=1`、`/workspaces {supported:true,synced:0}`）。
+- 真实宿主安装 A/B 评估（`minimal,realistic × baseline,progressive,pass-through × 3 runs`，`156/156` 检查通过）：`minimal` 首请求工具 35/8/35、`cl100k` 7926/1820/7926（progressive -77.0%）、请求总 token 31071/13899/31071（-55.3%）、稳态 35/7/35 工具（`cl100k` 7926/1765/7926）、工作流请求 2/4/2、工作流工具 token 累计（启发式）21944/10418/21944（-52.5%）；`realistic` 首请求 83/10/84、`cl100k` 16785/2447/16850（-85.4%）、请求总 token 69621/33879/69875（-51.3%）、稳态 83/8/84 工具（`cl100k` 16785/2326/16850）、工作流请求 2/4/2、工具 token 累计 41930/12609/41930（-69.9%）；3 次运行第 3–4 轮稳态指纹全部稳定，工作流全部成功，progressive 搜索命中/激活接受均 3/3，`guardEcho` baseline/pass=1、progressive=0；结果与复现命令见 `docs/网关端规范/17-安装对比评估报告.md`。
+
 ## [1.20.0] - 2026-12-22
 
 v1.20 功能迭代（`feature/DSH-30-v120-progressive-disclosure`）：围绕本插件“动态获取 DSH 宿主工具、按需加载、渐进式披露（减少无用工具注入的 token 浪费）”的核心定位，将 `unmanagedPolicy` 默认值切换为 `progressive`，为无 manifest 的真实宿主工具补齐动态推断、autoBase 只读核心与 `gateway_tools` 搜索/激活闭环；统一 camelCase 工具名契约、宿主工具变化重施 restrict、token 节省观测与界面展示；`engines.dsh` 仍为 `>=0.2.3-alpha.2` 且不设上界，新增宿主能力均可选、fail-soft。

@@ -1,0 +1,4 @@
+# Evaluation probe bundle layer: inserted only into isolated temporary profiles.
+- insert:
+    - id: dsh-anicgate-eval-probe
+      name: dsh-anicgate-eval-probe
