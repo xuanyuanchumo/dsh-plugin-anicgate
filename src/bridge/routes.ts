@@ -1,5 +1,5 @@
 /**
- * 面板 HTTP 桥：18 条逻辑路由（11 条 exact + 1 条 workspaces 前缀分发 6 条子路由 + config 的 GET/PUT 共用 exact）。
+ * 面板 HTTP 桥：19 条逻辑路由（12 条 exact 注册 + 1 条 workspaces 前缀分发；config 的 GET/PUT 共用 exact）。
  * 路由注册强制单对象签名 `webServer.register({ kind, path, handler })`；仅当宿主提供 webServer 时注册。
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -365,6 +365,19 @@ function buildExactGroups(): ExactGroup[] {
       },
     },
     {
+      path: p('/pool/plugins'),
+      methods: {
+        GET: {
+          write: false,
+          handle: ({ service, url }) => {
+            if (typeof service.poolPlugins !== 'function') throw new BridgeError('GW-E-604', 503)
+            const agentId = resolveSession(service, sessionQuery(url))
+            return { data: service.poolPlugins(agentId) }
+          },
+        },
+      },
+    },
+    {
       path: p('/pool'),
       methods: {
         GET: {
@@ -536,7 +549,7 @@ function buildExactGroups(): ExactGroup[] {
 const EXACT_GROUPS: readonly ExactGroup[] = buildExactGroups()
 const EXACT_BY_PATH = new Map<string, ExactGroup>(EXACT_GROUPS.map((g) => [g.path, g]))
 
-/** v1.17：全部对外路由注册清单：11 条 exact + 1 条 workspaces 前缀（覆盖 7 条子路由与列表，共 18 条逻辑路由）。 */
+/** v1.19：全部对外路由注册清单：12 条 exact 注册 + 1 条 workspaces 前缀（共 19 条逻辑路由）。 */
 export function bridgeRoutes(
   handle: (req: IncomingMessage, res: ServerResponse) => Promise<void>,
 ): WebRoute[] {

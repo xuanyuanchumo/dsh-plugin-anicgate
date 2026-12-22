@@ -1,8 +1,9 @@
-import type { AuditEvent, AuditExportResult, AuditQuery, AuditQueryResult, GatewayStatus, HostWorkspaceSyncInfo, ManualResult, PoolEntry, ToolExplain, ToolGatewayService, ToolManifest, WorkspaceDetail, WorkspacePatch, WorkspaceResolved, WorkspaceResult, WorkspaceSummary } from '../contracts.js';
+import type { AuditEvent, AuditExportResult, AuditQuery, AuditQueryResult, GatewayStatus, HostWorkspaceSyncInfo, ManualResult, PoolEntry, PoolPluginsEnvelope, ToolExplain, ToolGatewayService, ToolManifest, WorkspaceDetail, WorkspacePatch, WorkspaceResolved, WorkspaceResult, WorkspaceSummary } from '../contracts.js';
 import { type Config } from '../config.js';
 import type { HostCapabilities, HostAdapter, ToolsScopeFace } from '../host/adapter.js';
 import type { EventSubscribe } from '../host/adapter.js';
 import type { HostWorkspaceSource } from '../host/workspace-source.js';
+import { type HostPluginCatalog } from '../host/plugin-catalog.js';
 import { AuditLog } from '../metrics/audit.js';
 import { Metrics } from '../metrics/metrics.js';
 import type { Decision, PoolSnapshot, SessionState } from '../model/types.js';
@@ -60,7 +61,7 @@ export declare function extractMessageText(messages: unknown): {
  * 不依赖 Cordis 运行时（index.ts 负责事件接入），可脱离宿主在测试中驱动。
  */
 export declare class GatewayCore implements ToolGatewayService {
-    readonly apiVersion = "1.18.0";
+    readonly apiVersion = "1.19.0";
     private cfg;
     readonly auditLog: AuditLog;
     readonly metrics: Metrics;
@@ -78,6 +79,8 @@ export declare class GatewayCore implements ToolGatewayService {
     private readonly agentRefs;
     private readonly lastDecisions;
     private readonly views;
+    /** v1.19：宿主已安装插件目录（由 index.ts 从 pluginInventory/bundles/loader 动态采集）。 */
+    private hostPluginCatalog;
     private configRevision;
     private poolVersionChecked;
     /** v1.13：未观测到 tools/change 时的每步快照轮询兜底（GW-FR-001 / 12 A1，50 ms 节流）。 */
@@ -202,6 +205,13 @@ export declare class GatewayCore implements ToolGatewayService {
     status(agentId?: string): GatewayStatus;
     /** 面板工具池列表（pool + 会话状态视图）。 */
     poolEntries(agentId?: string): PoolEntry[];
+    /**
+     * v1.19：更新宿主插件目录快照（只读替换；不重置工具池或会话状态）。
+     * index.ts 在初始化、tools/change 与插件清单变更事件后调用。
+     */
+    setHostPluginCatalog(catalog: HostPluginCatalog | null | undefined): void;
+    /** 面板工具池插件目录：宿主已安装插件元数据 + 当前工具池分组计数（v1.19）。 */
+    poolPlugins(agentId?: string): PoolPluginsEnvelope;
     /** 会话短索引 → agentId（HTTP 桥内部用）。 */
     agentIdOfSessionIndex(index: string): string | null;
     /** 面板审计列表（最新在前；kind 前缀过滤）。 */

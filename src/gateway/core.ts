@@ -8,6 +8,8 @@ import type {
   HostWorkspaceSyncInfo,
   ManualResult,
   PoolEntry,
+  PoolPluginInfo,
+  PoolPluginsEnvelope,
   ToolExplain,
   ToolGatewayService,
   ToolManifest,
@@ -29,6 +31,11 @@ import type {
 import type { EventSubscribe } from '../host/adapter.js'
 import { HostAdapter as DefaultAdapter } from '../host/adapter.js'
 import type { HostWorkspaceSource } from '../host/workspace-source.js'
+import {
+  emptyHostPluginCatalog,
+  sanitizeHostPluginCatalog,
+  type HostPluginCatalog,
+} from '../host/plugin-catalog.js'
 import { AuditLog } from '../metrics/audit.js'
 import { Metrics } from '../metrics/metrics.js'
 import type { Decision, PoolSnapshot, SessionState, StepContext } from '../model/types.js'
@@ -43,7 +50,7 @@ import { hashKey, sessionHash } from '../workspace/usage.js'
 import { mergeDeferredWorkspaceView } from '../workspace/view.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.18.0'
+const VERSION = '1.19.0'
 const HINT_CAP = 16
 const PROBE_BASE_MS = 60_000
 const PROBE_MAX_MS = 600_000
@@ -197,6 +204,8 @@ export class GatewayCore implements ToolGatewayService {
   private readonly agentRefs = new Map<string, AgentLike>()
   private readonly lastDecisions = new Map<string, Decision>()
   private readonly views = new Map<string, WorkspaceView>()
+  /** v1.19：宿主已安装插件目录（由 index.ts 从 pluginInventory/bundles/loader 动态采集）。 */
+  private hostPluginCatalog: HostPluginCatalog = emptyHostPluginCatalog()
   private configRevision = 1
   private poolVersionChecked = -1
   /** v1.13：未观测到 tools/change 时的每步快照轮询兜底（GW-FR-001 / 12 A1，50 ms 节流）。 */
@@ -1713,6 +1722,85 @@ export class GatewayCore implements ToolGatewayService {
       if (rec.availability?.reasonCode) item.reasonCode = rec.availability.reasonCode
       return item
     })
+  }
+
+  /**
+   * v1.19：更新宿主插件目录快照（只读替换；不重置工具池或会话状态）。
+   * index.ts 在初始化、tools/change 与插件清单变更事件后调用。
+   */
+  setHostPluginCatalog(catalog: HostPluginCatalog | null | undefined): void {
+    if (this.disposed) return
+    this.hostPluginCatalog = sanitizeHostPluginCatalog(catalog)
+  }
+
+  /** 面板工具池插件目录：宿主已安装插件元数据 + 当前工具池分组计数（v1.19）。 */
+  poolPlugins(agentId?: string): PoolPluginsEnvelope {
+    const entries = this.poolEntries(agentId)
+    const counts = new Map<string, { total: number; available: number; managed: number }>()
+    let unownedCount = 0
+    for (const entry of entries) {
+      if (typeof entry.pluginId !== 'string' || entry.pluginId.length === 0) {
+        unownedCount += 1
+        continue
+      }
+      const current = counts.get(entry.pluginId) ?? { total: 0, available: 0, managed: 0 }
+      current.total += 1
+      if (entry.available) current.available += 1
+      if (entry.managed) current.managed += 1
+      counts.set(entry.pluginId, current)
+    }
+    const catalog = this.hostPluginCatalog
+    const byId = new Map<string, PoolPluginInfo>()
+    for (const record of catalog.plugins) {
+      const count = counts.get(record.pluginId)
+      // 仅返回当前工具池有工具的插件，以及宿主已安装的第三方插件（即使暂未提供工具）。
+      if (!count && !record.installed) continue
+      const info: PoolPluginInfo = {
+        pluginId: record.pluginId,
+        title: record.title ?? { en: record.pluginId },
+        enabled: record.enabled !== false,
+        phase: record.phase ?? null,
+        origin: record.origin ?? 'runtime',
+        installed: record.installed === true,
+        toolCount: count?.total ?? 0,
+        availableCount: count?.available ?? 0,
+        managedCount: count?.managed ?? 0,
+      }
+      if (record.description) info.description = record.description
+      if (record.version) info.version = record.version
+      if (record.icon) info.icon = record.icon
+      if (Array.isArray(record.presets) && record.presets.length > 0)
+        info.presets = record.presets.slice(0, 8)
+      byId.set(record.pluginId, info)
+    }
+    for (const [pluginId, count] of counts) {
+      if (byId.has(pluginId)) continue
+      // 宿主未暴露插件清单或清单缺少该插件时的合成条目：保证分组/筛选仍可用。
+      byId.set(pluginId, {
+        pluginId,
+        title: { en: pluginId },
+        enabled: true,
+        phase: null,
+        origin: 'runtime',
+        installed: false,
+        toolCount: count.total,
+        availableCount: count.available,
+        managedCount: count.managed,
+      })
+    }
+    const plugins = [...byId.values()].sort((a, b) =>
+      a.pluginId < b.pluginId ? -1 : a.pluginId > b.pluginId ? 1 : 0,
+    )
+    return {
+      supported: catalog.supported === true,
+      sources: catalog.sources.slice(),
+      capturedAt: catalog.capturedAt,
+      hostPluginTotal: catalog.totalHostPlugins,
+      hostPluginActive: catalog.activeHostPlugins,
+      hostPluginInstalled: catalog.installedHostPlugins,
+      unownedCount,
+      plugins,
+    }
   }
 
   /** 会话短索引 → agentId（HTTP 桥内部用）。 */

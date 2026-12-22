@@ -2,6 +2,41 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.19.0] - 2026-12-22
+
+v1.19 功能迭代（`feature/DSH-29-v119-dynamic-plugin-pool`）：工具池改为按 DSH 宿主实际安装的插件动态获取与分类收纳，**不内置插件/工具静态清单**；补齐动态插件目录、工具池插件元数据接口与界面、服务晚就绪生命周期、真实宿主归属算法升级与全链路测试/文档；`engines.dsh` 仍为 `>=0.2.3-alpha.2` 且不设上界，所有新增宿主能力均为可选、只读、fail-soft。
+
+### Added
+
+- **动态宿主插件目录**：新增 `src/host/plugin-catalog.ts`，只读观察宿主可选服务 `pluginInventory.list()` / `pluginManager.listBundles({})` / `loader.entries()` 构建 `HostPluginCatalog`（每来源 3000 ms deadline、记录 ≤600、标题/描述/版本/预设上限、图标 data URL 白名单 ≤24 KB、跳过 group/broken preset/`cordis:*`/非包名、不输出 `bundle.source` 本地路径、官方仅凭 `@deepseek-ai/` 或 `bundle.official===true`、`installed` 仅对非官方已安装 bundle 为真）；导出 `sanitizeHostPluginCatalog` 在核心与桥输出二次校验。
+- **插件池元数据契约与接口**：`src/contracts.ts` 新增 `LocalizedPluginText`/`PoolPluginPhase`/`PoolPluginOrigin`/`PoolPluginInfo`/`PoolPluginsEnvelope`；`ToolGatewayService.poolPlugins?(agentId?)` 可选方法；`GET /api/tool-gateway/pool/plugins`（位于 `/pool` 前，支持 `session` 查询，服务缺失 503 `GW-E-604`）；`dsh-plugin.json` 声明新路由（19 条逻辑路由 / 14 条注册）并更新权限说明。
+- **工具池插件化界面**：`src/client/pool-groups.ts` 扩展 `buildPoolGroups(entries, plugins)` 与 `filterPoolEntries(entries, plugins, { q, state, pluginKey })`；`Pool.ts` 并发读取 `/pool` 与 `/pool/plugins`（目录失败静默降级），新增插件筛选下拉、标题/包名搜索、目录汇总与可见 `目录来源`、组头图标/monogram、本地化标题、包名、版本胶囊、官方/第三方/运行时/预设徽标、禁用/失败徽标与描述；空徽标隐藏、数量胶囊不换行、480 px 响应式与 460 px 组内滚动保持。
+- **测试与脚本**：新增 `test/v119.test.ts` 15 条（目录采集/sanitize/降级、工具归属正反例与真实宿主误归属回归）；`test/entry.test.ts` 增晚就绪服务回归 1 条；`scripts/e2e-sandbox.mjs` 与 `scripts/verify-real.mjs` 增 `/pool/plugins` 动态目录断言。
+
+### Changed
+
+- **移除静态归属表**：`src/host/plugin-owners.ts` 删除静态插件-工具映射，改为多阶段动态推导（effect 标签尾部精确工具名 → 源码定义字面量 → 注册式命名 helper → 多词源码标识符/反引号引用 → 描述片段 → 包名/工具名前缀评分 → 唯一剩余注册槽位兜底）；`GENERIC_PACKAGE_TOKENS` 仅保留 `{tool,plugin}`，复数归一、`dsh-tool-*` 显式 tool 段优先，多候选冲突/不足保持未归属不猜测；`src/host/tool-scopes.ts` 的 `inferToolPluginId` 仅保留显式 `pluginId`。
+- **服务晚就绪生命周期**：`src/index.ts` 每次采集动态 `resolveHostCatalogSources(host)`；新增可选 `host.inject(['pluginInventory'] / ['pluginManager'], cb)` 在服务就绪/替换时触发重采；始终通过 `onSafe` 订阅 `plugin-manager/changed`；目录内容签名（不含 `capturedAt`）与工具定义 JSON 签名去重；所有宿主访问 fail-soft。
+- **版本与文档**：包版本/`dsh-plugin.json`/`API_VERSION`/`client` 版本升至 `1.19.0`；`docs/doc-manifest.json` `setVersion=1.19`，25 篇文档与根 README/README.en/CHANGELOG 同步动态目录、无静态表归属算法、契约与验证结果。
+
+### Fixed
+
+- **真实宿主启动采集时序缺口**：隔离 UI 探针暴露网关启动时 `pluginManager` 未就绪导致 `hostInstalled=0`、第三方落回 `runtime`、缺失版本/图标与 0 工具已安装插件；动态解析 + `ctx.inject` + 事件订阅修复后真实 UI 探针恢复 `supported=true sources=[loader,pluginInventory,bundles] total=252/active=242/installed=9`、`dsh-better-sidebar` 入目录、`@yyfather/dsh-token-vault` 显示 `v1.0.5`/图标/`installed`，真机 `/pool/plugins` 返回 `total=244 installed=1 self=1.19.0`。
+- **目录来源可发现性**：`目录来源` 从仅 `title` 提示改为目录条可见文本（可换行）；组头数量胶囊 `white-space: nowrap` 防换行；空徽标容器隐藏。
+- **清单路由声明**：`dsh-plugin.json` 补齐 `tool-gateway.pool.plugins` 声明与 `pluginInventory`/`pluginManager` 只读观察说明，并恢复清晰格式。
+
+### Verification
+
+- 单测：**16 个测试文件 205 条通过**（Stmts 90.75% / Branch 84.49% / Funcs 91.93% / Lines 94.23%）；`pnpm run gate` 全绿（格式/lint 0 warning、compat、selfcheck、typecheck、coverage、build、pack:check、docs:check 25 篇、release:check）。
+- **先沙箱后真机**：`pnpm run e2e:sandbox` **33/33** 通过（新增 `/pool/plugins` 动态目录信封 `supported=true plugins=18 installed=1`、无本地路径）；随后 `pnpm run verify:real` **31/31** 通过（新增动态元数据断言 `total=244 installed=1 self={origin:'installed',version:'1.19.0',tools:1}`）。
+- 真实宿主隔离 UI 探针 **9/9** 通过（`v1.19.0`、252 目录/242 活跃/9 已安装、20 组、87 工具 0 未归属、搜索/插件筛选、4 s 静默 0 mutation、480 px 无横向溢出、无控制台错误）；干净归属探针 **84/84** 工具、0 未归属。
+
+### Security
+
+- **只读宿主边界**：目录采集仅观察可选 `pluginInventory`/`pluginManager`/`loader`，不执行插件源码、不调用工具、不写宿主配置或磁盘；不暴露 `bundle.source` 等本地路径，沙箱/真机/UI 探针断言响应序列化无 `C:\Users`/`/Users/`。
+- **不可信元数据净化与资源约束**：标题/描述/版本经控制字符剔除与长度截断；图标仅允许 `data:image/(png|jpeg|jpg|gif|webp|svg+xml);base64,...` 且 ≤24 KB；记录 ≤600、presets ≤8、每来源 3000 ms deadline + fail-soft；客户端无危险 HTML 注入路径，发布扫描禁止动态代码模式；无新增运行时依赖。
+- **路由与归属防误判**：`/pool/plugins` 沿用本地同源/桌面标记/限流/会话参数校验（缺失服务 503 `GW-E-604`）；官方仅凭 `@deepseek-ai/` `moduleName` 或 `bundle.official===true`，第三方 `dsh-*` 不冒充官方；工具归属证据冲突保持未归属不猜测。
+
 ## [1.18.0] - 2026-12-22
 
 v1.18 功能迭代（`feature/DSH-28-v118-flicker-owner-ui`）：针对“界面闪烁、GitHub 信息卡片完善、第三方 DSH 插件工具不能收纳”三项反馈完成修复与增强；`engines.dsh` 仍为 `>=0.2.3-alpha.2` 且不设上界，所有新增宿主读取均为可选、只读、fail-soft。

@@ -2,7 +2,7 @@
 
 > Single-package DeepSeek Harness (DSH) plugin: workspace-scoped minimal tool sets, progressive disclosure, dynamic filtering and cache-first visibility control, with a bundled React operations panel and host-side HTTP bridge.
 >
-> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.4 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
+> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.4 through v1.19 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
 
 [中文 README](./README.md) · [Documentation set](./docs/README.md) · [Changelog](./CHANGELOG.md)
 
@@ -18,7 +18,8 @@
 - **Host workspace sync (v1.17)**: read-only projection of `workspaceRegistry.list()` merged by canonical path with local workspace profiles; `/workspaces` returns `{workspaces, hostSync}` and host badges appear in the panel.
 - **Audit query & export (v1.17)**: server-side `/audit/query` (filters, facets, stats, pagination) and `/audit/export` (bounded JSON/CSV up to 5000 rows with RFC 4180 escaping and spreadsheet formula-injection protection), plus a GitHub repository card in the panel header.
 - **Flicker-free panel & GitHub info card (v1.18)**: 2s status polling is silent (no refresh-button busy toggle, state replaced only when JSON signature changes), page data uses 15s low-frequency sync with response signature dedupe, memoized pages and stable callbacks; the header GitHub card shows project name, author, dynamic version chip, external-link arrow and responsive/reduced-motion behavior.
-- **Runtime third-party plugin attribution (v1.18)**: `src/host/plugin-owners.ts` reads optional host loader/registry/fiber effects/source to attribute tools without explicit `pluginId` (five-level fallback, uid/object fiber dedupe, bounded corpora/labels/candidates, fail-soft). On a real DSH 0.3.0-rc.4 isolated profile with 7 third-party plugins (plus the official `dsh-cua` tool loaded in the Web UI session), `/pool` returned 87 tools with zero `pluginId=null`; official/static and explicit owners are never overridden.
+- **Dynamic host plugin catalog & plugin-aware tool pool (v1.19)**: `src/host/plugin-catalog.ts` builds a read-only catalog from optional host `pluginInventory.list()`, `pluginManager.listBundles({})` and `loader.entries()` (no static plugin/tool list; per-source 3s deadline, fail-soft, hard limits, icon data-URL allowlist, no local path leakage). `src/index.ts` re-resolves sources per collection and uses `ctx.inject` + `plugin-manager/changed` so late-ready host services refresh metadata without flicker. `src/host/plugin-owners.ts` drops the static map and resolves ownership from label/literal/helper/backtick/description/prefix-score evidence, leaving conflicts unowned (84/84 in clean probe, 0 unowned in real UI host). `GET /api/tool-gateway/pool/plugins` returns envelope counts and per-plugin tool metadata; the Pool page shows catalog summary + visible sources, group icons/titles/packages/versions/origin badges/descriptions and a plugin filter plus metadata search.
+- **Runtime third-party plugin attribution (v1.18, superseded by v1.19 dynamic algorithm)**: `src/host/plugin-owners.ts` reads optional host loader/registry/fiber effects/source to attribute tools without explicit `pluginId` (bounded corpora/labels/candidates, fail-soft).
 - **Security boundary**: loopback + same-origin + desktop-marker guarded HTTP bridge, strict JSON content type, token-bucket write rate limit, body/timeout limits, uniform error envelope, symlink-safe workspace store (`0700/0600` on POSIX), word-list bounds and structured `ToolErrorInfo` rejections.
 
 ## Installation (DSH Desktop)
@@ -45,11 +46,11 @@ The root `cordis.patch.yml` row has one plugin row with nested `config.bridge`. 
 ```bash
 pnpm install
 pnpm run gate            # check → compat:check → selfcheck → typecheck → test:coverage → build → pack:check → docs:check → release:check
-pnpm run e2e:sandbox     # real DSH host + isolated temp DSH_HOME sandbox E2E (26 checks)
-pnpm run verify:real     # real-machine integration (23 checks, isolated profile; never touches ~/.dsh data)
+pnpm run e2e:sandbox     # real DSH host + isolated temp DSH_HOME sandbox E2E (33 checks)
+pnpm run verify:real     # real-machine integration (31 checks, isolated profile; never touches ~/.dsh data)
 ```
 
-v1.16 baseline: 13 test files / 159 tests (90.48% line coverage), sandbox E2E 26/26, real-host integration 23/23, headless-Chrome UI probe 27/27, `client.js` 240,510 B (≤ 320 KB), release closure 43 files.
+v1.19 baseline: 16 test files / 205 tests, `gate` green, sandbox E2E 33/33, real-host integration 31/31, isolated real-host UI probe 9/9 (252 catalog / 242 active / 9 installed, 20 groups, 87 tools with 0 unowned, search/filter, 4s silent polling, 480px responsive, no console errors), `client.js` 295.0 KB (≤ 320 KB), 25 docs synced to v1.19.
 
 Requires Node ≥ 24.11.0 and pnpm 11.x. Stack: TypeScript 7, Vite+ (`vp` 1.9 / Vite 8.4 / Vitest 5.1 / Oxlint / Oxfmt), React 19 (host-provided).
 

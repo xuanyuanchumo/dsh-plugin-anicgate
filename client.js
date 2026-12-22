@@ -211,8 +211,20 @@
         'gateway.ws.pinnedLimit': '常驻工具数量已达上限（{max}）',
         'gateway.ws.none':
           '尚未发现工作空间（需要宿主提供 workingDirectory 或在会话中使用工作目录）。',
-        'gateway.pool.search': '搜索工具名 / 插件 / 标签',
+        'gateway.pool.search': '搜索工具名 / 插件 / 说明 / 标签',
         'gateway.pool.filterState': '状态筛选',
+        'gateway.pool.filterPlugin': '插件筛选',
+        'gateway.pool.pluginOption': '{title} · {count} 个工具',
+        'gateway.pool.catalog.summary':
+          '宿主插件：已安装 {installed} · 活跃 {active} · 目录 {total}',
+        'gateway.pool.catalog.sources': '目录来源：{sources}',
+        'gateway.pool.catalog.unsupported': '宿主未暴露插件清单，当前按运行时归属展示',
+        'gateway.pool.origin.official': '官方',
+        'gateway.pool.origin.installed': '第三方',
+        'gateway.pool.origin.runtime': '运行时',
+        'gateway.pool.origin.preset': '预设',
+        'gateway.pool.plugin.failed': '加载失败',
+        'gateway.pool.plugin.disabled': '已禁用',
         'gateway.pool.all': '全部',
         'gateway.pool.clearFilters': '清空筛选',
         'gateway.pool.totalSummary': '{plugins} 个插件 · {tools} 个工具',
@@ -558,8 +570,21 @@
         'gateway.ws.pinnedLimit': 'Pinned tool limit reached ({max})',
         'gateway.ws.none':
           'No workspaces discovered yet (host must provide workingDirectory or a session working directory).',
-        'gateway.pool.search': 'Search tool name / plugin / tag',
+        'gateway.pool.search': 'Search tool name / plugin / description / tag',
         'gateway.pool.filterState': 'State filter',
+        'gateway.pool.filterPlugin': 'Plugin filter',
+        'gateway.pool.pluginOption': '{title} · {count} tools',
+        'gateway.pool.catalog.summary':
+          'Host plugins: {installed} installed · {active} active · {total} cataloged',
+        'gateway.pool.catalog.sources': 'Catalog sources: {sources}',
+        'gateway.pool.catalog.unsupported':
+          'Host exposes no plugin inventory; showing runtime attribution',
+        'gateway.pool.origin.official': 'Official',
+        'gateway.pool.origin.installed': 'Third-party',
+        'gateway.pool.origin.runtime': 'Runtime',
+        'gateway.pool.origin.preset': 'Preset',
+        'gateway.pool.plugin.failed': 'Load failed',
+        'gateway.pool.plugin.disabled': 'Disabled',
         'gateway.pool.all': 'All',
         'gateway.pool.clearFilters': 'Clear filters',
         'gateway.pool.totalSummary': '{plugins} plugins · {tools} tools',
@@ -979,6 +1004,7 @@
       status: '/api/tool-gateway/status',
       sessions: '/api/tool-gateway/sessions',
       pool: '/api/tool-gateway/pool',
+      poolPlugins: '/api/tool-gateway/pool/plugins',
       explain: '/api/tool-gateway/explain',
       unlock: '/api/tool-gateway/unlock',
       deny: '/api/tool-gateway/deny',
@@ -1617,9 +1643,22 @@
 .tg-caret { flex: 0 0 auto; transition: transform 0.15s ease; }
 .tg-caret--open { transform: rotate(90deg); }
 .tg-pool-group-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tg-pool-group-badges:empty { display: none; }
+.tg-pool-group-toggle > .tg-badge { flex: 0 0 auto; white-space: nowrap; overflow-wrap: normal; }
 .tg-pool-group-table { max-height: 460px; overflow: auto; border: 0; border-radius: 0; margin: 0; }
 .tg-pool-group-table thead th { position: sticky; top: 0; z-index: 1; background: var(--dsw-alias-card-fill, Canvas); }
 .tg-pool-group-controls { gap: 4px; align-items: center; }
+.tg-pool-catalog-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 4px 2px 8px; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary, GrayText); }
+.tg-pool-catalog-sources { opacity: 0.85; overflow-wrap: anywhere; }
+.tg-pool-group-toggle { flex: 1 1 320px; min-width: 0; align-items: flex-start; }
+.tg-pool-group-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.tg-pool-group-titleline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.tg-plugin-mark { width: 24px; height: 24px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; overflow: hidden; background: var(--dsw-alias-bg-layer-3, Canvas); border: 0.5px solid var(--dsw-alias-border-l4, GrayText); }
+.tg-plugin-icon { width: 20px; height: 20px; object-fit: contain; display: block; }
+.tg-plugin-monogram { font-size: 12px; line-height: 1; font-weight: 600; color: var(--dsw-alias-label-secondary, GrayText); }
+.tg-plugin-package { font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-tertiary, GrayText); overflow-wrap: anywhere; }
+.tg-plugin-version { font-size: 11px; line-height: 16px; padding: 0 5px; border-radius: 999px; corner-shape: round; border: 0.5px solid var(--dsw-alias-border-l4, GrayText); color: var(--dsw-alias-label-secondary, GrayText); font-variant-numeric: tabular-nums; }
+.tg-plugin-desc { font-size: 12px; line-height: 17px; color: var(--dsw-alias-label-secondary, GrayText); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: min(100%, 760px); }
 .tg-audit-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 10px; }
 .tg-audit-stat { border: 0.5px solid var(--dsw-alias-border-l4, GrayText); border-radius: var(--dsw-radius-md, 12px); padding: 8px 10px; background: var(--dsw-alias-bg-layer-1, Canvas); min-width: 0; }
 .tg-audit-stat-k { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary, GrayText); }
@@ -1666,6 +1705,7 @@
   .tg-iconbtn { min-height: 36px; min-width: 36px; }
   .tg-seg-btn { min-height: 32px; }
   .tg-group-toggle, .tg-github-card { min-height: 36px; }
+  .tg-plugin-desc { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .tg-ws-pill { min-height: 36px; }
 }
 @media (max-width: 480px) {
@@ -4417,11 +4457,23 @@
         body,
       )
     }
+    // src/client/pool-groups.ts
+    var UNOWNED_GROUP_KEY = '__unowned__'
     function cmpName(a, b) {
       return a < b ? -1 : a > b ? 1 : 0
     }
+    function toPluginMap(input) {
+      if (!input) return /* @__PURE__ */ new Map()
+      if (input instanceof Map) return input
+      const map = /* @__PURE__ */ new Map()
+      for (const plugin of input)
+        if (plugin && typeof plugin.pluginId === 'string' && plugin.pluginId.length > 0)
+          map.set(plugin.pluginId, plugin)
+      return map
+    }
     /** 按 pluginId 分组；空 pluginId 归入未归属组并排在最后，组内与组间按名称稳定排序。 */
-    function buildPoolGroups(entries) {
+    function buildPoolGroups(entries, plugins) {
+      const pluginMap = toPluginMap(plugins)
       const map = /* @__PURE__ */ new Map()
       for (const entry of entries) {
         const pluginId =
@@ -4445,6 +4497,10 @@
             availableCount: 0,
             managedCount: 0,
           }
+          if (pluginId !== null) {
+            const plugin = pluginMap.get(pluginId)
+            if (plugin) group.plugin = plugin
+          }
           map.set(key, group)
         }
         group.entries.push(entry)
@@ -4462,6 +4518,34 @@
       })
       return groups
     }
+    function filterPoolEntries(entries, plugins, options = {}) {
+      const pluginMap = toPluginMap(plugins)
+      const state = (options.state ?? '').trim()
+      const pluginKey = (options.pluginKey ?? '').trim()
+      const needle = (options.q ?? '').trim().toLowerCase().slice(0, 100)
+      return entries.filter((entry) => {
+        if (state !== '' && entry.state !== state) return false
+        if (pluginKey !== '') {
+          if (pluginKey === '__unowned__') {
+            if (typeof entry.pluginId === 'string' && entry.pluginId.trim().length > 0) return false
+          } else if (entry.pluginId !== pluginKey) return false
+        }
+        if (needle === '') return true
+        if (entry.name.toLowerCase().includes(needle)) return true
+        if (typeof entry.pluginId === 'string' && entry.pluginId.toLowerCase().includes(needle))
+          return true
+        if (entry.tags.some((tag) => tag.toLowerCase().includes(needle))) return true
+        const plugin =
+          typeof entry.pluginId === 'string' ? pluginMap.get(entry.pluginId.trim()) : void 0
+        if (!plugin) return false
+        if (plugin.title.zh?.toLowerCase().includes(needle)) return true
+        if (plugin.title.en?.toLowerCase().includes(needle)) return true
+        if (plugin.description?.zh?.toLowerCase().includes(needle)) return true
+        if (plugin.description?.en?.toLowerCase().includes(needle)) return true
+        if (plugin.version?.toLowerCase().includes(needle)) return true
+        return false
+      })
+    }
     // src/client/pages/Pool.ts
     /** 工具池页：搜索 / 状态筛选 / 按插件分组收纳 / 分页 / 行操作（解锁、禁用、取消禁用、为什么、审计联动）。 */
     var STATE_ORDER = ['active', 'manual', 'suspended', 'denied', 'absent']
@@ -4472,11 +4556,26 @@
       if (state === 'manual') return 'info'
       return 'muted'
     }
+    function localizedPluginText(text, locale) {
+      if (!text) return ''
+      return (locale === 'en' ? (text.en ?? text.zh) : (text.zh ?? text.en)) ?? ''
+    }
+    function pluginTitle(plugin, fallback, locale) {
+      return localizedPluginText(plugin?.title, locale) || fallback
+    }
+    function originKind(origin) {
+      if (origin === 'official') return 'info'
+      if (origin === 'installed') return 'success'
+      if (origin === 'preset') return 'muted'
+      return 'warning'
+    }
     function PoolPageImpl(props) {
       const [entries, setEntries] = useS(null)
+      const [plugins, setPlugins] = useS(null)
       const [error, setError] = useS(null)
       const [q, setQ] = useS('')
       const [stateFilter, setStateFilter] = useS('')
+      const [pluginFilter, setPluginFilter] = useS('')
       const [collapsed, setCollapsed] = useS({})
       const [page, setPage] = useS(1)
       const [pageSize, setPageSize] = useS(20)
@@ -4489,6 +4588,7 @@
       const busyRef = useR(false)
       const rowRefs = useR(/* @__PURE__ */ new Map())
       const entriesSigRef = useR('')
+      const pluginsSigRef = useR('')
       useE(() => {
         const ctrl = new AbortController()
         const params = new URLSearchParams({ limit: '500' })
@@ -4505,23 +4605,74 @@
           .catch((err) => {
             if (!isAborted(err)) setError(errorText(err).code)
           })
+        apiGet(`${API.poolPlugins}?${params.toString()}`, { signal: ctrl.signal })
+          .then((env) => {
+            const sig = JSON.stringify(env)
+            if (sig !== pluginsSigRef.current) {
+              pluginsSigRef.current = sig
+              setPlugins(env)
+            }
+          })
+          .catch((err) => {
+            if (!isAborted(err)) {
+              if (pluginsSigRef.current !== '') {
+                pluginsSigRef.current = ''
+                setPlugins(null)
+              }
+            }
+          })
         return () => ctrl.abort()
       }, [props.refreshKey, props.sessionIdx, localKey])
+      const pluginMap = useM(() => {
+        const map = /* @__PURE__ */ new Map()
+        for (const p of plugins?.plugins ?? []) map.set(p.pluginId, p)
+        return map
+      }, [plugins])
       const filtered = useM(() => {
-        const needle = q.trim().toLowerCase()
-        return (entries ?? [])
-          .filter((e) => {
-            if (stateFilter !== '' && e.state !== stateFilter) return false
-            if (needle === '') return true
-            return (
-              e.name.toLowerCase().includes(needle) ||
-              (e.pluginId ?? '').toLowerCase().includes(needle) ||
-              e.tags.some((tag) => tag.toLowerCase().includes(needle))
+        return filterPoolEntries(entries ?? [], pluginMap, {
+          q,
+          state: stateFilter,
+          pluginKey: pluginFilter,
+        }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+      }, [entries, pluginMap, q, stateFilter, pluginFilter])
+      const groups = useM(() => buildPoolGroups(filtered, pluginMap), [filtered, pluginMap])
+      const pluginOptions = useM(() => {
+        const ids = /* @__PURE__ */ new Set()
+        let unowned = 0
+        for (const entry of entries ?? []) {
+          const id = typeof entry.pluginId === 'string' ? entry.pluginId.trim() : ''
+          if (id !== '') ids.add(id)
+          else unowned += 1
+        }
+        return {
+          infos: [...ids]
+            .map(
+              (id) =>
+                pluginMap.get(id) ?? {
+                  pluginId: id,
+                  title: { en: id },
+                  enabled: true,
+                  phase: null,
+                  origin: 'runtime',
+                  installed: false,
+                  toolCount: 0,
+                  availableCount: 0,
+                  managedCount: 0,
+                },
             )
-          })
-          .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-      }, [entries, q, stateFilter])
-      const groups = useM(() => buildPoolGroups(filtered), [filtered])
+            .sort((a, b) => (a.pluginId < b.pluginId ? -1 : a.pluginId > b.pluginId ? 1 : 0)),
+          unowned,
+        }
+      }, [entries, pluginMap])
+      useE(() => {
+        if (pluginFilter === '') return
+        if (
+          !(pluginFilter === '__unowned__'
+            ? pluginOptions.unowned > 0
+            : pluginOptions.infos.some((p) => p.pluginId === pluginFilter))
+        )
+          setPluginFilter('')
+      }, [pluginFilter, pluginOptions])
       const slice = useM(() => paginate(groups, page, pageSize), [groups, page, pageSize])
       useE(() => {
         if (page !== slice.page) setPage(slice.page)
@@ -4529,7 +4680,7 @@
       useE(() => {
         setCollapsed({})
         setPage(1)
-      }, [q, stateFilter])
+      }, [q, stateFilter, pluginFilter])
       const openByKey = useM(() => {
         const map = /* @__PURE__ */ new Map()
         for (const g of slice.items) map.set(g.key, !collapsed[g.key])
@@ -4836,16 +4987,30 @@
           ),
         )
       }
+      const locale = getLocale()
       const renderGroup = (g) => {
         const open = openByKey.get(g.key) === true
         const panelId = `tg-pool-group-${g.pluginId === null ? 'unowned' : g.pluginId.replace(/[^A-Za-z0-9_-]/g, '_')}`
-        const label = g.pluginId ?? t('gateway.pool.unownedPlugin')
+        const plugin = g.plugin
+        const label = pluginTitle(plugin, g.pluginId ?? t('gateway.pool.unownedPlugin'), locale)
+        const packageLabel =
+          plugin && label !== plugin.pluginId && g.pluginId !== null ? g.pluginId : void 0
+        const description = localizedPluginText(plugin?.description, locale)
+        const monogram = (label || g.pluginId || '?').trim().charAt(0).toUpperCase() || '?'
+        const statusBadge =
+          plugin && plugin.phase === 'failed'
+            ? h(Badge, { kind: 'danger' }, t('gateway.pool.plugin.failed'))
+            : plugin && !plugin.enabled
+              ? h(Badge, { kind: 'warning' }, t('gateway.pool.plugin.disabled'))
+              : null
         return h(
           'section',
           {
             key: g.key,
             className: 'tg-pool-group',
             'data-plugin-id': g.pluginId ?? '',
+            'data-plugin-origin': plugin?.origin ?? '',
+            'data-plugin-phase': plugin?.phase ?? '',
           },
           h(
             'div',
@@ -4854,7 +5019,7 @@
               'button',
               {
                 type: 'button',
-                className: 'tg-group-toggle',
+                className: 'tg-group-toggle tg-pool-group-toggle',
                 'aria-expanded': open ? 'true' : 'false',
                 'aria-controls': panelId,
                 title: open ? t('gateway.pool.group.collapse') : t('gateway.pool.group.expand'),
@@ -4874,13 +5039,72 @@
                   fill: 'currentColor',
                 }),
               ),
+              g.pluginId !== null
+                ? h(
+                    'span',
+                    {
+                      className: 'tg-plugin-mark',
+                      'aria-hidden': 'true',
+                    },
+                    plugin?.icon
+                      ? h('img', {
+                          className: 'tg-plugin-icon',
+                          src: plugin.icon,
+                          alt: '',
+                          width: 20,
+                          height: 20,
+                          loading: 'lazy',
+                          decoding: 'async',
+                        })
+                      : h('span', { className: 'tg-plugin-monogram' }, monogram),
+                  )
+                : null,
               h(
-                'strong',
-                {
-                  className: 'tg-pool-group-name',
-                  title: g.pluginId ?? void 0,
-                },
-                label,
+                'span',
+                { className: 'tg-pool-group-text' },
+                h(
+                  'span',
+                  { className: 'tg-pool-group-titleline' },
+                  h(
+                    'strong',
+                    {
+                      className: 'tg-pool-group-name',
+                      title: label,
+                    },
+                    label,
+                  ),
+                  packageLabel
+                    ? h(
+                        'span',
+                        {
+                          className: 'tg-plugin-package',
+                          title: packageLabel,
+                        },
+                        packageLabel,
+                      )
+                    : null,
+                  plugin?.version
+                    ? h('span', { className: 'tg-plugin-version' }, `v${plugin.version}`)
+                    : null,
+                  plugin
+                    ? h(
+                        Badge,
+                        { kind: originKind(plugin.origin) },
+                        t(`gateway.pool.origin.${plugin.origin}`),
+                      )
+                    : null,
+                  statusBadge,
+                ),
+                description
+                  ? h(
+                      'span',
+                      {
+                        className: 'tg-plugin-desc',
+                        title: description,
+                      },
+                      description,
+                    )
+                  : null,
               ),
               h(
                 Badge,
@@ -4997,7 +5221,52 @@
               'select',
               {
                 className: 'tg-select',
+                'aria-label': t('gateway.pool.filterPlugin'),
+                title: t('gateway.pool.filterPlugin'),
+                value: pluginFilter,
+                onChange: (ev) => setPluginFilter(ev.target.value),
+              },
+              h(
+                'option',
+                {
+                  key: 'all',
+                  value: '',
+                },
+                `${t('gateway.pool.filterPlugin')}: ${t('gateway.pool.all')}`,
+              ),
+              pluginOptions.infos.map((p) =>
+                h(
+                  'option',
+                  {
+                    key: p.pluginId,
+                    value: p.pluginId,
+                  },
+                  t('gateway.pool.pluginOption', {
+                    title: pluginTitle(p, p.pluginId, locale),
+                    count: p.toolCount,
+                  }),
+                ),
+              ),
+              pluginOptions.unowned > 0
+                ? h(
+                    'option',
+                    {
+                      key: UNOWNED_GROUP_KEY,
+                      value: UNOWNED_GROUP_KEY,
+                    },
+                    t('gateway.pool.pluginOption', {
+                      title: t('gateway.pool.unownedPlugin'),
+                      count: pluginOptions.unowned,
+                    }),
+                  )
+                : null,
+            ),
+            h(
+              'select',
+              {
+                className: 'tg-select',
                 'aria-label': t('gateway.pool.filterState'),
+                title: t('gateway.pool.filterState'),
                 value: stateFilter,
                 onChange: (ev) => setStateFilter(ev.target.value),
               },
@@ -5020,7 +5289,7 @@
                 ),
               ),
             ),
-            q !== '' || stateFilter !== ''
+            q !== '' || stateFilter !== '' || pluginFilter !== ''
               ? h(
                   Button,
                   {
@@ -5028,6 +5297,7 @@
                     onClick: () => {
                       setQ('')
                       setStateFilter('')
+                      setPluginFilter('')
                     },
                   },
                   t('gateway.pool.clearFilters'),
@@ -5042,6 +5312,35 @@
               }),
             ),
           ),
+          plugins !== null
+            ? h(
+                'div',
+                {
+                  className: 'tg-pool-catalog-bar',
+                  title: t('gateway.pool.catalog.sources', {
+                    sources: plugins.sources.length > 0 ? plugins.sources.join(' · ') : '—',
+                  }),
+                },
+                h(
+                  'span',
+                  { className: 'tg-pool-catalog-summary' },
+                  plugins.supported
+                    ? t('gateway.pool.catalog.summary', {
+                        installed: plugins.hostPluginInstalled,
+                        active: plugins.hostPluginActive,
+                        total: plugins.hostPluginTotal,
+                      })
+                    : t('gateway.pool.catalog.unsupported'),
+                ),
+                plugins.supported && plugins.sources.length > 0
+                  ? h(
+                      'span',
+                      { className: 'tg-pool-catalog-sources' },
+                      t('gateway.pool.catalog.sources', { sources: plugins.sources.join(' · ') }),
+                    )
+                  : null,
+              )
+            : null,
           groups.length > 0
             ? h(
                 'div',

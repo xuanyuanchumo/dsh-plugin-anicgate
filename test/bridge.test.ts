@@ -111,11 +111,11 @@ function makeService(overrides: Partial<GatewayServiceFace> & Record<string, unk
     deleted: false,
   }
   const svc: GatewayServiceFace & Record<string, unknown> = {
-    apiVersion: '1.18.0',
+    apiVersion: '1.19.0',
     status(agentId?: string) {
       calls.push(`status:${agentId ?? ''}`)
       return {
-        gateway: { version: '1.18.0', apiVersion: '1.18.0' },
+        gateway: { version: '1.19.0', apiVersion: '1.19.0' },
         pool: { total: 6 },
         sessions: [{ index: 's1', startedAt: 1, steps: 2, activeCount: 1 }],
         session: agentId === 'agent-1' ? { index: 's1', activeSet: ['c1'] } : null,
@@ -339,17 +339,17 @@ describe('bridge helpers & config', () => {
     expect(parseIfMatch(req as never)).toBeNull()
   })
 
-  it('exposes 12 registrations (11 exact + 1 workspaces prefix) covering 18 logical routes', () => {
+  it('exposes 13 registrations (12 exact + 1 workspaces prefix) covering 19 logical routes', () => {
     const bridge = bridgeFor(makeService().svc)
-    expect(bridge.routes).toHaveLength(12)
-    expect(bridge.routes.filter((r) => r.kind === 'exact')).toHaveLength(11)
+    expect(bridge.routes).toHaveLength(13)
+    expect(bridge.routes.filter((r) => r.kind === 'exact')).toHaveLength(12)
     const prefix = bridge.routes.filter((r) => r.kind === 'prefix')
     expect(prefix).toHaveLength(1)
     expect(prefix[0]?.path).toBe(WORKSPACES_BASE)
     expect(
       bridge.routes.every((r) => r.auth === 'anonymous' && typeof r.handler === 'function'),
     ).toBe(true)
-    expect(bridgeRoutes(bridge.handle)).toHaveLength(12)
+    expect(bridgeRoutes(bridge.handle)).toHaveLength(13)
   })
 
   it('registerBridge uses single-object routes and isolates per-route failures', () => {
@@ -364,10 +364,10 @@ describe('bridge helpers & config', () => {
       },
     }
     const dispose = registerBridge(web, bridge)
-    expect(seen).toHaveLength(11)
+    expect(seen).toHaveLength(12)
     expect(seen.some((r) => r.path === `${API_BASE}/status`)).toBe(false)
     dispose()
-    expect(disposed).toHaveLength(11)
+    expect(disposed).toHaveLength(12)
     expect(registerBridge({}, bridge)).toBeTypeOf('function')
   })
 })
@@ -379,7 +379,7 @@ describe('bridge read routes', () => {
     const res = await call(bridge, 'GET', `${API_BASE}/status`)
     expect(res.statusCode).toBe(200)
     expect(res.json().ok).toBe(true)
-    expect(res.json().data.gateway.version).toBe('1.18.0')
+    expect(res.json().data.gateway.version).toBe('1.19.0')
     expect(res.headers.etag).toBeTruthy()
     expect(res.headers['x-content-type-options']).toBe('nosniff')
     expect(res.headers['x-frame-options']).toBe('DENY')
@@ -466,6 +466,52 @@ describe('bridge read routes', () => {
     const missing = await call(partial, 'GET', `${API_BASE}/config`)
     expect(missing.statusCode).toBe(503)
     expect(missing.json().code).toBe('GW-E-604')
+  })
+
+  it('GET /pool/plugins returns dynamic plugin metadata, resolves sessions, and fails soft when absent', async () => {
+    const unsupported = await call(bridgeFor(makeService().svc), 'GET', `${API_BASE}/pool/plugins`)
+    expect(unsupported.statusCode).toBe(503)
+    expect(unsupported.json().code).toBe('GW-E-604')
+
+    const { svc, calls } = makeService({
+      poolPlugins(agentId?: string) {
+        calls.push(`poolPlugins:${agentId ?? ''}`)
+        return {
+          supported: true,
+          sources: ['pluginInventory', 'bundles'],
+          capturedAt: 1234,
+          hostPluginTotal: 1,
+          hostPluginActive: 1,
+          hostPluginInstalled: 0,
+          unownedCount: 1,
+          plugins: [
+            {
+              pluginId: 'pa',
+              title: { zh: '插件甲', en: 'Plugin A' },
+              enabled: true,
+              phase: 'active',
+              origin: 'official',
+              installed: false,
+              toolCount: 3,
+              availableCount: 2,
+              managedCount: 2,
+            },
+          ],
+        }
+      },
+    })
+    const bridge = bridgeFor(svc)
+    const res = await call(bridge, 'GET', `${API_BASE}/pool/plugins?session=s1`)
+    expect(res.statusCode).toBe(200)
+    expect(res.json().ok).toBe(true)
+    expect(res.json().data.plugins[0].pluginId).toBe('pa')
+    expect(res.json().data.hostPluginTotal).toBe(1)
+    expect(res.text.includes('agent-1')).toBe(false)
+    expect(calls).toContain('poolPlugins:agent-1')
+
+    const badSession = await call(bridge, 'GET', `${API_BASE}/pool/plugins?session=agent-1`)
+    expect(badSession.statusCode).toBe(404)
+    expect(badSession.json().code).toBe('GW-E-504')
   })
 })
 
@@ -1160,11 +1206,11 @@ describe('bridge mount helper and HMR cleanup', () => {
       config: normalizeBridgeConfig({ enabled: true, maxBodyBytes: 4096 }),
       getService: () => svc,
     })
-    expect(registered).toHaveLength(12)
+    expect(registered).toHaveLength(13)
     expect(registered.every((r) => r.kind === 'exact' || r.kind === 'prefix')).toBe(true)
     expect(typeof dispose).toBe('function')
     dispose!()
-    expect(unregistered).toHaveLength(12)
+    expect(unregistered).toHaveLength(13)
 
     // disabled 时不注册
     const disableCtx = {
@@ -1181,7 +1227,7 @@ describe('bridge mount helper and HMR cleanup', () => {
         getService: () => svc,
       }),
     ).toBeNull()
-    expect(registered).toHaveLength(12)
+    expect(registered).toHaveLength(13)
   })
 
   it('syncs timeout / rate / body limits from dynamic getConfig without remounting routes', async () => {

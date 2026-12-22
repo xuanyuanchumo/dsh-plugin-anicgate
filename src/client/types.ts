@@ -131,6 +131,42 @@ export interface PoolEntry {
   pluginId: string | null
 }
 
+/** v1.19：宿主本地化文本与动态插件目录条目。 */
+export interface LocalizedPluginText {
+  zh?: string
+  en?: string
+}
+
+export type PoolPluginPhase = 'active' | 'loading' | 'pending' | 'failed' | 'unloading' | null
+export type PoolPluginOrigin = 'official' | 'installed' | 'runtime' | 'preset'
+
+export interface PoolPluginInfo {
+  pluginId: string
+  title: LocalizedPluginText
+  description?: LocalizedPluginText
+  version?: string
+  icon?: string
+  enabled: boolean
+  phase: PoolPluginPhase
+  origin: PoolPluginOrigin
+  installed: boolean
+  presets?: string[]
+  toolCount: number
+  availableCount: number
+  managedCount: number
+}
+
+export interface PoolPluginsEnvelope {
+  supported: boolean
+  sources: string[]
+  capturedAt: number
+  hostPluginTotal: number
+  hostPluginActive: number
+  hostPluginInstalled: number
+  unownedCount: number
+  plugins: PoolPluginInfo[]
+}
+
 export interface ToolExplain {
   tool: string
   inPool: boolean

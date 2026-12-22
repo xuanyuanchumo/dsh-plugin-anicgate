@@ -1,20 +1,26 @@
 /**
  * v1.17：DSH 工具作用域采集与插件归属推断。
+ * v1.19：移除内置静态工具归属表，改由宿主插件目录 + 运行时只读证据动态归属。
  *
  * 背景（DSH 0.3.0-rc.4 实证）：
- * - 根 `ctx.tools.getAll()` 只看到全局层工具（gateway_status/team_task_* 等）；
+ * - 根 `ctx.tools.getAll()` 只看到全局层工具（gateway_status 等）；
  * - 预设在独立 scope 中挂载内置工具插件，需经官方 `agentPresets.list()` +
  *   `agentPresets.acquireScope(id)` 取得 ScopeKey 后读取 `tools.getAll(scope.key)`；
  * - 每 Agent 提供者（web/office/team 等）通过 `AgentToolRegistry.set(agent, names)` 暴露，
  *   因此同时合并活跃 Agent 视角 `tools.getAll(agent)`；
- * - `ToolDefinition` 本身无 pluginId 字段，官方 `tool-catalog.md` 提供“工具名 → 插件包”映射，
- *   用于对内置工具做只读归属推断（显式 `def.pluginId` 永远优先）。
+ * - `ToolDefinition` 本身无 pluginId 字段；v1.19 不再内置“工具名 → 插件包”表，
+ *   仅对宿主显式 `def.pluginId`、运行时证据与宿主插件清单包名做动态推导，
+ *   无法可靠判定时保持 `pluginId = null`（工具池展示为“未归属”）。
  *
  * 所有读取均只读；单个 scope 失败只计数不抛错，保留其他 scope 的结果。
  */
 import type { HostToolDef } from '../pool/pool.js'
 import type { ToolsScopeFace } from './adapter.js'
-import { resolveHostToolOwners, type HostOwnershipSources } from './plugin-owners.js'
+import {
+  resolveHostToolOwners,
+  type CatalogOwnerHint,
+  type HostOwnershipSources,
+} from './plugin-owners.js'
 
 export interface AgentPresetsFace {
   list?: () => Promise<readonly unknown[]>
@@ -26,8 +32,10 @@ export interface HostToolScopeSources {
   agentPresets?: AgentPresetsFace | null
   /** 当前活跃 Agent 对象（可直接作为 tools.getAll(agent) 的 ScopeKey）。 */
   agents?: () => readonly unknown[]
-  /** v1.18：可选宿主 loader/registry，用于推导第三方工具归属。 */
+  /** v1.18：可选宿主 loader/registry，用于推导工具归属。 */
   ownership?: HostOwnershipSources | null
+  /** v1.19：宿主插件目录提示（含仅存在于 preset/清单中的插件包名）。 */
+  catalog?: readonly CatalogOwnerHint[] | null
 }
 
 export interface CollectedHostTools {
@@ -40,135 +48,16 @@ export interface CollectedHostTools {
   presetCount: number
 }
 
-/**
- * DSH 0.3.0-rc.4 官方 tool-catalog.md 的“工具名 → 插件包”映射（使用去掉官方 npm scope 前缀后的包名）。
- * 同名工具（bash/pwsh 的非持久与持久实现）归到通用包；显式 def.pluginId 优先级更高。
- */
-export const SHIPPED_TOOL_OWNERS: Readonly<Record<string, string>> = Object.freeze({
-  gateway_status: 'dsh-plugin-anicgate',
-  im_history: 'dsh-im',
-  im_members: 'dsh-im',
-  im_read: 'dsh-im',
-  im_read_file: 'dsh-im',
-  im_read_image: 'dsh-im',
-  im_reply: 'dsh-im',
-  im_send: 'dsh-im',
-  im_send_file: 'dsh-im',
-  session_send_message: 'dsh-tool-session-control',
-  plugin_manager: 'dsh-plugin-manager',
-  plugin_market: 'dsh-plugin-market',
-  list_mcp_resource_templates: 'dsh-mcp-resources',
-  list_mcp_resources: 'dsh-mcp-resources',
-  read_mcp_resource: 'dsh-mcp-resources',
-  stagehand_act: 'dsh-experimental-browser-use-stagehand-native',
-  stagehand_extract: 'dsh-experimental-browser-use-stagehand-native',
-  stagehand_navigate: 'dsh-experimental-browser-use-stagehand-native',
-  stagehand_observe: 'dsh-experimental-browser-use-stagehand-native',
-  stagehand_screenshot: 'dsh-experimental-browser-use-stagehand-native',
-  stagehand_tabs: 'dsh-experimental-browser-use-stagehand-native',
-  ask_user_question: 'dsh-tool-ask-user',
-  run_code: 'dsh-tool-registry-ptc',
-  // v1.18：DSH 0.3.0-rc.4 官方 @deepseek-ai/dsh-cua 注册的计算机操作工具（官方目录文本未列出，源码实证）。
-  cua_run_code: 'dsh-cua',
-  exit_plan_mode: 'dsh-plan-mode',
-  bash: 'dsh-tool-bash',
-  document_convert: 'dsh-tool-document',
-  document_recalculate: 'dsh-tool-document',
-  document_render: 'dsh-tool-document',
-  present: 'dsh-tool-present',
-  pwsh: 'dsh-tool-pwsh',
-  cordis_inspect: 'dsh-tool-cordis',
-  str_replace_editor: 'dsh-tool-str-replace-editor',
-  apply_patch: 'dsh-tool-fs',
-  edit: 'dsh-tool-fs',
-  read: 'dsh-tool-fs',
-  read_image: 'dsh-tool-fs',
-  write: 'dsh-tool-fs',
-  glob: 'dsh-tool-fs-search',
-  grep: 'dsh-tool-fs-search',
-  change_host: 'dsh-tool-exec-host',
-  list_host: 'dsh-tool-exec-host',
-  terminal_close: 'dsh-tool-terminal',
-  terminal_list: 'dsh-tool-terminal',
-  terminal_open: 'dsh-tool-terminal',
-  terminal_read: 'dsh-tool-terminal',
-  terminal_send: 'dsh-tool-terminal',
-  terminal_signal: 'dsh-tool-terminal',
-  user_terminal_list: 'dsh-terminal-panel',
-  user_terminal_read: 'dsh-terminal-panel',
-  create_goal: 'dsh-tool-goal',
-  get_goal: 'dsh-tool-goal',
-  update_goal: 'dsh-tool-goal',
-  schedule_create: 'dsh-tool-schedule',
-  schedule_edit: 'dsh-tool-schedule',
-  schedule_list: 'dsh-tool-schedule',
-  schedule_view: 'dsh-tool-schedule',
-  lsp: 'dsh-tool-lsp',
-  ralph: 'dsh-tool-ralph',
-  'ralph-loop': 'dsh-tool-ralph',
-  skill: 'dsh-tool-skill',
-  list_session: 'dsh-tool-session-list',
-  list_workspace: 'dsh-tool-session-list',
-  session_event_read: 'dsh-tool-session-query',
-  session_event_search: 'dsh-tool-session-query',
-  session_event_trace: 'dsh-tool-session-query',
-  session_search: 'dsh-tool-session-query',
-  session_trace: 'dsh-tool-session-query',
-  subagent_oar: 'dsh-experimental-tool-subagent-oar',
-  list_subagent_models: 'dsh-tool-subagent',
-  subagent: 'dsh-tool-subagent',
-  subagent_fork: 'dsh-tool-subagent',
-  interrupt_agent: 'dsh-tool-subagent-control',
-  list_agents: 'dsh-tool-subagent-control',
-  send_message: 'dsh-tool-subagent-control',
-  wait_agent: 'dsh-tool-subagent-control',
-  job_kill: 'dsh-tool-jobs',
-  job_list: 'dsh-tool-jobs',
-  job_output: 'dsh-tool-jobs',
-  team_task_create: 'dsh-tool-agent-team',
-  team_task_get: 'dsh-tool-agent-team',
-  team_task_list: 'dsh-tool-agent-team',
-  team_task_update: 'dsh-tool-agent-team',
-  todo_write: 'dsh-tool-todo',
-  enter_worktree: 'dsh-experimental-tool-worktree',
-  exit_worktree: 'dsh-experimental-tool-worktree',
-  workflow: 'dsh-tool-workflow',
-  load_workspace_dependencies: 'dsh-tool-workspace-dependencies',
-  web_fetch: 'dsh-tool-web',
-  web_search: 'dsh-tool-web',
-})
-
-/** 动态/带后缀工具名的前缀归属（如 future 版本新增 team_task_*）。 */
-const PREFIX_OWNERS: ReadonlyArray<readonly [string, string]> = [
-  ['team_task_', 'dsh-tool-agent-team'],
-  ['stagehand_', 'dsh-experimental-browser-use-stagehand-native'],
-  ['terminal_', 'dsh-tool-terminal'],
-  ['user_terminal_', 'dsh-terminal-panel'],
-  ['schedule_', 'dsh-tool-schedule'],
-  ['document_', 'dsh-tool-document'],
-  ['session_event_', 'dsh-tool-session-query'],
-  ['im_', 'dsh-im'],
-]
-
-/** 推断工具归属插件；显式 pluginId 优先，其次官方目录映射/前缀，未知返回 null。 */
+/** 推断工具显式归属插件；显式 pluginId 优先，未显式声明时返回 null（等待动态归属）。 */
 export function inferToolPluginId(def: HostToolDef): string | null {
   if (typeof def.pluginId === 'string') {
     const explicit = def.pluginId.trim()
     if (explicit.length > 0) return explicit.slice(0, 128)
   }
-  const name = typeof def.name === 'string' ? def.name : ''
-  if (!name) return null
-  const mapped = Object.prototype.hasOwnProperty.call(SHIPPED_TOOL_OWNERS, name)
-    ? SHIPPED_TOOL_OWNERS[name]
-    : undefined
-  if (mapped) return mapped
-  for (const [prefix, owner] of PREFIX_OWNERS) {
-    if (name.startsWith(prefix)) return owner
-  }
   return null
 }
 
-/** 纯转换：宿主 ToolDefinition[] → 池 HostToolDef[]（与 v1.8 起行为一致，新增归属推断）。 */
+/** 纯转换：宿主 ToolDefinition[] → 池 HostToolDef[]（v1.19 不再做静态目录推断）。 */
 export function parseHostToolDefs(list: readonly unknown[]): HostToolDef[] {
   const allNames: string[] = []
   for (const item of list) {
@@ -337,13 +226,13 @@ export async function collectHostToolDefs(
   }
 
   const defs = [...byName.values()]
-  if (sources.ownership && defs.length > 0) {
+  const hasOwnership =
+    !!sources.ownership && (!!sources.ownership.loader || !!sources.ownership.registry)
+  const hasCatalog = Array.isArray(sources.catalog) && sources.catalog.length > 0
+  if ((hasOwnership || hasCatalog) && defs.length > 0) {
     try {
-      // v1.18：仅对显式 pluginId 与官方目录之外的未知工具做运行时归属推导，不覆盖官方映射。
       const unknown = defs.filter(
-        (d) =>
-          !(typeof d.explicitPluginId === 'string' && d.explicitPluginId.trim().length > 0) &&
-          !Object.prototype.hasOwnProperty.call(SHIPPED_TOOL_OWNERS, d.name),
+        (d) => !(typeof d.explicitPluginId === 'string' && d.explicitPluginId.trim().length > 0),
       )
       if (unknown.length > 0) {
         const owners = resolveHostToolOwners(
@@ -354,14 +243,17 @@ export async function collectHostToolDefs(
             nameInCatalog: false,
           })),
           sources.ownership,
+          sources.catalog,
         )
         for (const def of defs) {
+          if (typeof def.explicitPluginId === 'string' && def.explicitPluginId.trim().length > 0)
+            continue
           const owner = owners.get(def.name)
           if (owner) def.pluginId = owner.slice(0, 128)
         }
       }
     } catch {
-      // 动态归属失败保留静态推断结果
+      // 动态归属失败保留显式归属/未归属状态，不影响工具采集
     }
   }
   return { defs, scopes, failedScopes, presetCount }

@@ -3,7 +3,7 @@
  * 只做类型声明、不产生运行时依赖：host 插件缺失或版本不同都按可选方法逐项探测（缺失 → 503 GW-E-604）。
  * 字段语义与 `docs/网关端规范/04-契约与接口设计.md` §3/§6 及 `src/contracts.ts` 保持同步。
  */
-import type { AuditExportResult, AuditQuery, AuditQueryResult, HostWorkspaceMeta, HostWorkspaceSyncInfo } from '../contracts.js';
+import type { AuditExportResult, AuditQuery, AuditQueryResult, HostWorkspaceMeta, HostWorkspaceSyncInfo, PoolPluginsEnvelope } from '../contracts.js';
 export type WorkspaceMode = 'inherit' | 'custom';
 export interface WorkspaceSummary {
     index: string;
@@ -111,6 +111,8 @@ export interface GatewayServiceFace {
     };
     agentIdOfSessionIndex?(index: string): string | null;
     poolEntries?(agentId?: string): PoolEntryLike[];
+    /** v1.19：工具池动态插件目录（缺失时 GET /pool/plugins 返回 503 GW-E-604）。 */
+    poolPlugins?(agentId?: string): PoolPluginsEnvelope;
     auditEvents?(limit?: number, kind?: string): unknown[];
     /** v1.17：审计服务端过滤/分页/统计/分面（缺失时桥降级到 auditEvents）。 */
     auditQuery?(filter?: AuditQuery): AuditQueryResult;

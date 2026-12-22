@@ -221,7 +221,7 @@ async function main() {
     const gw = status.json?.data?.gateway
     const caps = gw?.capabilities ?? {}
     check('GET /status served by real host', status.status === 200 && status.json?.ok === true)
-    const EXPECTED_VERSION = '1.18.0'
+    const EXPECTED_VERSION = '1.19.0'
     check(
       `gateway version/apiVersion = ${EXPECTED_VERSION}`,
       gw?.version === EXPECTED_VERSION && gw?.apiVersion === EXPECTED_VERSION,
@@ -282,6 +282,24 @@ async function main() {
       'status pool.plugins counts distinct plugin groups',
       typeof status.json?.data?.pool?.plugins === 'number' && status.json.data.pool.plugins >= 2,
       `groups=${status.json?.data?.pool?.plugins}`,
+    )
+    const poolPlugins = await http(base, 'GET', '/api/tool-gateway/pool/plugins')
+    const catalog = poolPlugins.json?.data
+    const selfPlugin = catalog?.plugins?.find((p) => p.pluginId === 'dsh-plugin-anicgate')
+    check(
+      'GET /pool/plugins dynamically resolves installed host plugin metadata',
+      poolPlugins.status === 200 &&
+        catalog?.supported === true &&
+        catalog.hostPluginTotal > 0 &&
+        Array.isArray(catalog.plugins) &&
+        catalog.plugins.length >= 2 &&
+        selfPlugin?.installed === true &&
+        selfPlugin?.origin === 'installed' &&
+        selfPlugin?.version === EXPECTED_VERSION &&
+        selfPlugin?.toolCount >= 1 &&
+        !JSON.stringify(catalog).includes('C:\\\\Users') &&
+        !JSON.stringify(catalog).includes('/Users/'),
+      `total=${catalog?.hostPluginTotal} installed=${catalog?.hostPluginInstalled} self=${JSON.stringify(selfPlugin && { origin: selfPlugin.origin, version: selfPlugin.version, tools: selfPlugin.toolCount })}`,
     )
     const wsList = await http(base, 'GET', '/api/tool-gateway/workspaces')
     check(
