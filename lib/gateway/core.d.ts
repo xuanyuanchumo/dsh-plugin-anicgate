@@ -1,4 +1,4 @@
-import type { AuditEvent, AuditExportResult, AuditQuery, AuditQueryResult, GatewayStatus, HostWorkspaceSyncInfo, ManualResult, PoolEntry, PoolPluginsEnvelope, ToolExplain, ToolGatewayService, ToolManifest, WorkspaceDetail, WorkspacePatch, WorkspaceResolved, WorkspaceResult, WorkspaceSummary } from '../contracts.js';
+import type { AuditEvent, AuditExportResult, AuditQuery, AuditQueryResult, GatewayStatus, GatewayToolsResult, HostWorkspaceSyncInfo, ManualResult, PoolEntry, PoolPluginsEnvelope, ToolExplain, ToolGatewayService, ToolManifest, WorkspaceDetail, WorkspacePatch, WorkspaceResolved, WorkspaceResult, WorkspaceSummary } from '../contracts.js';
 import { type Config } from '../config.js';
 import type { HostCapabilities, HostAdapter, ToolsScopeFace } from '../host/adapter.js';
 import type { EventSubscribe } from '../host/adapter.js';
@@ -61,7 +61,7 @@ export declare function extractMessageText(messages: unknown): {
  * 不依赖 Cordis 运行时（index.ts 负责事件接入），可脱离宿主在测试中驱动。
  */
 export declare class GatewayCore implements ToolGatewayService {
-    readonly apiVersion = "1.19.0";
+    readonly apiVersion = "1.20.0";
     private cfg;
     readonly auditLog: AuditLog;
     readonly metrics: Metrics;
@@ -138,7 +138,14 @@ export declare class GatewayCore implements ToolGatewayService {
      * index.ts 在启动/tools/change/agent 生命周期事件后调用；核心内部同步路径仍走 toolsSource 缓存。
      */
     applyToolDefs(defs: readonly HostToolDef[]): PoolSnapshot;
-    /** v1.8：观测宿主定义中的 guidance 可读性与 deferLoading（首见记指标，不改变策略）。 */
+    /** v1.20：同步网关内部工具名（如 gateway_tools/gateway_status），始终优先常驻。 */
+    setInternalTools(names: readonly string[]): void;
+    /**
+     * v1.20：宿主工具全集变化后（tools/change / 异步作用域采集完成），对已施加 restrict 的活跃会话
+     * 立即重施约束。避免新注册工具在下一步前处于 deny 名单之外而泄漏可见；universeKey 去重防事件回环。
+     */
+    onHostToolsChanged(): void;
+    /** v1.20：观测宿主定义中的 guidance 可读性与 deferLoading（首见记指标，不改变策略）。 */
     private observeHostDefs;
     private sweepPending;
     onPreStep(agent: AgentLike, payload?: Record<string, unknown>): Promise<void>;
@@ -165,6 +172,7 @@ export declare class GatewayCore implements ToolGatewayService {
     private hiddenCallVerdict;
     private visibleCall;
     private visibleSetOf;
+    private hostUniverseKey;
     private computeVisible;
     private readHostVisibleNames;
     /** E-03：校验上一步 restrict 效果；不匹配先重试一次，再次不匹配进入降级并等待半开探测。 */
@@ -202,6 +210,17 @@ export declare class GatewayCore implements ToolGatewayService {
         message?: string;
         preview?: import('../contracts.js').WorkspacePreview;
     };
+    private sanitizeDiscoverText;
+    private expandQueryTerms;
+    /** v1.20：会话级可发现性过滤——已用户/工作空间禁止或范围外的工具不出现在发现结果中，避免诱导无效激活。 */
+    private isDiscoverableInSession;
+    private searchGatewayTools;
+    /**
+     * v1.20：gateway_tools 的执行入口（search/list/activate/status）。
+     * 失败以值返回（不抛出）；严格校验参数键；激活遵守 manual/denied/scope/suspended/预算约束。
+     */
+    handleGatewayTools(agentId: string | undefined, rawArgs: unknown): GatewayToolsResult;
+    private runGatewayTools;
     status(agentId?: string): GatewayStatus;
     /** 面板工具池列表（pool + 会话状态视图）。 */
     poolEntries(agentId?: string): PoolEntry[];

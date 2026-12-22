@@ -16,6 +16,9 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'gateway.state.enabled': '已启用',
     'gateway.state.disabled': '已停用',
     'gateway.mode.scope-restrict': '作用域限制',
+    'gateway.policy.progressive': '渐进披露',
+    'gateway.policy.pass-through': '未纳管透传',
+    'gateway.policy.deny': '未纳管拒绝',
     'gateway.mode.dispatch-proxy': '调度代理（v2.0 预留）',
     'gateway.mode.observe-only': '只观察',
     'gateway.mode.fallback': '实际执行：{mode}',
@@ -65,6 +68,10 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'gateway.overview.pool.overflow': '超限',
     'gateway.overview.pool.plugins': '插件分组',
     'gateway.overview.pool.tokens': '全量 token 估算',
+    'gateway.overview.pool.baseTokens': '常驻 token 估算',
+    'gateway.overview.pool.saved': '预计节省 token',
+    'gateway.overview.pool.deferLoading': '宿主延迟声明',
+    'gateway.overview.pool.visibleRatio': '常驻/全量占比',
     'gateway.overview.ws.total': '工作空间总数',
     'gateway.overview.ws.configured': '已配置',
     'gateway.overview.ws.degraded': '存储状态',
@@ -209,6 +216,10 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'gateway.pool.state.absent': '未激活',
     'gateway.pool.state.manual': '仅手动',
     'gateway.pool.unmanaged': '未纳管',
+    'gateway.pool.inferred': '动态托管',
+    'gateway.pool.inferredTitle':
+      '未纳管工具：按名称/描述与同义词表动态推断标签、关键词与风险，由 progressive 策略按需披露',
+    'gateway.session.visibleSavings': '可见 {visible} · 省 {saved}%',
     'gateway.pool.unlockConfirm':
       '确认手动解锁「{tool}」？该工具将被加入当前会话可见集，并计入 token 预算。',
     'gateway.pool.denyConfirm': '确认禁用「{tool}」？该工具将从可见集移除，且不会被自动解锁。',
@@ -328,6 +339,8 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'gateway.config.remoteChanged': '配置已在其他窗口更新（revision {revision}）',
     'gateway.config.mode.dispatchProxyNote':
       'dispatch-proxy 为 v2.0 预留，当前按 scope-restrict 执行',
+    'gateway.config.unmanagedPolicy.progressiveNote':
+      'progressive：未纳管工具也按需披露——自动常驻只读发现核心 + gateway_tools 搜索/激活 + 消息命中推断标签自动解锁。',
     'gateway.config.warning.restartRequired': '已保存；工作空间存储目录变更需重启宿主后生效',
     'gateway.config.runtimeOnly':
       '当前宿主未提供配置持久化能力：保存仅本次运行生效，重启后将恢复 profile 配置。',
@@ -366,6 +379,9 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'gateway.state.enabled': 'Enabled',
     'gateway.state.disabled': 'Disabled',
     'gateway.mode.scope-restrict': 'Scope restrict',
+    'gateway.policy.progressive': 'Progressive',
+    'gateway.policy.pass-through': 'Pass-through',
+    'gateway.policy.deny': 'Deny unmanaged',
     'gateway.mode.dispatch-proxy': 'Dispatch proxy (planned for v2.0)',
     'gateway.mode.observe-only': 'Observe only',
     'gateway.mode.fallback': 'Effective: {mode}',
@@ -417,6 +433,10 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'gateway.overview.pool.overflow': 'Overflow',
     'gateway.overview.pool.plugins': 'Plugin groups',
     'gateway.overview.pool.tokens': 'All-tools token estimate',
+    'gateway.overview.pool.baseTokens': 'Base-set token estimate',
+    'gateway.overview.pool.saved': 'Estimated tokens saved',
+    'gateway.overview.pool.deferLoading': 'Host deferred tools',
+    'gateway.overview.pool.visibleRatio': 'Base / all tools',
     'gateway.overview.ws.total': 'Workspaces',
     'gateway.overview.ws.configured': 'Configured',
     'gateway.overview.ws.degraded': 'Store state',
@@ -568,6 +588,10 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'gateway.pool.state.absent': 'Inactive',
     'gateway.pool.state.manual': 'Manual only',
     'gateway.pool.unmanaged': 'Unmanaged',
+    'gateway.pool.inferred': 'Auto-managed',
+    'gateway.pool.inferredTitle':
+      'Unmanaged tool: tags, keywords and risk are inferred dynamically from name/description and synonyms; exposed on demand in progressive mode.',
+    'gateway.session.visibleSavings': 'Visible {visible} · {saved}% saved',
     'gateway.pool.unlockConfirm':
       'Unlock "{tool}" manually? It joins the active set and consumes token budget.',
     'gateway.pool.denyConfirm':
@@ -689,6 +713,8 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'gateway.config.remoteChanged': 'Configuration updated in another window (revision {revision})',
     'gateway.config.mode.dispatchProxyNote':
       'dispatch-proxy is reserved for v2.0 and currently executes as scope-restrict',
+    'gateway.config.unmanagedPolicy.progressiveNote':
+      'progressive: unmanaged host tools are disclosed on demand — auto core base for read-only discovery + gateway_tools search/activate + inferred-tag auto unlock.',
     'gateway.config.warning.restartRequired':
       'Saved; restart the host to apply the workspace store directory change',
     'gateway.config.runtimeOnly':

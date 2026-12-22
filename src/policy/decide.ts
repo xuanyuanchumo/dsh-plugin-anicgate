@@ -14,6 +14,7 @@ import type { WorkspaceView } from '../workspace/types.js'
 import { cmpStr, dedupe, diffSet, sameStringSet } from '../util/text.js'
 import { resolveBase } from './base.js'
 import { scoreCandidates } from './keywords.js'
+import { isGovernedUnmanaged, isManualOnly } from '../pool/derive.js'
 
 export interface DecideInput {
   state: SessionState
@@ -125,7 +126,13 @@ export function decideStep(input: DecideInput): Decision {
     const rec = pool.byName.get(n)
     if (!rec || !rec.registered) continue
     // v1.8 U-01：deny 模式下未纳管工具不得进入 seed（避免 [2] 加入 / [3] 移除的每步抖动）
-    if (cfg.unmanagedPolicy === 'deny' && rec.manifestStatus !== 'managed') continue
+    // v1.20：网关内部入口工具不属于宿主未纳管工具，始终按 base/可见集规则处理
+    if (
+      cfg.unmanagedPolicy === 'deny' &&
+      rec.manifestStatus !== 'managed' &&
+      !pool.internalNames.includes(n)
+    )
+      continue
     if (rec.availability !== null && !rec.availability.available) {
       if (!pinned.includes(n)) suspended.add(n)
       continue
@@ -189,7 +196,11 @@ export function decideStep(input: DecideInput): Decision {
       reasons.push({ type: 'suspended_unavailable', tool: n })
       continue
     }
-    if (cfg.unmanagedPolicy === 'deny' && rec.manifestStatus !== 'managed') {
+    if (
+      cfg.unmanagedPolicy === 'deny' &&
+      rec.manifestStatus !== 'managed' &&
+      !pool.internalNames.includes(n)
+    ) {
       // v1.8 U-01：热切 deny 后即时对账，移出未纳管工具（此前按 allow/observe 放行进入 active 的）
       active.delete(n)
       structuralChanged = true
@@ -243,13 +254,13 @@ export function decideStep(input: DecideInput): Decision {
       blocked.push({ name: n, code: 'WORKSPACE_SCOPE_BLOCKED' })
       continue
     }
-    if (rec.manifestStatus !== 'managed') {
+    if (!isGovernedUnmanaged(rec, cfg)) {
       blocked.push({ name: n, code: 'UNMANAGED' })
       continue
     }
     if (
-      rec.manifest?.hints?.unlockPolicy === 'manual' ||
-      rec.manifest?.hints?.autoUnlock === false ||
+      isManualOnly(rec, cfg) ||
+      (rec.manifestStatus === 'managed' && rec.manifest?.hints?.autoUnlock === false) ||
       !cfg.autoUnlock
     ) {
       blockManual(n)

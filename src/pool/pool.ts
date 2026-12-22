@@ -10,8 +10,9 @@ import { sha256Hex } from '../cache/sha256.js'
 import type { ManifestStatus, PoolSnapshot, ToolRecord } from '../model/types.js'
 import { canonicalize } from '../util/canonical.js'
 import { cmpStr, dedupe } from '../util/text.js'
+import { TOOL_NAME_RE, toolNameTokens } from '../shared/tool-name.js'
+import { deriveDescriptionKeywords, deriveUnmanagedTags } from './derive.js'
 
-const TOOL_NAME_RE = /^[a-z][a-z0-9_.-]{0,63}$/
 const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/
 const TAG_RE = /^[a-z][a-z0-9-]{0,31}$/
 const KEYWORD_RE = /^[\p{L}\p{N}_-]+$/u
@@ -252,15 +253,18 @@ function sameStrings(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i])
 }
 
-/** 关键词并集：nameTokens → manifest.keywords → config.toolKeywords（上限 32）。 */
-export function buildKeywords(name: string, manifest: ToolManifest | null, cfg: Config): string[] {
-  const nameTokens = name
-    .split(/[_.-]/)
-    .map((t) => t.toLowerCase())
-    .filter((t) => t.length >= 2)
+/** 关键词并集：nameTokens → (manifest.keywords 或未纳管推断词) → config.toolKeywords（上限 32）。 */
+export function buildKeywords(
+  name: string,
+  manifest: ToolManifest | null,
+  cfg: Config,
+  derived?: readonly string[],
+): string[] {
+  const nameTokens = toolNameTokens(name).filter((t) => t.length >= 2)
   const fromManifest = manifest?.keywords ?? []
+  const fromDerived = manifest ? [] : (derived ?? [])
   const fromConfig = cfg.toolKeywords[name] ?? []
-  return dedupe([...nameTokens, ...fromManifest, ...fromConfig]).slice(0, 32)
+  return dedupe([...nameTokens, ...fromManifest, ...fromDerived, ...fromConfig]).slice(0, 32)
 }
 
 /**
@@ -278,6 +282,11 @@ export class PoolRegistry {
   private highWater = new Map<string, number>()
   private overflow = 0
   private overflowNames: string[] = []
+  /** v1.20：网关自身注册的内部工具名（始终常驻，不占 maxBaseTools 配额）。 */
+  private internalNames = new Set<string>()
+  /** v1.20：未纳管工具动态元数据缓存（按 同义词表 + 名称 + 描述 + 宿主标签）。 */
+  private derivedCache = new Map<string, { key: string; tags: string[]; keywords: string[] }>()
+  private synonymsKey = ''
   private version = 0
   private snapshot: PoolSnapshot
   private lastDefs: HostToolDef[] = []
@@ -285,12 +294,16 @@ export class PoolRegistry {
   constructor(cfg: Config, opts: PoolOptions) {
     this.cfg = cfg
     this.opts = opts
+    this.synonymsKey = JSON.stringify(cfg.synonyms)
     this.snapshot = this.buildSnapshot(0)
   }
 
   setConfig(cfg: Config): void {
     const poolCapChanged = cfg.maxPoolTools !== this.cfg.maxPoolTools
+    const synonymsChanged = JSON.stringify(cfg.synonyms) !== this.synonymsKey
     this.cfg = cfg
+    this.synonymsKey = JSON.stringify(cfg.synonyms)
+    if (synonymsChanged) this.derivedCache.clear()
     if (poolCapChanged && this.lastDefs.length > 0) {
       // v1.8：上限热更新后按最近一次宿主定义重建，使溢出的工具立即入池/出池
       this.rebuild(this.lastDefs)
@@ -298,6 +311,34 @@ export class PoolRegistry {
     }
     for (const rec of this.records.values()) this.rebindKeywords(rec)
     this.refresh()
+  }
+
+  /** v1.20：同步网关内部工具名集合（状态/发现工具注册或注销后调用）。 */
+  setInternalTools(names: readonly string[]): void {
+    const next = new Set(
+      names.filter((n): n is string => typeof n === 'string' && TOOL_NAME_RE.test(n)),
+    )
+    if (next.size === this.internalNames.size && [...next].every((n) => this.internalNames.has(n)))
+      return
+    this.internalNames = next
+    this.refresh()
+  }
+
+  /** 未纳管工具动态元数据（带缓存；仅依赖名称/描述/宿主标签/同义词表）。 */
+  private derivedFor(
+    name: string,
+    description: string,
+    hostTags: readonly string[],
+  ): { tags: string[]; keywords: string[] } {
+    const desc = description.slice(0, 4000)
+    const key = `${this.synonymsKey}\u0000${hostTags.join(',')}\u0000${desc}`
+    const hit = this.derivedCache.get(name)
+    if (hit && hit.key === key) return hit
+    const tags = deriveUnmanagedTags(name, desc, hostTags, this.cfg)
+    const keywords = deriveDescriptionKeywords(name, desc)
+    const value = { key, tags, keywords }
+    this.derivedCache.set(name, value)
+    return value
   }
 
   current(): PoolSnapshot {
@@ -327,6 +368,7 @@ export class PoolRegistry {
         rec.registered = false
         this.records.delete(name)
         this.hostTags.delete(name)
+        this.derivedCache.delete(name)
       }
     }
     // v1.12：保留既有登记序记录，按 maxPoolTools 统一裁剪（热调低上限时立即淘汰多余记录），
@@ -345,6 +387,7 @@ export class PoolRegistry {
       rec.registered = false
       this.records.delete(rec.name)
       this.hostTags.delete(rec.name)
+      this.derivedCache.delete(rec.name)
       this.pendingAvailability.delete(rec.name)
     }
     const overflowNames = candidateNames.slice(keepNames.size)
@@ -370,8 +413,14 @@ export class PoolRegistry {
         }
         const desc = typeof def.description === 'string' ? def.description : ''
         const params = def.parameters ?? {}
+        const derived = this.derivedFor(def.name, desc, hostTags)
         // v1.11：按当前配置重算关键词（即使本次 rebuild 同时伴随 maxPoolTools 热变更）
-        const keywords = buildKeywords(def.name, existing.manifest, this.cfg)
+        const keywords = buildKeywords(
+          def.name,
+          existing.manifest,
+          this.cfg,
+          existing.manifestStatus === 'managed' ? [] : derived.keywords,
+        )
         const digest = defDigest({
           name: def.name,
           description: desc,
@@ -391,13 +440,13 @@ export class PoolRegistry {
             defDigest: digest,
           })
         }
-        // 已纳管工具的标签以 manifest 为准（宿主标签不得覆盖声明标签）；未纳管才同步宿主标签
+        // 已纳管工具的标签以 manifest 为准（宿主标签不得覆盖声明标签）；
+        // v1.20：未纳管工具同步「宿主标签 ∪ 同义词语义推断标签」（每次重建保持幂等）。
         if (existing.manifestStatus === 'managed') {
           if (existing.manifest && !sameStrings(existing.tags, existing.manifest.tags))
             this.replaceRecord(existing, { tags: [...existing.manifest.tags] })
-        } else if (!sameStrings(existing.tags, hostTags)) {
-          // v1.10：宿主清空/修改标签时同步（旧实现 hostTags 为空会保留陈旧标签）
-          this.replaceRecord(existing, { tags: [...hostTags] })
+        } else if (!sameStrings(existing.tags, derived.tags)) {
+          this.replaceRecord(existing, { tags: [...derived.tags] })
         }
       } else {
         let manifest: ToolManifest | null = null
@@ -413,7 +462,13 @@ export class PoolRegistry {
         }
         const desc = typeof def.description === 'string' ? def.description : ''
         const params = def.parameters ?? {}
-        const keywords = buildKeywords(def.name, manifest, this.cfg)
+        const derived = this.derivedFor(def.name, desc, hostTags)
+        const keywords = buildKeywords(
+          def.name,
+          manifest,
+          this.cfg,
+          status === 'managed' ? [] : derived.keywords,
+        )
         const rec: ToolRecord = {
           name: def.name,
           source: 'tool',
@@ -436,7 +491,7 @@ export class PoolRegistry {
             guidance,
             deferLoading,
           }),
-          tags: manifest ? [...manifest.tags] : hostTags,
+          tags: manifest ? [...manifest.tags] : [...derived.tags],
           tokens: null,
           firstSeenAt: now,
           lastSeenAt: now,
@@ -549,13 +604,15 @@ export class PoolRegistry {
       }
       const cur = this.records.get(name)
       if (!cur || cur.manifest !== manifest) return
+      const hostTags = this.hostTags.get(name) ?? []
+      const derived = this.derivedFor(name, cur.description, hostTags)
       this.replaceRecord(cur, {
         manifest: null,
         manifestStatus: 'unmanaged',
         pluginId: null,
-        tags: [...(this.hostTags.get(name) ?? [])],
+        tags: [...derived.tags],
         availability: null,
-        keywords: buildKeywords(name, null, this.cfg),
+        keywords: buildKeywords(name, null, this.cfg, derived.keywords),
       })
       cur.defDigest = defDigest({
         name,
@@ -710,7 +767,16 @@ export class PoolRegistry {
   }
 
   private rebindKeywords(rec: ToolRecord): void {
-    const kw = buildKeywords(rec.name, rec.manifest, this.cfg)
+    const hostTags = this.hostTags.get(rec.name) ?? []
+    const derived = this.derivedFor(rec.name, rec.description, hostTags)
+    const tags =
+      rec.manifestStatus === 'managed' && rec.manifest ? [...rec.manifest.tags] : [...derived.tags]
+    const kw = buildKeywords(
+      rec.name,
+      rec.manifest,
+      this.cfg,
+      rec.manifestStatus === 'managed' ? [] : derived.keywords,
+    )
     const digest = defDigest({
       name: rec.name,
       description: rec.description,
@@ -720,7 +786,7 @@ export class PoolRegistry {
       deferLoading: rec.deferLoading,
     })
     const changed = digest !== rec.defDigest
-    this.replaceRecord(rec, { keywords: kw, defDigest: digest })
+    this.replaceRecord(rec, { keywords: kw, defDigest: digest, tags })
     if (changed) rec.tokens = null
   }
 
@@ -783,14 +849,17 @@ export class PoolRegistry {
       if (r.manifestStatus === 'managed') managed += 1
       else unmanaged += 1
     }
+    const internalNames = [...this.internalNames].sort(cmpStr)
     const sigBody = ordered
       .map(
         (r) =>
           `${r.name}|${r.defDigest}|${r.manifestStatus}|${r.pluginId ?? ''}|${r.availability ? `${r.availability.available}:${r.availability.reasonCode ?? ''}:${r.availability.revision}` : '-'}|${r.keywords.join(',')}|${r.tags.join(',')}`,
       )
       .join('\n')
-    const signature = sha256Hex(`tg1:pool\0${sigBody}`).slice(0, 32)
+    const internalPart = internalNames.length > 0 ? `\ninternal:${internalNames.join(',')}` : ''
+    const signature = sha256Hex(`tg1:pool\0${sigBody}${internalPart}`).slice(0, 32)
     const totalTokens = ordered.reduce((sum, r) => sum + (r.tokens ?? 0), 0)
+    const deferLoadingCount = ordered.reduce((sum, r) => sum + (r.deferLoading ? 1 : 0), 0)
     return Object.freeze({
       version,
       builtAt: this.opts.now(),
@@ -807,6 +876,8 @@ export class PoolRegistry {
       pendingCount: this.pending.size,
       overflow: this.overflow,
       overflowNames: Object.freeze([...this.overflowNames]) as readonly string[],
+      internalNames: Object.freeze(internalNames) as readonly string[],
+      deferLoadingCount,
     })
   }
 }

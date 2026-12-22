@@ -47,6 +47,10 @@ export interface PoolSnapshot {
     readonly overflow: number;
     /** 因 maxPoolTools 溢出而被忽略的宿主工具名（已排序；仅用于 pass-through 一致性）。 */
     readonly overflowNames: readonly string[];
+    /** v1.20：网关自身注册的内部工具名（gateway_tools / gateway_status；始终优先常驻）。 */
+    readonly internalNames: readonly string[];
+    /** v1.20：宿主定义中声明 deferLoading === true 的工具数（观测值）。 */
+    readonly deferLoadingCount: number;
 }
 export interface SessionState {
     readonly agentId: string;
@@ -101,7 +105,7 @@ export interface SessionStatePatch {
     workspaceOverBudget?: boolean;
 }
 export interface SignalHit {
-    kind: 'feedback' | 'explicit' | 'userName' | 'tag' | 'keyword';
+    kind: 'feedback' | 'explicit' | 'userName' | 'nameToken' | 'tag' | 'keyword';
     weight: number;
     ref: string;
 }

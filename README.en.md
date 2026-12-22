@@ -2,14 +2,14 @@
 
 > Single-package DeepSeek Harness (DSH) plugin: workspace-scoped minimal tool sets, progressive disclosure, dynamic filtering and cache-first visibility control, with a bundled React operations panel and host-side HTTP bridge.
 >
-> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.4 through v1.19 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
+> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.4 through v1.20 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
 
 [中文 README](./README.md) · [Documentation set](./docs/README.md) · [Changelog](./CHANGELOG.md)
 
 ## Features
 
 - **Workspace-scoped minimal tool sets**: three-state per-workspace tool matrix (allowed / pinned / denied), scope narrowing and auto-pull suggestions; new sessions start from `pinned ∪ base ∩ available ∩ allowed`.
-- **Progressive disclosure + dynamic filtering**: expose a minimal set on the first step, unlock candidates by deterministic rules and intent signals; hidden tools are blocked twice (`tools/pre-execute` early reject + `guard` final reject, DSH 0.3 compatible).
+- **Progressive disclosure + dynamic filtering (v1.20 default)**: `unmanagedPolicy: progressive` is the default: only a small always-on base (internal entry tools + read-only discovery core) is exposed on the first step, while unmanaged host tools get inferred tags/keywords/risk and are discoverable via `gateway_tools` (`search`/`list`/`activate`/`status`); intent hits auto-unlock inferred tags, risky tools stay manual-only, and hidden calls are blocked twice (`tools/pre-execute` early reject + `guard` final reject, DSH 0.3 compatible).
 - **Cache-first visibility**: stable fingerprints over visible tool sets and schemas avoid needless host changes and protect provider prefix-cache hits.
 - **Workspace isolation**: policies, auto-pull settings and usage counters live under `<DSH_HOME>/tool-gateway/` with atomic writes, `.bak` recovery, checksums and a single-writer queue.
 - **Operations panel**: six tabs (Overview / Workspaces / Pool / Session / Audit / Config) with independent vertical scrolling, client-side pagination (20/50/100, default 20), cross-tab navigation, UTF-16 deterministic ordering and official `--dsw-alias-*` theme tokens via `ModuleLoader meta.stylesheets`. Locale (`locale/zh.json`, `locale/en.json`) and a self-contained 36×36 icon are exposed through official display metadata.
@@ -18,6 +18,7 @@
 - **Host workspace sync (v1.17)**: read-only projection of `workspaceRegistry.list()` merged by canonical path with local workspace profiles; `/workspaces` returns `{workspaces, hostSync}` and host badges appear in the panel.
 - **Audit query & export (v1.17)**: server-side `/audit/query` (filters, facets, stats, pagination) and `/audit/export` (bounded JSON/CSV up to 5000 rows with RFC 4180 escaping and spreadsheet formula-injection protection), plus a GitHub repository card in the panel header.
 - **Flicker-free panel & GitHub info card (v1.18)**: 2s status polling is silent (no refresh-button busy toggle, state replaced only when JSON signature changes), page data uses 15s low-frequency sync with response signature dedupe, memoized pages and stable callbacks; the header GitHub card shows project name, author, dynamic version chip, external-link arrow and responsive/reduced-motion behavior.
+- **Progressive disclosure & on-demand discovery (v1.20)**: `unmanagedPolicy` defaults to `progressive` (with `pass-through`/`deny` still selectable; explicit saved `pass-through` configs are preserved). `src/pool/derive.ts` infers tags (≤8, never infers `destructive` from synonyms), keywords (≤12) and risk (only host `destructive` tag or high-risk action tokens in the name, never description scanning); with no explicit/hinted base it auto-selects up to 6 read-only discovery-core tools (`read`/`file`/`search`, excluding `write`/`shell`/`destructive`), while internal entry tools sit in base without consuming `maxBaseTools`. In `progressive && discoveryToolEnabled` mode the gateway registers `gateway_tools` (`search`/`list`/`activate`/`status`) with strict argument validation, case-insensitive unique matching, per-item activation statuses, denied/unavailable/out-of-scope filtering, `discovery_activate` audit + metrics, and `renderJsonBounded` legal-JSON output ≤4000 chars. Tool names follow `^[a-z][A-Za-z0-9_.-]{0,63}$` (camelCase supported); `hostUniverseKey`/`tools/change` reapply `restrict` immediately with dedupe, disabled/observe-only disposes cleanly, and overflow tools remain fail-closed. Status/pool/session expose `unmanagedPolicy`, `baseTokenEstimate`, `estimatedTokenSaved`, `deferLoading`, `visibleTokens`, `tokenSavedRatio`; the Overview/Config/Pool/Workspaces/Session pages surface policy badge, token savings, new toggles and "Auto-managed" labels.
 - **Dynamic host plugin catalog & plugin-aware tool pool (v1.19)**: `src/host/plugin-catalog.ts` builds a read-only catalog from optional host `pluginInventory.list()`, `pluginManager.listBundles({})` and `loader.entries()` (no static plugin/tool list; per-source 3s deadline, fail-soft, hard limits, icon data-URL allowlist, no local path leakage). `src/index.ts` re-resolves sources per collection and uses `ctx.inject` + `plugin-manager/changed` so late-ready host services refresh metadata without flicker. `src/host/plugin-owners.ts` drops the static map and resolves ownership from label/literal/helper/backtick/description/prefix-score evidence, leaving conflicts unowned (84/84 in clean probe, 0 unowned in real UI host). `GET /api/tool-gateway/pool/plugins` returns envelope counts and per-plugin tool metadata; the Pool page shows catalog summary + visible sources, group icons/titles/packages/versions/origin badges/descriptions and a plugin filter plus metadata search.
 - **Runtime third-party plugin attribution (v1.18, superseded by v1.19 dynamic algorithm)**: `src/host/plugin-owners.ts` reads optional host loader/registry/fiber effects/source to attribute tools without explicit `pluginId` (bounded corpora/labels/candidates, fail-soft).
 - **Security boundary**: loopback + same-origin + desktop-marker guarded HTTP bridge, strict JSON content type, token-bucket write rate limit, body/timeout limits, uniform error envelope, symlink-safe workspace store (`0700/0600` on POSIX), word-list bounds and structured `ToolErrorInfo` rejections.
@@ -39,6 +40,7 @@ Restart DSH Desktop after installation; a **工具网关 / Tool Gateway** entry 
 The root `cordis.patch.yml` row has one plugin row with nested `config.bridge`. Profile or later patches replace the `config` block as a whole (no deep merge). Runtime edits through the panel `PUT /config` use optimistic concurrency (`If-Match`), and on hosts with `ctx.configEditor` are persisted back to the profile patch via the official host API.
 
 - `bridge` fields: `enabled`, `maxBodyBytes`, `timeoutMs`, `writeRatePerSec`, `writeRateBurst`, `readRatePerSec`, `readRateBurst`.
+- v1.20 policy fields: `unmanagedPolicy` defaults to `progressive` (`pass-through`/`deny` selectable); `discoveryToolEnabled` defaults to `true` (registers `gateway_tools` only in progressive mode); `autoBaseEnabled` defaults to `true`. Explicit saved `unmanagedPolicy: pass-through` configs keep their value; switch in the Config page.
 - Disable the panel with `bridge.enabled: false`; gateway policy continues to run.
 
 ## Development & Verification
@@ -46,11 +48,11 @@ The root `cordis.patch.yml` row has one plugin row with nested `config.bridge`. 
 ```bash
 pnpm install
 pnpm run gate            # check → compat:check → selfcheck → typecheck → test:coverage → build → pack:check → docs:check → release:check
-pnpm run e2e:sandbox     # real DSH host + isolated temp DSH_HOME sandbox E2E (33 checks)
-pnpm run verify:real     # real-machine integration (31 checks, isolated profile; never touches ~/.dsh data)
+pnpm run e2e:sandbox     # real DSH host + isolated temp DSH_HOME sandbox E2E (35 checks)
+pnpm run verify:real     # real-machine integration (34 checks, isolated profile; never touches ~/.dsh data)
 ```
 
-v1.19 baseline: 16 test files / 205 tests, `gate` green, sandbox E2E 33/33, real-host integration 31/31, isolated real-host UI probe 9/9 (252 catalog / 242 active / 9 installed, 20 groups, 87 tools with 0 unowned, search/filter, 4s silent polling, 480px responsive, no console errors), `client.js` 295.0 KB (≤ 320 KB), 25 docs synced to v1.19.
+v1.20 baseline: 17 test files / 220 tests, coverage Stmts 90.76% / Branch 84.34% / Funcs 92.41% / Lines 94.37%, `gate` green, sandbox E2E 35/35 (`policy=progressive baseTokens=1296 saved=11103`), real-host integration 34/34 (`baseTokens=1119 saved=11342`, `self.version=1.20.0 tools=2`), isolated real-host UI probe 13/13 (v1.20.0, 89 tools with 0 unowned, `gateway_tools` Auto-managed, Overview savings `22213 · 93%`, 4s silent polling, 480px responsive, no console errors), `client.js` 299.3 KB (≤ 320 KB), 25 docs synced to v1.20.
 
 Requires Node ≥ 24.11.0 and pnpm 11.x. Stack: TypeScript 7, Vite+ (`vp` 1.9 / Vite 8.4 / Vitest 5.1 / Oxlint / Oxfmt), React 19 (host-provided).
 

@@ -1,6 +1,7 @@
 /** 浏览器面板使用的 DTO（与 docs/网关端规范/04 契约保持一致；字段只增不减）。 */
 
 export type AdapterMode = 'scope-restrict' | 'dispatch-proxy' | 'observe-only'
+export type UnmanagedPolicy = 'progressive' | 'pass-through' | 'deny'
 export type WorkspaceMode = 'inherit' | 'custom'
 export type AutoPullMode = 'off' | 'suggest' | 'auto'
 export type ToolState = 'pinned' | 'eligible' | 'denied'
@@ -78,6 +79,10 @@ export interface SessionView {
   fingerprintChanges: number
   cooldownRemaining: number
   tokenEstimate: number
+  /** v1.20：实际可见工具数 / token / 节省比例。 */
+  visibleCount?: number
+  visibleTokens?: number
+  tokenSavedRatio?: number
   steps: number
   lastChange: null | { step: number; reasons: ReasonItem[]; blocked: BlockedItem[]; at: number }
 }
@@ -88,6 +93,7 @@ export interface GatewayStatus {
     apiVersion: string
     enabled: boolean
     mode: AdapterMode
+    unmanagedPolicy?: UnmanagedPolicy
     effectiveMode?: 'scope-restrict' | 'observe-only'
     degraded: boolean
     degradedReason?: string
@@ -111,6 +117,10 @@ export interface GatewayStatus {
     overflow: number
     overflowNames?: string[]
     tokenEstimateTotal: number
+    /** v1.20：常驻/默认可见集 token 估算、预计节省与宿主 deferLoading 数量。 */
+    baseTokenEstimate?: number
+    estimatedTokenSaved?: number
+    deferLoading?: number
     /** v1.17：插件分组数。 */
     plugins?: number
   }
@@ -129,6 +139,7 @@ export interface PoolEntry {
   state: 'active' | 'suspended' | 'denied' | 'absent' | 'manual'
   deniedBy?: 'user' | 'workspace'
   pluginId: string | null
+  inferred?: boolean
 }
 
 /** v1.19：宿主本地化文本与动态插件目录条目。 */
@@ -172,6 +183,7 @@ export interface ToolExplain {
   inPool: boolean
   managed: boolean
   baseCandidate: boolean
+  inferred?: boolean
   state: 'active' | 'suspended' | 'denied' | 'absent' | 'unknown'
   unlock?: { triggerRank: number; score: number; signals: { kind: string; weight: number }[] }
   blocked?: { code: string; hint: string }
@@ -281,7 +293,10 @@ export interface WorkspaceDetailTool {
   tags: string[]
   state: ToolState
   eligibleByScope: boolean
+  /** v1.20：服务端 resolveBase 最终常驻集成员（含内部工具与 progressive 自动核心），供本地预览同构。 */
   baseCandidate?: boolean
+  /** v1.20：未纳管工具在 progressive 模式下由动态推断纳管（标签/关键词/风险推断）。 */
+  inferred?: boolean
   /** v1.11：与后端 resolveBase 同构预览（manual 不得作为 hint 常驻候选）。 */
   unlockPolicy?: 'auto' | 'manual'
   callsInWindow: number

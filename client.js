@@ -61,6 +61,9 @@
         'gateway.state.enabled': '已启用',
         'gateway.state.disabled': '已停用',
         'gateway.mode.scope-restrict': '作用域限制',
+        'gateway.policy.progressive': '渐进披露',
+        'gateway.policy.pass-through': '未纳管透传',
+        'gateway.policy.deny': '未纳管拒绝',
         'gateway.mode.dispatch-proxy': '调度代理（v2.0 预留）',
         'gateway.mode.observe-only': '只观察',
         'gateway.mode.fallback': '实际执行：{mode}',
@@ -110,6 +113,10 @@
         'gateway.overview.pool.overflow': '超限',
         'gateway.overview.pool.plugins': '插件分组',
         'gateway.overview.pool.tokens': '全量 token 估算',
+        'gateway.overview.pool.baseTokens': '常驻 token 估算',
+        'gateway.overview.pool.saved': '预计节省 token',
+        'gateway.overview.pool.deferLoading': '宿主延迟声明',
+        'gateway.overview.pool.visibleRatio': '常驻/全量占比',
         'gateway.overview.ws.total': '工作空间总数',
         'gateway.overview.ws.configured': '已配置',
         'gateway.overview.ws.degraded': '存储状态',
@@ -257,6 +264,10 @@
         'gateway.pool.state.absent': '未激活',
         'gateway.pool.state.manual': '仅手动',
         'gateway.pool.unmanaged': '未纳管',
+        'gateway.pool.inferred': '动态托管',
+        'gateway.pool.inferredTitle':
+          '未纳管工具：按名称/描述与同义词表动态推断标签、关键词与风险，由 progressive 策略按需披露',
+        'gateway.session.visibleSavings': '可见 {visible} · 省 {saved}%',
         'gateway.pool.unlockConfirm':
           '确认手动解锁「{tool}」？该工具将被加入当前会话可见集，并计入 token 预算。',
         'gateway.pool.denyConfirm': '确认禁用「{tool}」？该工具将从可见集移除，且不会被自动解锁。',
@@ -376,6 +387,8 @@
         'gateway.config.remoteChanged': '配置已在其他窗口更新（revision {revision}）',
         'gateway.config.mode.dispatchProxyNote':
           'dispatch-proxy 为 v2.0 预留，当前按 scope-restrict 执行',
+        'gateway.config.unmanagedPolicy.progressiveNote':
+          'progressive：未纳管工具也按需披露——自动常驻只读发现核心 + gateway_tools 搜索/激活 + 消息命中推断标签自动解锁。',
         'gateway.config.warning.restartRequired': '已保存；工作空间存储目录变更需重启宿主后生效',
         'gateway.config.runtimeOnly':
           '当前宿主未提供配置持久化能力：保存仅本次运行生效，重启后将恢复 profile 配置。',
@@ -414,6 +427,9 @@
         'gateway.state.enabled': 'Enabled',
         'gateway.state.disabled': 'Disabled',
         'gateway.mode.scope-restrict': 'Scope restrict',
+        'gateway.policy.progressive': 'Progressive',
+        'gateway.policy.pass-through': 'Pass-through',
+        'gateway.policy.deny': 'Deny unmanaged',
         'gateway.mode.dispatch-proxy': 'Dispatch proxy (planned for v2.0)',
         'gateway.mode.observe-only': 'Observe only',
         'gateway.mode.fallback': 'Effective: {mode}',
@@ -465,6 +481,10 @@
         'gateway.overview.pool.overflow': 'Overflow',
         'gateway.overview.pool.plugins': 'Plugin groups',
         'gateway.overview.pool.tokens': 'All-tools token estimate',
+        'gateway.overview.pool.baseTokens': 'Base-set token estimate',
+        'gateway.overview.pool.saved': 'Estimated tokens saved',
+        'gateway.overview.pool.deferLoading': 'Host deferred tools',
+        'gateway.overview.pool.visibleRatio': 'Base / all tools',
         'gateway.overview.ws.total': 'Workspaces',
         'gateway.overview.ws.configured': 'Configured',
         'gateway.overview.ws.degraded': 'Store state',
@@ -616,6 +636,10 @@
         'gateway.pool.state.absent': 'Inactive',
         'gateway.pool.state.manual': 'Manual only',
         'gateway.pool.unmanaged': 'Unmanaged',
+        'gateway.pool.inferred': 'Auto-managed',
+        'gateway.pool.inferredTitle':
+          'Unmanaged tool: tags, keywords and risk are inferred dynamically from name/description and synonyms; exposed on demand in progressive mode.',
+        'gateway.session.visibleSavings': 'Visible {visible} · {saved}% saved',
         'gateway.pool.unlockConfirm':
           'Unlock "{tool}" manually? It joins the active set and consumes token budget.',
         'gateway.pool.denyConfirm':
@@ -739,6 +763,8 @@
           'Configuration updated in another window (revision {revision})',
         'gateway.config.mode.dispatchProxyNote':
           'dispatch-proxy is reserved for v2.0 and currently executes as scope-restrict',
+        'gateway.config.unmanagedPolicy.progressiveNote':
+          'progressive: unmanaged host tools are disclosed on demand — auto core base for read-only discovery + gateway_tools search/activate + inferred-tag auto unlock.',
         'gateway.config.warning.restartRequired':
           'Saved; restart the host to apply the workspace store directory change',
         'gateway.config.runtimeOnly':
@@ -1970,6 +1996,14 @@
                 },
                 gw.degraded ? 'degraded' : 'ok',
               ),
+              h(
+                Badge,
+                {
+                  key: 'policy',
+                  kind: gw.unmanagedPolicy === 'progressive' ? 'info' : 'muted',
+                },
+                t(`gateway.policy.${gw.unmanagedPolicy ?? 'pass-through'}`),
+              ),
             ),
             h(
               'div',
@@ -2051,10 +2085,57 @@
               h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.tokens')),
               h('span', { className: 'tg-kv-v' }, String(pool.tokenEstimateTotal)),
             ),
+            pool.baseTokenEstimate !== void 0
+              ? h(
+                  'div',
+                  { className: 'tg-kv' },
+                  h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.baseTokens')),
+                  h(
+                    'span',
+                    {
+                      className: 'tg-kv-v',
+                      'data-pool-base-tokens': 'true',
+                    },
+                    String(pool.baseTokenEstimate),
+                  ),
+                )
+              : null,
+            pool.estimatedTokenSaved !== void 0
+              ? h(
+                  'div',
+                  { className: 'tg-kv' },
+                  h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.saved')),
+                  h(
+                    'span',
+                    {
+                      className: 'tg-kv-v',
+                      'data-pool-token-saved': 'true',
+                    },
+                    pool.tokenEstimateTotal > 0
+                      ? `${String(pool.estimatedTokenSaved)} · ${Math.round((pool.estimatedTokenSaved / pool.tokenEstimateTotal) * 100)}%`
+                      : '0',
+                  ),
+                )
+              : null,
+            pool.deferLoading !== void 0
+              ? h(
+                  'div',
+                  { className: 'tg-kv' },
+                  h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.deferLoading')),
+                  h('span', { className: 'tg-kv-v' }, String(pool.deferLoading)),
+                )
+              : null,
             h(ProgressBar, {
-              value: pool.managed,
-              max: Math.max(1, pool.total),
-              label: t('gateway.overview.pool.managed'),
+              value: pool.baseTokenEstimate ?? pool.managed,
+              max: Math.max(
+                1,
+                pool.baseTokenEstimate !== void 0 ? pool.tokenEstimateTotal : pool.total,
+              ),
+              label: t(
+                pool.baseTokenEstimate !== void 0
+                  ? 'gateway.overview.pool.visibleRatio'
+                  : 'gateway.overview.pool.managed',
+              ),
             }),
           ),
           h(
@@ -2793,34 +2874,9 @@
           }
           if (!pinnedEff.includes(name)) pinnedEff.push(name)
         }
-      const explicit = Array.from(new Set(limits.baseTools)).filter((n) => byName.has(n))
-      const explicitSet = new Set(explicit)
-      const hinted = tools
-        .filter(
-          (t) =>
-            !explicitSet.has(t.name) &&
-            t.managed &&
-            t.baseCandidate === true &&
-            t.unlockPolicy !== 'manual' &&
-            !t.tags.includes('destructive'),
-        )
-        .sort((a, b) => cmpStr(a.pluginId ?? '', b.pluginId ?? '') || cmpStr(a.name, b.name))
-      const ordered = Array.from(
-        /* @__PURE__ */ new Set([...explicit, ...hinted.map((r) => r.name)]),
-      )
-      const baseSet = []
-      for (const name of ordered) {
-        const tool = byName.get(name)
-        if (!tool) continue
-        if (!tool.available) continue
-        if (baseSet.length >= limits.maxBaseTools) continue
-        baseSet.push(name)
-      }
-      if (baseSet.length === 0 && !limits.allowEmptyBase)
-        for (const tool of tools) {
-          if (baseSet.length >= limits.maxBaseTools) break
-          if (tool.available) baseSet.push(tool.name)
-        }
+      const baseSet = tools
+        .filter((tool) => tool.baseCandidate === true && tool.available)
+        .map((tool) => tool.name)
       const seen = new Set(pinnedEff)
       const seed = [...pinnedEff]
       for (const name of baseSet) {
@@ -3882,8 +3938,9 @@
                     {
                       key: 'um',
                       className: 'tg-muted',
+                      title: tool.inferred ? t('gateway.pool.inferredTitle') : void 0,
                     },
-                    ` · ${t('gateway.pool.unmanaged')}`,
+                    ` · ${t(tool.inferred ? 'gateway.pool.inferred' : 'gateway.pool.unmanaged')}`,
                   ),
               tool.eligibleByScope
                 ? null
@@ -4878,7 +4935,14 @@
             h('strong', { title: e.name }, e.name),
             e.managed
               ? null
-              : h('span', { className: 'tg-muted' }, ` · ${t('gateway.pool.unmanaged')}`),
+              : h(
+                  'span',
+                  {
+                    className: 'tg-muted',
+                    title: t('gateway.pool.inferredTitle'),
+                  },
+                  ` · ${t(e.inferred ? 'gateway.pool.inferred' : 'gateway.pool.unmanaged')}`,
+                ),
           ),
           h(
             'td',
@@ -5541,6 +5605,19 @@
                     kind: 'danger',
                   },
                   t('gateway.session.overBudget'),
+                )
+              : null,
+            typeof s.tokenSavedRatio === 'number' && typeof s.visibleCount === 'number'
+              ? h(
+                  Badge,
+                  {
+                    key: 'savings',
+                    kind: 'success',
+                  },
+                  t('gateway.session.visibleSavings', {
+                    visible: s.visibleCount,
+                    saved: Math.round(s.tokenSavedRatio * 100),
+                  }),
                 )
               : null,
           ),
@@ -7034,7 +7111,20 @@
                   )
                 : null,
               selectField('failMode', 'failMode', ['open', 'closed']),
-              selectField('unmanagedPolicy', 'unmanagedPolicy', ['pass-through', 'deny']),
+              selectField('unmanagedPolicy', 'unmanagedPolicy', [
+                'progressive',
+                'pass-through',
+                'deny',
+              ]),
+              getPath(draft, 'unmanagedPolicy') === 'progressive'
+                ? h(
+                    'p',
+                    { className: 'tg-inline-note' },
+                    t('gateway.config.unmanagedPolicy.progressiveNote'),
+                  )
+                : null,
+              boolField('discoveryToolEnabled', 'discoveryToolEnabled'),
+              boolField('autoBaseEnabled', 'autoBaseEnabled'),
               numField('maxPoolTools', 'maxPoolTools', L.maxPoolTools.min, L.maxPoolTools.max),
             ),
             h(

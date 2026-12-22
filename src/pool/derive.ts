@@ -1,0 +1,390 @@
+/**
+ * v1.20：未纳管宿主工具的动态元数据推断（纯函数、无静态工具/插件清单）。
+ * - 标签：宿主标签 ∪ 同义词表命中（工具名 camelCase/snake_case 词元 + 描述）；
+ * - 关键词：名称词元 ∪ 配置 toolKeywords ∪ 描述中高信号词（仅未纳管工具，上限内）；
+ * - 风险：仅对未纳管工具，以显式高风险英文/中文词元推断 manual-only（不误伤 write/edit/patch 等普通写工具）；
+ * - 全部结果受字符集与数量上限约束，可安全用于打分与面板展示。
+ */
+import type { Config } from '../config.js'
+import { toolNameTokens } from '../shared/tool-name.js'
+import { cmpStr, dedupe } from '../util/text.js'
+import { normalizeText, termHit } from '../shared/text-match.js'
+
+const TAG_RE = /^[a-z][a-z0-9-]{0,31}$/
+const WORD_RE = /^[a-z0-9_-]{2,24}$/
+const CJK_WORD_RE = /^[\u3400-\u9fff]{2,8}$/
+
+/** 自动常驻基础集的核心标签（只读/读取/文件类）；写入与执行类默认不常驻。 */
+export const AUTO_BASE_TAGS: readonly string[] = Object.freeze(['read', 'file'])
+export const AUTO_BASE_EXCLUDED_TAGS: readonly string[] = Object.freeze([
+  'write',
+  'shell',
+  'destructive',
+])
+/** 自动常驻候选上限（独立于 maxBaseTools，避免全量搜索/文件工具挤占 token 预算）。 */
+export const AUTO_BASE_MAX = 6
+
+/** 未纳管工具描述推断时忽略的通用英文词（减少关键词噪声与误触发）。 */
+const STOPWORDS = new Set([
+  'the',
+  'and',
+  'for',
+  'with',
+  'from',
+  'this',
+  'that',
+  'these',
+  'those',
+  'your',
+  'you',
+  'use',
+  'used',
+  'using',
+  'when',
+  'where',
+  'which',
+  'what',
+  'will',
+  'would',
+  'should',
+  'could',
+  'can',
+  'may',
+  'might',
+  'must',
+  'into',
+  'onto',
+  'over',
+  'under',
+  'about',
+  'after',
+  'before',
+  'during',
+  'between',
+  'within',
+  'without',
+  'through',
+  'returns',
+  'return',
+  'result',
+  'results',
+  'value',
+  'values',
+  'current',
+  'currently',
+  'given',
+  'provided',
+  'specified',
+  'including',
+  'include',
+  'includes',
+  'such',
+  'than',
+  'then',
+  'also',
+  'only',
+  'not',
+  'all',
+  'any',
+  'one',
+  'two',
+  'more',
+  'most',
+  'some',
+  'each',
+  'other',
+  'others',
+  'new',
+  'existing',
+  'first',
+  'last',
+  'next',
+  'tool',
+  'tools',
+  'call',
+  'calls',
+  'run',
+  'runs',
+  'make',
+  'makes',
+  'get',
+  'gets',
+  'set',
+  'sets',
+  'list',
+  'lists',
+  'user',
+  'users',
+  'file',
+  'files',
+  'path',
+  'paths',
+  'name',
+  'names',
+  'text',
+  'string',
+  'object',
+  'array',
+  'boolean',
+  'number',
+  'data',
+  'information',
+  'based',
+  'whether',
+  'while',
+  'there',
+  'their',
+  'them',
+  'they',
+  'have',
+  'has',
+  'had',
+  'been',
+  'being',
+  'are',
+  'was',
+  'were',
+  'will',
+  'not',
+  'but',
+  'if',
+  'as',
+  'at',
+  'by',
+  'on',
+  'of',
+  'to',
+  'in',
+  'or',
+  'an',
+  'a',
+  'is',
+  'it',
+  'its',
+  'be',
+  'do',
+  'does',
+  'did',
+  'so',
+  'no',
+  'yes',
+  'via',
+])
+
+/** 显式高风险动作词（按整词/词元匹配，避免 remove 误伤等）。 */
+const RISKY_TERMS = new Set([
+  'delete',
+  'deleted',
+  'deleting',
+  'remove',
+  'removed',
+  'removing',
+  'destroy',
+  'destroyed',
+  'drop',
+  'dropped',
+  'wipe',
+  'wiped',
+  'truncate',
+  'truncated',
+  'uninstall',
+  'uninstalled',
+  'revoke',
+  'revoked',
+  'purge',
+  'purged',
+  'kill',
+  'killed',
+  'terminate',
+  'terminated',
+  'reset',
+  'overwrite',
+  'overwritten',
+  'clear',
+  'cleared',
+])
+
+function sanitizeHostTagList(hostTags: readonly string[] | undefined): string[] {
+  if (!hostTags) return []
+  return dedupe(hostTags.filter((t) => typeof t === 'string' && TAG_RE.test(t))).slice(0, 8)
+}
+
+/**
+ * 为未纳管工具推断标签（宿主标签优先，其次按 cfg.synonyms 顺序推断，最多 8 个）。
+ * 输入 name 支持 camelCase；description 可为空（此时仅凭名称词元推断）。
+ */
+export function deriveUnmanagedTags(
+  name: string,
+  description: string,
+  hostTags: readonly string[] | undefined,
+  cfg: Config,
+): string[] {
+  const base = sanitizeHostTagList(hostTags)
+  const seen = new Set(base)
+  const tokens = toolNameTokens(name)
+  // 用空格分隔的 camelCase 词元 + 原始描述，避免 analyzeImage 被当作单个不可分 token
+  const text = normalizeText(`${tokens.join(' ')} ${description}`)
+  if (text.length === 0) return base
+  for (const [tagRaw, words] of Object.entries(cfg.synonyms)) {
+    const tag = tagRaw.toLowerCase()
+    if (!TAG_RE.test(tag) || seen.has(tag) || tag === 'destructive') continue
+    const terms = [tag, ...words.map((w) => normalizeText(String(w)))]
+    if (terms.some((term) => term.length > 0 && termHit(text, term))) {
+      seen.add(tag)
+      base.push(tag)
+      if (base.length >= 8) break
+    }
+  }
+  return base
+}
+
+/**
+ * 从工具描述提取高信号检索词（仅未纳管工具；去重、去停用词、去名称词元，最多 12 个）。
+ * 支持英文/数字词元与 2–8 字中文短语；不生成自由文本，全部通过关键词字符集校验。
+ */
+export function deriveDescriptionKeywords(
+  name: string,
+  description: string,
+  extra?: readonly string[],
+): string[] {
+  const nameTokens = new Set(toolNameTokens(name))
+  const out: string[] = []
+  const seen = new Set<string>()
+  const push = (raw: string): void => {
+    const w = raw.normalize('NFKC').trim().toLowerCase()
+    if (!w || w.length < 2 || w.length > 24 || nameTokens.has(w) || STOPWORDS.has(w) || seen.has(w))
+      return
+    if (!WORD_RE.test(w) && !CJK_WORD_RE.test(w)) return
+    seen.add(w)
+    out.push(w)
+  }
+  for (const w of extra ?? []) push(w)
+  // 英文/数字词元：按非字母数字切分
+  for (const m of description.toLowerCase().matchAll(/[a-z0-9_-]{2,24}/g)) push(m[0])
+  // 中文短语：按标点/空白切分后取 2–8 字片段（超出截断，避免整句噪声）
+  for (const segment of description.match(/[\u3400-\u9fff]+/g) ?? []) {
+    if (segment.length <= 8) push(segment)
+    else {
+      for (let i = 0; i + 2 <= segment.length && out.length < 26; i += 2) {
+        push(segment.slice(i, i + 6))
+      }
+    }
+  }
+  return out.slice(0, 12)
+}
+
+/**
+ * 未纳管工具是否应视为高风险（仅显式高风险动作词元/宿主 destructive 标签）。
+ * 刻意只检查工具名词元而不扫描描述正文：避免 `write`/`edit` 描述中的
+ * “overwrite an existing file” 被误判为仅手动解锁，普通写工具仍可按需解锁/激活。
+ */
+export function inferUnmanagedRisky(
+  name: string,
+  _description: string,
+  tags: readonly string[],
+): boolean {
+  if (tags.includes('destructive')) return true
+  const tokens = toolNameTokens(name)
+  return tokens.some((t) => RISKY_TERMS.has(t))
+}
+
+export function isProgressive(cfg: Config): boolean {
+  return cfg.unmanagedPolicy === 'progressive'
+}
+
+/** 未纳管工具在 progressive 模式下是否按已托管工具治理（可打分/反馈/发现激活）。 */
+export function isGovernedUnmanaged(rec: { manifestStatus: string }, cfg: Config): boolean {
+  return rec.manifestStatus === 'managed' || isProgressive(cfg)
+}
+
+/**
+ * 是否 manual-only（仅手动解锁）：
+ * - 已纳管：manifest.hints.unlockPolicy === 'manual'；
+ * - progressive 未纳管：显式高风险动作词/宿主 destructive 标签（write/edit/patch 不算）。
+ */
+export function isManualOnly(
+  rec: {
+    name: string
+    description: string
+    tags: readonly string[]
+    manifestStatus: string
+    manifest?: { hints?: { unlockPolicy?: 'auto' | 'manual' } } | null
+  },
+  cfg: Config,
+): boolean {
+  if (rec.manifestStatus === 'managed') return rec.manifest?.hints?.unlockPolicy === 'manual'
+  if (!isProgressive(cfg)) return false
+  return inferUnmanagedRisky(rec.name, rec.description, rec.tags)
+}
+
+/** 是否允许自动解锁（排除 manual 与 manifest.autoUnlock=false）。 */
+export function isAutoUnlockEligible(
+  rec: {
+    name: string
+    description: string
+    tags: readonly string[]
+    manifestStatus: string
+    manifest?: { hints?: { autoUnlock?: boolean; unlockPolicy?: 'auto' | 'manual' } } | null
+  },
+  cfg: Config,
+): boolean {
+  if (!isGovernedUnmanaged(rec, cfg)) return false
+  if (isManualOnly(rec, cfg)) return false
+  if (rec.manifestStatus === 'managed' && rec.manifest?.hints?.autoUnlock === false) return false
+  return cfg.autoUnlock
+}
+
+/**
+ * 自动常驻基础集的确定性排序键：
+ * 得分越高越优先（read=3、file=2，其它核心标签不计分），再按 pluginId、name 字典序。
+ * 仅未纳管、可用、非 manual/destructive、且命中 AUTO_BASE_TAGS 且不含排除标签的工具入选。
+ */
+export function autoBaseScore(rec: {
+  name: string
+  pluginId: string | null
+  tags: readonly string[]
+  manifestStatus?: string
+}): number {
+  let score = 0
+  if (rec.tags.includes('read')) score += 3
+  if (rec.tags.includes('file')) score += 2
+  if (rec.tags.includes('search')) score += 1
+  return score
+}
+
+export interface AutoBaseCandidate {
+  name: string
+  pluginId: string | null
+  tags: readonly string[]
+  manifestStatus?: string
+  registered?: boolean
+  availability?: { available: boolean } | null
+}
+
+export function pickAutoBase(
+  all: readonly AutoBaseCandidate[],
+  progressive: boolean,
+  enabled: boolean,
+): string[] {
+  if (!progressive || !enabled) return []
+  return all
+    .filter((rec) => {
+      if (rec.registered === false) return false
+      if (rec.manifestStatus === 'managed') return false
+      if (rec.availability && rec.availability.available === false) return false
+      if (!rec.tags.some((t) => AUTO_BASE_TAGS.includes(t))) return false
+      if (rec.tags.some((t) => AUTO_BASE_EXCLUDED_TAGS.includes(t))) return false
+      return true
+    })
+    .map((rec) => ({
+      name: rec.name,
+      key: `${autoBaseScore(rec)}`,
+      pluginId: rec.pluginId ?? '',
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.key) - Number(a.key) || cmpStr(a.pluginId, b.pluginId) || cmpStr(a.name, b.name),
+    )
+    .slice(0, AUTO_BASE_MAX)
+    .map((x) => x.name)
+}

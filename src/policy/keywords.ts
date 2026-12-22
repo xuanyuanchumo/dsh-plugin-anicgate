@@ -1,32 +1,63 @@
 import type { BlockCode, Blocked } from '../contracts.js'
 import type { Config } from '../config.js'
 import type { Candidate, PoolSnapshot, SignalHit } from '../model/types.js'
+import { toolNameTokens } from '../shared/tool-name.js'
+import { normalizeText, termHit } from '../shared/text-match.js'
+import { isManualOnly, isProgressive } from '../pool/derive.js'
 
-export function normalizeText(s: string): string {
-  return s.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
-}
-
-const ASCII_TERM_RE = /^[a-z0-9_.-]+$/
-
-export function termHit(text: string, term: string): boolean {
-  if (!term) return false
-  if (ASCII_TERM_RE.test(term)) {
-    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    return new RegExp(`(^|[^a-z0-9_])${escaped}([^a-z0-9_]|$)`, 'i').test(text)
-  }
-  return text.includes(term)
-}
+export { normalizeText, termHit } from '../shared/text-match.js'
 
 const EXPLICIT_RE = /(?:使用|调用|启用|use|call|invoke|with)\s*([a-z][a-z0-9_.-]{2,63})/gi
-const BACKTICK_RE = /`([a-z][a-z0-9_.-]{2,63})`/g
+const BACKTICK_RE = /`([A-Za-z][A-Za-z0-9_.-]{1,63})`/g
+const GENERIC_NAME_TOKENS = new Set([
+  'get',
+  'set',
+  'list',
+  'add',
+  'new',
+  'run',
+  'use',
+  'call',
+  'all',
+  'tool',
+  'tools',
+  'status',
+  'info',
+  'view',
+  'create',
+  'update',
+  'delete',
+  'remove',
+  'open',
+  'close',
+  'start',
+  'stop',
+  'show',
+  'check',
+  'inspect',
+  'manage',
+  'query',
+  'fetch',
+  'read',
+  'write',
+  'edit',
+  'search',
+  'find',
+  'task',
+  'data',
+  'file',
+  'files',
+  'user',
+])
 
-/** 提取显式工具名（反引号或“使用/调用/use/call”动词短语）。 */
+/** 提取显式工具名（反引号或“使用/调用/use/call”动词短语；保留大小写不敏感的索引）。 */
 export function extractExplicitNames(texts: readonly string[]): string[] {
   const out = new Set<string>()
   for (const raw of texts) {
     const text = normalizeText(raw)
-    for (const m of text.matchAll(BACKTICK_RE)) if (m[1]) out.add(m[1])
-    for (const m of text.matchAll(EXPLICIT_RE)) if (m[1]) out.add(m[1])
+    const original = raw.normalize('NFKC')
+    for (const m of original.matchAll(BACKTICK_RE)) if (m[1]) out.add(m[1].toLowerCase())
+    for (const m of text.matchAll(EXPLICIT_RE)) if (m[1]) out.add(m[1].toLowerCase())
   }
   return [...out]
 }
@@ -79,14 +110,29 @@ export function scoreCandidates(
     if (opts.active.has(name) || opts.suspended.has(name)) continue
 
     const signals: SignalHit[] = []
-    if (explicitSet.has(name)) {
+    const nameLower = name.toLowerCase()
+    const explicitHit = explicitSet.has(nameLower)
+    if (explicitHit) {
       signals.push({ kind: 'explicit', weight: 1, ref: name })
     } else if (
       allText.length > 0 &&
-      (termHit(allText, name.toLowerCase()) ||
+      (termHit(allText, nameLower) ||
         (name.includes('.') && termHit(allText, name.split('.').pop()!.toLowerCase())))
     ) {
       signals.push({ kind: 'userName', weight: 0.9, ref: name })
+    }
+    const nameTokens = toolNameTokens(name)
+    if (
+      allText.length > 0 &&
+      !explicitHit &&
+      signals.length === 0 &&
+      nameTokens.some((t) => t.length >= 3 && !GENERIC_NAME_TOKENS.has(t) && termHit(allText, t))
+    ) {
+      // v1.20：复合工具名（camelCase/snake_case）的显著词元命中（如 weather / vault / analyze）
+      const token = nameTokens.find(
+        (t) => t.length >= 3 && !GENERIC_NAME_TOKENS.has(t) && termHit(allText, t),
+      )
+      if (token) signals.push({ kind: 'nameToken', weight: 0.75, ref: token })
     }
 
     const tagHits: string[] = []
@@ -99,8 +145,8 @@ export function scoreCandidates(
       signals.push({ kind: 'tag', weight: w, ref: tagHits[0]! })
     }
 
-    const nameTokens = new Set(name.split(/[_.-]/).map((t) => t.toLowerCase()))
-    const kwHits = rec.keywords.filter((k) => !nameTokens.has(k) && termHit(allText, k))
+    const nameTokenSet = new Set(nameTokens)
+    const kwHits = rec.keywords.filter((k) => !nameTokenSet.has(k) && termHit(allText, k))
     if (kwHits.length > 0) {
       const w = Math.min(0.6, 0.35 + 0.15 * (kwHits.length - 1))
       signals.push({ kind: 'keyword', weight: w, ref: kwHits[0]! })
@@ -119,9 +165,10 @@ export function scoreCandidates(
     else if (opts.workspaceDenied?.has(name)) blockedReason = 'WORKSPACE_DENIED'
     else if (opts.allowed !== null && !opts.allowed.has(name))
       blockedReason = 'WORKSPACE_SCOPE_BLOCKED'
-    else if (rec.manifestStatus !== 'managed') blockedReason = 'UNMANAGED'
-    else if (hints?.unlockPolicy === 'manual') blockedReason = 'MANUAL_ONLY'
-    else if (hints?.autoUnlock === false || !cfg.autoUnlock) blockedReason = 'AUTO_UNLOCK_DISABLED'
+    else if (rec.manifestStatus !== 'managed' && !isProgressive(cfg)) blockedReason = 'UNMANAGED'
+    else if (isManualOnly(rec, cfg)) blockedReason = 'MANUAL_ONLY'
+    else if ((rec.manifestStatus === 'managed' && hints?.autoUnlock === false) || !cfg.autoUnlock)
+      blockedReason = 'AUTO_UNLOCK_DISABLED'
 
     const eligible = blockedReason === undefined
     candidates.push({
@@ -133,13 +180,11 @@ export function scoreCandidates(
       ...(blockedReason ? { blockedReason } : {}),
     })
 
-    const strong = explicitSet.has(name) || signals.some((s) => s.kind === 'userName')
+    const strong =
+      explicitHit || signals.some((s) => s.kind === 'userName' || s.kind === 'nameToken')
     if (!eligible && strong) {
       blocked.push({ name, code: blockedReason! })
-      if (
-        (blockedReason === 'AUTO_UNLOCK_DISABLED' || blockedReason === 'MANUAL_ONLY') &&
-        rec.manifestStatus === 'managed'
-      )
+      if (blockedReason === 'AUTO_UNLOCK_DISABLED' || blockedReason === 'MANUAL_ONLY')
         manualOnly.push(name)
     } else if (
       !eligible &&

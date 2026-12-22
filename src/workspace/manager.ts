@@ -29,6 +29,7 @@ import type {
   WorkspaceView,
 } from './types.js'
 import { hashKey, WorkspaceUsageTracker } from './usage.js'
+import { TOOL_NAME_RE } from '../shared/tool-name.js'
 import {
   applyWorkspacePatch,
   composeWorkspaceView,
@@ -690,7 +691,7 @@ export class WorkspaceManager {
       await this.init()
       this.syncHostFacts()
       if (action !== 'accept' && action !== 'dismiss') return { ok: false, code: 'GW-E-610' }
-      if (typeof toolName !== 'string' || !/^[a-z][a-z0-9_.-]{0,63}$/.test(toolName))
+      if (typeof toolName !== 'string' || !TOOL_NAME_RE.test(toolName))
         return { ok: false, code: 'GW-E-610' }
       const cfg = this.opts.getConfig()
       const now = this.opts.now()

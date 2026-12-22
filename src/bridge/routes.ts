@@ -12,6 +12,7 @@ import type {
   WorkspaceSummary,
 } from './service.js'
 import { normalizeBridgeConfig, type BridgeConfig } from './config.js'
+import { TOOL_NAME_RE } from '../shared/tool-name.js'
 import {
   DESKTOP_MARKER,
   TokenBucket,
@@ -112,8 +113,7 @@ interface ExactGroup {
   methods: Partial<Record<Method, EndpointDef>>
 }
 
-// v1.9：与池/配置的工具名契约一致（小写开头，避免大小写歧义与无效名提前 305）
-const TOOL_NAME_RE = /^[a-z][a-z0-9_.-]{0,63}$/
+// v1.20：工具名契约统一由 shared/tool-name 提供（支持宿主 camelCase，首字符小写）
 const SESSION_INDEX_RE = /^s\d{1,9}$/
 const POOL_STATES = new Set(['active', 'suspended', 'denied', 'absent', 'manual'])
 const AUDIT_ACTORS = new Set(['policy', 'user', 'guard', 'system'])

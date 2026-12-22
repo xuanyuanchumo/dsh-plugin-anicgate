@@ -170,6 +170,9 @@ async function main() {
   config:
     enabled: true
     mode: scope-restrict
+    unmanagedPolicy: progressive
+    discoveryToolEnabled: true
+    autoBaseEnabled: true
     statusToolEnabled: true
     workspace:
       enabled: true
@@ -221,7 +224,7 @@ async function main() {
     const gw = status.json?.data?.gateway
     const caps = gw?.capabilities ?? {}
     check('GET /status served by real host', status.status === 200 && status.json?.ok === true)
-    const EXPECTED_VERSION = '1.19.0'
+    const EXPECTED_VERSION = '1.20.0'
     check(
       `gateway version/apiVersion = ${EXPECTED_VERSION}`,
       gw?.version === EXPECTED_VERSION && gw?.apiVersion === EXPECTED_VERSION,
@@ -246,6 +249,15 @@ async function main() {
       gw?.degraded === false,
       `degraded=${String(gw?.degraded)}`,
     )
+    check(
+      'real host runs progressive policy with token-savings projections',
+      gw?.unmanagedPolicy === 'progressive' &&
+        typeof status.json?.data?.pool?.baseTokenEstimate === 'number' &&
+        typeof status.json?.data?.pool?.estimatedTokenSaved === 'number' &&
+        (status.json?.data?.pool?.estimatedTokenSaved ?? 0) > 0 &&
+        typeof status.json?.data?.pool?.deferLoading === 'number',
+      `policy=${gw?.unmanagedPolicy} baseTokens=${status.json?.data?.pool?.baseTokenEstimate} saved=${status.json?.data?.pool?.estimatedTokenSaved} defer=${status.json?.data?.pool?.deferLoading}`,
+    )
 
     // 2. 可选 gateway_status 工具通过 0.3 output 契约注册成功并进入工具池
     await sleep(600)
@@ -254,6 +266,12 @@ async function main() {
     check(
       'gateway_status registered into real tool pool',
       names.includes('gateway_status'),
+      `pool=${names.length} [${names.slice(0, 8).join(', ')}]`,
+    )
+    check(
+      'gateway_tools discovery entry registered with progressive policy',
+      names.includes('gateway_tools') &&
+        (pool.json?.data ?? []).find((e) => e.name === 'gateway_tools')?.available === true,
       `pool=${names.length} [${names.slice(0, 8).join(', ')}]`,
     )
     check('pool exposes real host tool metadata', names.length >= 3, names.slice(0, 6).join(','))
@@ -315,6 +333,21 @@ async function main() {
       statusTool?.available === true && statusTool?.managed === false,
       JSON.stringify(statusTool ?? {}).slice(0, 160),
     )
+    const discoveryTool = entries.find((e) => e.name === 'gateway_tools')
+    check(
+      'gateway_tools is dynamically inferred/tagged in progressive mode',
+      discoveryTool?.available === true &&
+        discoveryTool?.managed === false &&
+        discoveryTool?.inferred === true &&
+        Array.isArray(discoveryTool?.tags),
+      JSON.stringify(
+        discoveryTool && {
+          managed: discoveryTool.managed,
+          inferred: discoveryTool.inferred,
+          tags: discoveryTool.tags,
+        },
+      ),
+    )
 
     // 3. 配置信封反映 profile patch
     const cfg = await http(base, 'GET', '/api/tool-gateway/config')
@@ -323,6 +356,9 @@ async function main() {
       'GET /config reflects real profile patch + revision + nested bridge',
       cfgData.revision === 1 &&
         cfgData.config?.statusToolEnabled === true &&
+        cfgData.config?.unmanagedPolicy === 'progressive' &&
+        cfgData.config?.discoveryToolEnabled === true &&
+        cfgData.config?.autoBaseEnabled === true &&
         cfgData.config?.workspace?.applyMode === 'next-session' &&
         cfgData.config?.bridge?.writeRatePerSec === 50 &&
         cfgData.config?.bridge?.maxBodyBytes === 262144,

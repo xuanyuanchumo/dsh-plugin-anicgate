@@ -569,7 +569,20 @@ function ConfigPageImpl(props: {
             ? h('p', { className: 'tg-inline-note' }, t('gateway.config.mode.dispatchProxyNote'))
             : null,
           selectField('failMode', 'failMode', ['open', 'closed']),
-          selectField('unmanagedPolicy', 'unmanagedPolicy', ['pass-through', 'deny']),
+          selectField('unmanagedPolicy', 'unmanagedPolicy', [
+            'progressive',
+            'pass-through',
+            'deny',
+          ]),
+          getPath(draft, 'unmanagedPolicy') === 'progressive'
+            ? h(
+                'p',
+                { className: 'tg-inline-note' },
+                t('gateway.config.unmanagedPolicy.progressiveNote'),
+              )
+            : null,
+          boolField('discoveryToolEnabled', 'discoveryToolEnabled'),
+          boolField('autoBaseEnabled', 'autoBaseEnabled'),
           numField('maxPoolTools', 'maxPoolTools', L.maxPoolTools.min, L.maxPoolTools.max),
         ),
         h(

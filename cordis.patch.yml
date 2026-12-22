@@ -6,6 +6,9 @@
       config:
         enabled: true
         mode: scope-restrict
+        unmanagedPolicy: progressive
+        discoveryToolEnabled: true
+        autoBaseEnabled: true
         bridge:
           enabled: true
           maxBodyBytes: 262144

@@ -735,6 +735,12 @@ describe('bridge manual actions', () => {
     expect(calls).toContain('unlock:agent-1:c1')
     expect(ok.headers.etag).toBeUndefined()
 
+    const camel = await call(bridge, 'POST', `${API_BASE}/unlock`, {
+      body: { session: 's1', tool: 'analyzeImage' },
+    })
+    expect(camel.statusCode).toBe(200)
+    expect(calls).toContain('unlock:agent-1:analyzeImage')
+
     const denied = await call(bridge, 'POST', `${API_BASE}/unlock`, { body: { tool: 'blocked' } })
     expect(denied.statusCode).toBe(200)
     expect(denied.json().data).toEqual({ ok: false, code: 'GW-E-307' })
