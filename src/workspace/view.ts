@@ -23,10 +23,11 @@ import {
   SCOPE_MAX_TOOLS,
 } from '../shared/limits.js'
 import { resolveBase } from '../policy/base.js'
+import { isManualOnly, isProgressive } from '../pool/derive.js'
+import { TOOL_NAME_RE } from '../shared/tool-name.js'
 import { cmpStr, dedupe } from '../util/text.js'
 import { INHERIT_SCOPE, type WorkspaceIndexEntry, type WorkspaceView } from './types.js'
 
-const TOOL_NAME_RE = /^[a-z][a-z0-9_.-]{0,63}$/
 const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/
 const TAG_RE = /^[a-z][a-z0-9-]{0,31}$/
 const SCOPE_KEYS = ['restrict', 'allowPlugins', 'allowTools', 'allowTags']
@@ -317,6 +318,8 @@ export function projectDetail(
   const summary = projectSummary(entry, prof, view, sessionCount)
   const scope = prof !== null && prof.mode === 'custom' ? prof.scope : INHERIT_SCOPE
   const suggestionMap = new Map((prof?.suggestions ?? []).map((s) => [s.tool, s]))
+  const baseSet = new Set(resolveBase(pool, cfg).baseSet)
+  const progressive = isProgressive(cfg)
   const tools: WorkspaceDetailTool[] = pool.all.map((rec) => {
     const state: WorkspaceToolState = view.denied.has(rec.name)
       ? 'denied'
@@ -332,9 +335,9 @@ export function projectDetail(
       tags: [...rec.tags],
       state,
       eligibleByScope: inScope(rec, scope),
-      baseCandidate:
-        cfg.baseTools.includes(rec.name) || rec.manifest?.hints?.baseCandidate === true,
-      unlockPolicy: rec.manifest?.hints?.unlockPolicy ?? 'auto',
+      baseCandidate: baseSet.has(rec.name),
+      unlockPolicy: isManualOnly(rec, cfg) ? 'manual' : 'auto',
+      ...(rec.manifestStatus !== 'managed' && progressive ? { inferred: true } : {}),
       callsInWindow: usage.get(rec.name)?.calls ?? 0,
       sessionsInWindow: usage.get(rec.name)?.sessions ?? 0,
     }

@@ -56,6 +56,16 @@ function SessionPageImpl(props: {
         s.overBudget
           ? h(Badge, { key: 'over', kind: 'danger' }, t('gateway.session.overBudget'))
           : null,
+        typeof s.tokenSavedRatio === 'number' && typeof s.visibleCount === 'number'
+          ? h(
+              Badge,
+              { key: 'savings', kind: 'success' },
+              t('gateway.session.visibleSavings', {
+                visible: s.visibleCount,
+                saved: Math.round(s.tokenSavedRatio * 100),
+              }),
+            )
+          : null,
       ),
       h(
         'p',

@@ -217,8 +217,8 @@ describe('pre-step / workspace scenario A,B with a,b,c,d plugins', () => {
 
     // 状态 / 解释
     const status = core.status('A2')
-    expect(status.gateway.version).toBe('1.19.0')
-    expect(status.gateway.apiVersion).toBe('1.19.0')
+    expect(status.gateway.version).toBe('1.20.0')
+    expect(status.gateway.apiVersion).toBe('1.20.0')
     expect(status.pool.total).toBe(6)
     expect(status.pool.managed).toBe(6)
     expect(status.session?.workspace).toMatchObject({
@@ -518,7 +518,11 @@ describe('v1.8 hardening', () => {
     const home = mkdtempSync(join(tmpdir(), 'tg-core-'))
     tmpDirs.push(home)
     const core = new GatewayCore({
-      config: { baseTools: ['c2'], workspace: { autoPull: { mode: 'off' } } },
+      config: {
+        baseTools: ['c2'],
+        unmanagedPolicy: 'pass-through',
+        workspace: { autoPull: { mode: 'off' } },
+      },
       env: { DSH_HOME: home } as NodeJS.ProcessEnv,
       capabilities: CAPS,
       toolsSource: () => DEFS,
@@ -551,6 +555,7 @@ describe('v1.8 hardening', () => {
       config: {
         maxPoolTools: 2,
         mode: 'scope-restrict',
+        unmanagedPolicy: 'pass-through',
         workspace: { autoPull: { mode: 'off' } },
       },
       env: { DSH_HOME: home } as NodeJS.ProcessEnv,
@@ -710,7 +715,11 @@ describe('v1.9 reliability & compatibility', () => {
     const home = mkdtempSync(join(tmpdir(), 'tg-core-ord-'))
     tmpDirs.push(home)
     const core = new GatewayCore({
-      config: { baseTools: ['c2'], workspace: { autoPull: { mode: 'off' } } },
+      config: {
+        baseTools: ['c2'],
+        unmanagedPolicy: 'pass-through',
+        workspace: { autoPull: { mode: 'off' } },
+      },
       env: { DSH_HOME: home } as NodeJS.ProcessEnv,
       capabilities: CAPS,
       toolsSource: () => DEFS,

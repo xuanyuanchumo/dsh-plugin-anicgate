@@ -221,34 +221,12 @@ function computePreview(detail: WorkspaceDetail, draft: Draft, limits: Limits): 
     }
   }
 
-  // resolveBase 本地同构：显式 baseTools 顺序 → hint 候选（pluginId→name）→ 可用性/截断 → 空集兜底
-  const explicit = Array.from(new Set(limits.baseTools)).filter((n) => byName.has(n))
-  const explicitSet = new Set(explicit)
-  const hinted = tools
-    .filter(
-      (t) =>
-        !explicitSet.has(t.name) &&
-        t.managed &&
-        t.baseCandidate === true &&
-        t.unlockPolicy !== 'manual' &&
-        !t.tags.includes('destructive'),
-    )
-    .sort((a, b) => cmpStr(a.pluginId ?? '', b.pluginId ?? '') || cmpStr(a.name, b.name))
-  const ordered = Array.from(new Set([...explicit, ...hinted.map((r) => r.name)]))
-  const baseSet: string[] = []
-  for (const name of ordered) {
-    const tool = byName.get(name)
-    if (!tool) continue
-    if (!tool.available) continue
-    if (baseSet.length >= limits.maxBaseTools) continue
-    baseSet.push(name)
-  }
-  if (baseSet.length === 0 && !limits.allowEmptyBase) {
-    for (const tool of tools) {
-      if (baseSet.length >= limits.maxBaseTools) break
-      if (tool.available) baseSet.push(tool.name)
-    }
-  }
+  // v1.20：WorkspaceDetailTool.baseCandidate 直接来自服务端 resolveBase 的最终常驻集
+  // （含内部入口、显式 base、hint、progressive autoBase 与 allowEmptyBase 兜底），本地草稿不再复刻规则，
+  // 只叠加可用性/范围/禁止筛选，消除 progressive 模式下本地预览与服务端预览漂移。
+  const baseSet = tools
+    .filter((tool) => tool.baseCandidate === true && tool.available)
+    .map((tool) => tool.name)
 
   const seen = new Set(pinnedEff)
   const seed = [...pinnedEff]
@@ -1244,7 +1222,15 @@ function WorkspacesPageImpl(props: {
           tool.name,
           tool.managed
             ? null
-            : h('span', { key: 'um', className: 'tg-muted' }, ` · ${t('gateway.pool.unmanaged')}`),
+            : h(
+                'span',
+                {
+                  key: 'um',
+                  className: 'tg-muted',
+                  title: tool.inferred ? t('gateway.pool.inferredTitle') : undefined,
+                },
+                ` · ${t(tool.inferred ? 'gateway.pool.inferred' : 'gateway.pool.unmanaged')}`,
+              ),
           tool.eligibleByScope
             ? null
             : h(

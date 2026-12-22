@@ -2,12 +2,12 @@
 
 > 单包 DSH 插件：**工作空间最小工具集 + 渐进披露 + 动态筛选 + 缓存优先**，并内置只读优先的 React 运维面板与宿主侧 HTTP 桥。
 >
-> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查，并以真实 DSH 0.3.0-rc.4 随包官方文档补齐 0.3 API 契约；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7～v1.19 已在真实 DSH 0.3.0-rc.4 桌面宿主完成沙箱与真机验证。
+> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查，并以真实 DSH 0.3.0-rc.4 随包官方文档补齐 0.3 API 契约；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7～v1.20 已在真实 DSH 0.3.0-rc.4 桌面宿主完成沙箱与真机验证。
 
 ## 特性
 
 - **最小工具集**：按工作空间（目录派生规范键）维护三态工具矩阵（允许 / 常驻 pinned / 禁止 denied）、scope 收窄与自动拉取建议；新会话以 seed 集（pinned ∪ base ∩ 可用 ∩ 可允许）启动。
-- **渐进披露 + 动态筛选**：首步只暴露最小集合，按硬规则与意图信号增量解锁候选；隐藏工具经 `tools/pre-execute` 早拒 + `guard` 终拒双层拦截（0.3 兼容）。
+- **渐进披露 + 动态筛选（v1.20 默认启用）**：默认 `unmanagedPolicy: progressive`——首步只暴露常驻基础集（含内部入口工具与只读发现核心），未纳管工具动态推断标签/关键词/风险并通过 `gateway_tools` 按需 `search`/`list`/`activate`；消息意图命中推断标签可自动解锁，高危工具仅手动激活；隐藏工具经 `tools/pre-execute` 早拒 + `guard` 终拒双层拦截（0.3 兼容），宿主 `tools/change` 后立即重施 restrict 防可见窗口。
 - **缓存优先**：对可见工具集合与 schema 做稳定指纹，减少无意义变更以命中模型提供方前缀缓存；工具调用触发解锁时按策略延迟/合并。
 - **工作空间隔离**：工作空间策略、自动拉取与用量统计保存在 `<DSH_HOME>/tool-gateway/`（原子写 + `.bak` + 校验和 + 单写队列），默认不触碰宿主其他数据；v1.17 起只读同步 DSH 宿主 `workspaceRegistry.list()` 工作区（标题/会话数/时间，未配置也可见，按规范路径与本地档案合并）。
 - **工具池按插件分组（v1.19 动态目录版）**：按 `pluginId`（显式优先 + 宿主插件目录实时元数据 + 无静态表运行时动态归属）分组折叠收纳，未归属组排最后；v1.19 起网关只读采集宿主 `pluginInventory` / `pluginManager` / `loader` 动态构建插件目录（不内置静态清单、超时/上限/图标白名单/fail-soft、不泄漏本地路径、处理服务晚就绪），组头展示图标/本地化标题/包名/版本/来源徽标/描述并支持插件筛选与标题/包名搜索；工具实测 7 个第三方插件 84 个工具 0 未归属；组内表格 460px 独立滚动、按“插件组”分页不拆散同组；真实宿主下通过 `agentPresets.acquireScope` 与活跃 Agent 作用域合并采集根作用域之外的内置工具。
@@ -15,6 +15,17 @@
 - **审计服务端闭环**：`/audit/query` 提供 kind/tool/actor/workspace/reasonCode/q/时间范围过滤、排序、分页、统计与分面；`/audit/export` 支持 JSON/CSV（≤5000 条、truncated 标记、RFC 4180 转义与公式注入防护）；面板提供统计卡、筛选、事件详情与导出下载。
 - **运维面板**：六标签（Overview / Workspaces / Pool / Session / Audit / Config），支持策略矩阵、预览、乐观锁保存（`If-Match`）、审计与只读解释；面板失败仅丢 UI，不影响网关策略。`.tg-root` 为独立纵向滚动容器（适配宿主固定视口高度，长内容不被裁切）；工具池/审计统一客户端分页（默认 20 条/页，可选 20/50/100，页码窗口 + 首末页 + 摘要，搜索/筛选/改页大小自动回第 1 页）；表格最小宽度 720px，窄屏在容器内横向滚动且可聚焦，长详情换行并保留 `title` 全文；总览五卡片快捷入口、工具池↔审计按工具预筛选、会话/工作空间互跳与无会话一键绑定。样式经宿主 `ModuleLoader meta.stylesheets` 安装并只使用官方语义 token（明暗主题自适应、0.5px 中性描边、hover 媒体守卫、减动效与移动端触控尺寸）；语言切换即时重渲染；插件管理页展示 `locale/en.json`、`locale/zh.json` 与 36×36 透明底 `icon.svg`。
 - **安全边界**：HTTP 桥仅本机回环 + 同源 + 桌面标记校验（加密 socket 默认端口感知与严格 JSON Content-Type）；写路由令牌桶限流；请求体上限、超时、统一错误码信封与可选字段路径 `errors`；`bridge.enabled=false` 热禁用即时 503；工作空间存储 1 MiB/128 档案硬上限、`lstat` 拒绝符号链接与非普通文件、POSIX `0700/0600` 权限；GET 304 在途缓存失效时无条件重取（v1.11）；词表超量/非法键/控制字符拒绝（v1.12）；配置/工作空间热更新保留有效视图、`frozenView` 延迟放宽与每步重算超预算（v1.13）；隐藏调用统一返回结构化 `ToolErrorInfo`（`name=GatewayHiddenToolError` + `code`），宿主事件监听器全量防抛（v1.14）。
+
+## v1.20 渐进式披露与按需发现摘要
+
+v1.20（`feature/DSH-30-v120-progressive-disclosure`，`API_VERSION` 升至 `1.20.0`）围绕“动态获取 DSH 宿主工具、按需加载、渐进式披露（减少无用工具注入的 token 浪费）”补齐默认闭环，`engines.dsh` 仍为 `>=0.2.3-alpha.2` 且不设上界：
+
+- **默认渐进披露**：`unmanagedPolicy` 新增 `progressive` 并成为默认值，保留 `pass-through`/`deny` 显式回退；已显式保存 `pass-through` 的旧配置保持原值。新增 `discoveryToolEnabled`（默认 `true`）与 `autoBaseEnabled`（默认 `true`）。
+- **动态推断与 autoBase**：`src/pool/derive.ts` 为未纳管工具推断标签（≤8，不推断 `destructive`）、关键词（≤12）与风险（仅宿主显式 `destructive` 或名称高风险词元）；无显式/提示 base 时自动常驻只读发现核心（`read`/`file`/`search`，排除 `write`/`shell`/`destructive`，≤6，内部入口豁免 `maxBaseTools`）；`allowEmptyBase=false` 兜底跳过 `isManualOnly`。
+- **`gateway_tools` 发现入口**：`progressive && discoveryToolEnabled` 时注册（`search`/`list`/`activate`/`status`），严格参数校验、大小写不敏感唯一匹配、逐项激活状态机、排除内部/不可用/已禁止/作用域外工具；输出经 `renderJsonBounded` 保证合法 JSON ≤4000；审计 `discovery_activate` 与指标 `discovery_activate_total{result}`。
+- **命名契约与宿主变化**：统一 `TOOL_NAME_RE=/^[a-z][A-Za-z0-9_.-]{0,63}$/` 与 camelCase 拆词；`hostUniverseKey` 重施 restrict、`tools/change` 去重防回环、disabled/observe-only 立即恢复、overflow fail-closed。
+- **可观测与界面**：总览显示策略 Badge、常驻 token 估算、预计节省（数值+百分比）与 `deferLoading`；会话显示可见数与节省比例；工具池/工作空间未纳管工具显示“动态托管”；工作空间本地预览采用服务端 `baseCandidate`。
+- **质量与验证（先沙箱后真机）**：17 个测试文件 220 条单测（覆盖率 Stmts 90.76% / Branch 84.34% / Funcs 92.41% / Lines 94.37%）；`pnpm run gate` 全绿；沙箱 `e2e:sandbox` **35/35**（`policy=progressive baseTokens=1296 saved=11103`）；真机 `verify:real` **34/34**（`baseTokens=1119 saved=11342`、`self={origin:'installed',version:'1.20.0',tools:2}`）；真实宿主隔离 UI 探针 **13/13**（89 工具 0 未归属、`gateway_tools` 动态托管、总览预计节省 `22213 · 93%`、4 s 静默 0 mutation、480 px 无溢出、无控制台错误）；`client.js` 299.3 KB（≤320 KB）；25 篇文档同步 v1.20。
 
 ## v1.19 动态宿主插件目录与工具池插件化摘要
 
@@ -141,6 +152,9 @@ dsh plugin --profile desktop add link:<仓库根路径>
       config:
         enabled: true
         mode: scope-restrict
+        unmanagedPolicy: progressive
+        discoveryToolEnabled: true
+        autoBaseEnabled: true
         bridge:
           enabled: true
           maxBodyBytes: 262144
@@ -149,6 +163,7 @@ dsh plugin --profile desktop add link:<仓库根路径>
 
 - profile 或后层 patch 对同一 `id` 的 `config` 是**整块替换**（非深合并）；运行时修改建议走面板 `PUT /config`（带 `If-Match` 乐观锁）。v1.16 起保存成功后经宿主官方可选 `ctx.configEditor.edit()` 持久化到 profile patch 并触发热重载，重启后仍生效；旧宿主无该能力时回退仅运行时热更新，面板会显示“仅本次运行生效”提示。
 - `bridge` 支持 7 个字段：`enabled`、`maxBodyBytes`、`timeoutMs`、`writeRatePerSec`、`writeRateBurst`、`readRatePerSec`、`readRateBurst`；缺省按默认值补齐，非法值拒绝保存。
+- v1.20 策略字段：`unmanagedPolicy` 默认 `progressive`（可选 `pass-through`/`deny`）；`discoveryToolEnabled` 默认 `true`，仅 `progressive` 下注册 `gateway_tools`；`autoBaseEnabled` 默认 `true`。已保存的显式 `unmanagedPolicy: pass-through` 保持原值，可在面板配置页切换。
 - 关闭面板：设置 `bridge.enabled: false`（只丢 UI，网关策略照常执行）。
 
 ## 开发与验证
@@ -156,8 +171,8 @@ dsh plugin --profile desktop add link:<仓库根路径>
 ```bash
 pnpm install
 pnpm run gate            # check → compat:check → selfcheck → typecheck → test:coverage → build → pack:check → docs:check → release:check
-pnpm run e2e:sandbox     # 真实 DSH 宿主 + 临时 DSH_HOME 沙箱 E2E（26 项，含 configEditor 持久化/热重载）
-pnpm run verify:real     # 真机集成验证（23 项；不触碰真实 ~/.dsh 工作空间数据）
+pnpm run e2e:sandbox     # 真实 DSH 宿主 + 临时 DSH_HOME 沙箱 E2E（35 项，含 progressive 默认/配置持久化/热重载）
+pnpm run verify:real     # 真机集成验证（34 项；不触碰真实 ~/.dsh 工作空间数据）
 ```
 
 技术栈：TypeScript 7 + Vite+（`vp` 1.9，内置 Vite 8.4 / Vitest 5.1.2 / Oxlint / Oxfmt）+ React 19（宿主注入，不打包）+ 单包工程（无 workspace）。需要 Node ≥ 24.11.0、pnpm 11.x。

@@ -16,6 +16,7 @@ import { mountBridge } from './bridge/mount.js'
 import { createHostConfigPersistence } from './host/config-editor.js'
 import type { GatewayServiceFace } from './bridge/service.js'
 import type { HostToolDef } from './pool/pool.js'
+import { renderJsonBounded } from './shared/tool-render.js'
 
 /** Cordis 插件名：与包名、dsh-plugin.json#id、cordis.patch.yml#id 一致（DSH 单包插件规范）。 */
 export const name = 'dsh-plugin-anicgate'
@@ -36,7 +37,15 @@ export const Config: Schema<Config> = Schema.object({
     .default('scope-restrict')
     .description('scope-restrict | dispatch-proxy | observe-only'),
   failMode: Schema.string().default('open').description('异常降级：open 透传 / closed 拒绝'),
-  unmanagedPolicy: Schema.string().default('pass-through').description('未纳管工具策略'),
+  unmanagedPolicy: Schema.string()
+    .default('progressive')
+    .description('未纳管工具策略 progressive | pass-through | deny'),
+  discoveryToolEnabled: Schema.boolean()
+    .default(true)
+    .description('progressive 模式下注册 gateway_tools 按需发现/激活入口'),
+  autoBaseEnabled: Schema.boolean()
+    .default(true)
+    .description('progressive 模式下自动常驻只读发现类核心工具'),
   maxPoolTools: Schema.number().default(500),
   baseTools: Schema.array(Schema.string()).default([]),
   maxBaseTools: Schema.number().default(24),
@@ -215,6 +224,8 @@ export function apply(ctx: Context, config: Config): void {
         defsSig = nextDefsSig
         cachedDefs = res.defs
         core.applyToolDefs(cachedDefs)
+        // v1.20：作用域新工具入池后，立即对已施加 restrict 的会话重施约束（封堵未入 deny 名单窗口）
+        core.onHostToolsChanged()
       }
     } catch {
       core.metrics.inc('pool_scope_collect_failed_total')
@@ -278,6 +289,7 @@ export function apply(ctx: Context, config: Config): void {
             debounce = null
             try {
               core.refreshPoolFromTools()
+              core.onHostToolsChanged()
               core.metrics.inc('tools_change_rebuilt_total')
             } catch {
               core.metrics.inc('pool_rebuild_failed_total')
@@ -364,61 +376,137 @@ export function apply(ctx: Context, config: Config): void {
     } catch {
       // 服务名冲突：不阻塞策略运行
     }
-    // 可选状态工具（默认关闭；v1.9 支持 statusToolEnabled 热切换注册/注销）
+    // 可选状态工具（默认关闭）与 progressive 发现入口工具（v1.20，默认开启）——支持热切换注册/注销
     let statusToolDisposer: (() => void) | null = null
-    const syncStatusTool = (): boolean => {
-      const want =
-        core.config().statusToolEnabled && !!tools && typeof tools.register === 'function'
-      if (!want) {
-        if (statusToolDisposer) {
-          try {
-            statusToolDisposer()
-          } catch {
-            // 注销失败不阻塞
-          }
-          statusToolDisposer = null
-          return true
-        }
-        return false
-      }
-      if (statusToolDisposer) return false
+    let discoveryToolDisposer: (() => void) | null = null
+    const disposeTool = (d: (() => void) | null): null => {
+      if (!d) return null
       try {
-        const register = tools!.register!.bind(tools)
-        const d = register({
-          name: 'gateway_status',
-          description:
-            'Inspect dsh-plugin-anicgate status for the current session (active tools, workspace, candidates).',
-          parameters: { type: 'object', properties: {}, additionalProperties: false },
-          // dsh-tools 0.3+：ToolDefinition 必须声明规范输出契约（schema 校验 + render 投影）
-          output: {
-            schema: { type: 'object', additionalProperties: true },
-            render: (_args: unknown, value: unknown) => [
-              { type: 'text', text: JSON.stringify(value ?? null).slice(0, 4000) },
-            ],
-          },
-          execute: async (_args: unknown, exec?: unknown) => {
-            // v1.8：从 ToolRunContext 读取当前会话 agent，返回该会话的网关状态（缺省时保持全局视图）
-            const e = exec as { agent?: AgentLike; ctx?: { agent?: AgentLike } } | null | undefined
-            const agent = e?.agent ?? e?.ctx?.agent
-            return core.status(agent ? agentKeyOf(agent) : undefined)
-          },
-        })
-        statusToolDisposer = typeof d === 'function' ? d : () => undefined
-        return true
+        d()
       } catch {
-        core.metrics.inc('status_tool_register_failed_total')
-        return false
+        // 注销失败不阻塞
       }
+      return null
     }
-    syncStatusTool()
-    const offConfigUpdated = core.onConfigUpdated(() => {
-      if (syncStatusTool()) {
+    const syncInternalTools = (): boolean => {
+      const cfg = core.config()
+      let changed = false
+      const canRegister = !!tools && typeof tools.register === 'function'
+      const wantStatus = cfg.statusToolEnabled && canRegister
+      if (!wantStatus && statusToolDisposer) {
+        statusToolDisposer = disposeTool(statusToolDisposer)
+        changed = true
+      } else if (wantStatus && !statusToolDisposer) {
+        try {
+          const register = tools!.register!.bind(tools)
+          const d = register({
+            name: 'gateway_status',
+            description:
+              'Inspect dsh-plugin-anicgate status for the current session (active tools, workspace, candidates).',
+            parameters: { type: 'object', properties: {}, additionalProperties: false },
+            // dsh-tools 0.3+：ToolDefinition 必须声明规范输出契约（schema 校验 + render 投影）
+            output: {
+              schema: { type: 'object', additionalProperties: true },
+              render: (_args: unknown, value: unknown) => [
+                { type: 'text', text: renderJsonBounded(value, 4000) },
+              ],
+            },
+            execute: async (_args: unknown, exec?: unknown) => {
+              // v1.8：从 ToolRunContext 读取当前会话 agent，返回该会话的网关状态（缺省时保持全局视图）
+              const e = exec as
+                | { agent?: AgentLike; ctx?: { agent?: AgentLike } }
+                | null
+                | undefined
+              const agent = e?.agent ?? e?.ctx?.agent
+              return core.status(agent ? (agentKeyOf(agent) ?? undefined) : undefined)
+            },
+          })
+          statusToolDisposer = typeof d === 'function' ? d : () => undefined
+          changed = true
+        } catch {
+          core.metrics.inc('status_tool_register_failed_total')
+        }
+      }
+      const wantDiscovery =
+        cfg.unmanagedPolicy === 'progressive' && cfg.discoveryToolEnabled && canRegister
+      if (!wantDiscovery && discoveryToolDisposer) {
+        discoveryToolDisposer = disposeTool(discoveryToolDisposer)
+        changed = true
+      } else if (wantDiscovery && !discoveryToolDisposer) {
+        try {
+          const register = tools!.register!.bind(tools)
+          const d = register({
+            name: 'gateway_tools',
+            description:
+              'Discover and activate additional host tools on demand. Hidden host tools are not advertised until activated. Use action=search with a natural-language query or keywords, then action=activate with tools=[names]; activated tools become visible on the next model step. Use action=list to browse names and action=status for visibility counts. Failures return structured {ok:false,error:{code,message}}; this tool never throws.',
+            parameters: {
+              type: 'object',
+              properties: {
+                action: {
+                  type: 'string',
+                  enum: ['search', 'activate', 'list', 'status'],
+                  description: 'search | activate | list | status',
+                },
+                query: {
+                  type: 'string',
+                  description:
+                    'Natural-language need or keywords for action=search (max 240 chars).',
+                },
+                tools: {
+                  type: 'array',
+                  items: { type: 'string' },
+                  description: 'Tool names (1-8) to activate for action=activate.',
+                },
+                limit: {
+                  type: 'integer',
+                  minimum: 1,
+                  description: 'Optional result limit for search (1-20) or list (1-50).',
+                },
+              },
+              required: ['action'],
+              additionalProperties: false,
+            },
+            output: {
+              schema: { type: 'object', additionalProperties: true },
+              render: (_args: unknown, value: unknown) => [
+                { type: 'text', text: renderJsonBounded(value, 4000) },
+              ],
+            },
+            execute: async (args: unknown, exec?: unknown) => {
+              const e = exec as
+                | { agent?: AgentLike; ctx?: { agent?: AgentLike } }
+                | null
+                | undefined
+              const agent = e?.agent ?? e?.ctx?.agent
+              return core.handleGatewayTools(
+                agent ? (agentKeyOf(agent) ?? undefined) : undefined,
+                args ?? {},
+              )
+            },
+          })
+          discoveryToolDisposer = typeof d === 'function' ? d : () => undefined
+          changed = true
+        } catch {
+          core.metrics.inc('discovery_tool_register_failed_total')
+        }
+      }
+      const names: string[] = []
+      if (statusToolDisposer) names.push('gateway_status')
+      if (discoveryToolDisposer) names.push('gateway_tools')
+      core.setInternalTools(names)
+      if (changed) {
         try {
           core.refreshPoolFromTools()
         } catch {
-          // 池刷新失败由下次 tools/change 重试
+          // 池刷新失败由 tools/change 或异步采集重试
         }
+        scheduleCollect(0)
       }
+      return changed
+    }
+    syncInternalTools()
+    const offConfigUpdated = core.onConfigUpdated(() => {
+      syncInternalTools()
     })
     disposers.push(offConfigUpdated)
     // 内嵌面板桥：与核心共用同一实例与生命周期；webServer 缺失或挂载失败只降级 UI，不影响策略。
@@ -445,14 +533,8 @@ export function apply(ctx: Context, config: Config): void {
       collectGeneration += 1
       if (debounce) clearTimeout(debounce)
       if (collectTimer) clearTimeout(collectTimer)
-      if (statusToolDisposer) {
-        try {
-          statusToolDisposer()
-        } catch {
-          // ignore
-        }
-        statusToolDisposer = null
-      }
+      if (statusToolDisposer) statusToolDisposer = disposeTool(statusToolDisposer)
+      if (discoveryToolDisposer) discoveryToolDisposer = disposeTool(discoveryToolDisposer)
       for (const d of disposers.reverse()) {
         try {
           d()

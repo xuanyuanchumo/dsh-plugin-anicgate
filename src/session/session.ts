@@ -36,6 +36,8 @@ export interface SessionRuntime {
   adapterMode: string | null
   /** 当前是否已成功施加宿主级 restrict（即使 dispose 为 null 也表示无需 deny 全放行的“已施加”态）。 */
   restrictionActive: boolean
+  /** v1.20：最近一次成功 restrict 时的宿主工具全集指纹；全集变化时立即重施约束，封堵新工具旁路。 */
+  appliedUniverseKey: string | null
   hookDisposers: Array<() => void>
   /** 最近一次 apply 的期望集合与待校验信息（下一步校验宿主可见集，E-03）。 */
   verifyPending: { expected: string[]; hidden: string[] } | null
@@ -70,6 +72,7 @@ export function createRuntime(): SessionRuntime {
     adapterDisposer: null,
     adapterMode: null,
     restrictionActive: false,
+    appliedUniverseKey: null,
     hookDisposers: [],
     verifyPending: null,
     mismatchRetries: 0,

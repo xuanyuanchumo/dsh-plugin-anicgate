@@ -29,6 +29,8 @@ export interface ToolAvailability {
     revision: number;
     checkedAt: string;
 }
+/** v1.20：未纳管宿主工具的治理策略（progressive=默认动态渐进披露）。 */
+export type UnmanagedPolicy = 'progressive' | 'pass-through' | 'deny';
 export type WorkspaceMode = 'inherit' | 'custom';
 export type WorkspaceToolState = 'pinned' | 'eligible' | 'denied';
 export type AutoPullMode = 'off' | 'suggest' | 'auto';
@@ -152,6 +154,8 @@ export interface WorkspaceDetailTool {
     baseCandidate?: boolean;
     /** v1.11：解锁策略（auto=可自动解锁，manual=仅手动解锁），供面板预览精确过滤 hint 候选。 */
     unlockPolicy?: 'auto' | 'manual';
+    /** v1.20：未纳管工具按动态推断元数据纳管（progressive 模式）。 */
+    inferred?: boolean;
     callsInWindow: number;
     sessionsInWindow: number;
     suggestion?: {
@@ -211,6 +215,8 @@ export interface ToolExplain {
     inPool: boolean;
     managed: boolean;
     baseCandidate: boolean;
+    /** v1.20：未纳管但处于 progressive 动态托管时，标签/关键词来自动态推断。 */
+    inferred?: boolean;
     state: 'active' | 'suspended' | 'denied' | 'absent' | 'unknown';
     unlock?: {
         triggerRank: number;
@@ -244,6 +250,8 @@ export interface GatewayStatus {
         apiVersion: string;
         enabled: boolean;
         mode: AdapterMode;
+        /** v1.20：未纳管工具治理策略（progressive 默认按需披露全部宿主工具）。 */
+        unmanagedPolicy?: UnmanagedPolicy;
         /** v1.9：实际执行模式（dispatch-proxy 为 v2.0 预留，当前回退为 scope-restrict）。 */
         effectiveMode?: 'scope-restrict' | 'observe-only';
         degraded: boolean;
@@ -287,6 +295,12 @@ export interface GatewayStatus {
         /** v1.9：溢出池上限被裁剪的工具名（按 registrationOrder 保留前 maxPoolTools 个）。 */
         overflowNames?: string[];
         tokenEstimateTotal: number;
+        /** v1.20：当前策略下默认可见集（base/内部工具；pass-through 含全部未纳管）的 token 估算。 */
+        baseTokenEstimate?: number;
+        /** v1.20：相对全量工具定义，默认可见集预计节省的 token（≥0）。 */
+        estimatedTokenSaved?: number;
+        /** v1.20：宿主声明 deferLoading 的工具数（观测值，不改变策略）。 */
+        deferLoading?: number;
         /** v1.17：按 pluginId（含未归属分组）统计的插件分组数。 */
         plugins?: number;
     };
@@ -319,6 +333,12 @@ export interface GatewayStatus {
         fingerprintChanges: number;
         cooldownRemaining: number;
         tokenEstimate: number;
+        /** v1.20：本会话实际可见工具数（含内部工具与 pass-through 未纳管）。 */
+        visibleCount?: number;
+        /** v1.20：本会话实际可见工具定义的 token 估算。 */
+        visibleTokens?: number;
+        /** v1.20：相对全量工具定义的 token 节省比例（0..1）。 */
+        tokenSavedRatio?: number;
         steps: number;
         lastChange: null | {
             step: number;
@@ -340,6 +360,8 @@ export interface PoolEntry {
     /** v1.10：state='denied' 时的来源（user=手动禁用，workspace=工作空间策略禁止）。 */
     deniedBy?: 'user' | 'workspace';
     pluginId: string | null;
+    /** v1.20：未纳管工具在 progressive 模式下由动态推断纳管（标签/关键词/风险推断）。 */
+    inferred?: boolean;
 }
 /** v1.19：宿主本地化文本（zh/en，UI 按当前语言回退）。 */
 export interface LocalizedPluginText {
@@ -385,6 +407,39 @@ export interface AuditEvent {
     reasonCode?: string;
     workspace?: string;
     detail?: Record<string, string | number | boolean>;
+}
+/** v1.20：gateway_tools 发现/激活入口的检索条目（描述截断、无参数 schema 泄漏）。 */
+export interface GatewayToolSearchItem {
+    name: string;
+    pluginId: string | null;
+    description: string;
+    tags: string[];
+    active: boolean;
+    available: boolean;
+    manual: boolean;
+}
+export interface GatewayToolActivationItem {
+    name: string;
+    ok: boolean;
+    code: 'ACTIVATED' | 'ALREADY_ACTIVE' | 'NOT_REGISTERED' | 'UNAVAILABLE' | 'USER_DENIED' | 'WORKSPACE_DENIED' | 'WORKSPACE_SCOPE_BLOCKED' | 'MANUAL_ONLY' | 'SUSPENDED' | 'UNMANAGED' | 'BLOCKED_BY_MAX_ACTIVE' | 'BLOCKED_BY_TOKEN_BUDGET';
+    queued?: boolean;
+}
+export interface GatewayToolsResult {
+    ok: boolean;
+    action: string;
+    error?: {
+        code: string;
+        message: string;
+    };
+    policy?: UnmanagedPolicy;
+    items?: GatewayToolSearchItem[];
+    total?: number;
+    activeCount?: number;
+    visibleCount?: number;
+    /** v1.20：total 表示命中/可发现总数；超过 limit 时 truncated=true。 */
+    truncated?: boolean;
+    results?: GatewayToolActivationItem[];
+    note?: string;
 }
 /** v1.17：审计查询过滤（全部可选；服务端做长度/范围收敛）。 */
 export interface AuditQuery {
@@ -523,5 +578,5 @@ export interface ToolGatewayService {
         ifMatch: number;
     }): ConfigUpdateResult;
 }
-export declare const API_VERSION = "1.19.0";
+export declare const API_VERSION = "1.20.0";
 export declare const CONTRACTS_SCHEMA_VERSION: 1;

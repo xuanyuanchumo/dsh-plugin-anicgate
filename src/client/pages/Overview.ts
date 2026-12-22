@@ -158,6 +158,14 @@ function OverviewPageImpl(props: {
             { key: 'deg', kind: gw.degraded ? 'danger' : 'success' },
             gw.degraded ? 'degraded' : 'ok',
           ),
+          h(
+            Badge,
+            {
+              key: 'policy',
+              kind: gw.unmanagedPolicy === 'progressive' ? 'info' : 'muted',
+            },
+            t(`gateway.policy.${gw.unmanagedPolicy ?? 'pass-through'}`),
+          ),
         ),
         h('div', { className: 'tg-chips', style: { marginTop: '8px' } }, capItems),
       ),
@@ -229,10 +237,53 @@ function OverviewPageImpl(props: {
           h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.tokens')),
           h('span', { className: 'tg-kv-v' }, String(pool.tokenEstimateTotal)),
         ),
+        pool.baseTokenEstimate !== undefined
+          ? h(
+              'div',
+              { className: 'tg-kv' },
+              h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.baseTokens')),
+              h(
+                'span',
+                { className: 'tg-kv-v', 'data-pool-base-tokens': 'true' },
+                String(pool.baseTokenEstimate),
+              ),
+            )
+          : null,
+        pool.estimatedTokenSaved !== undefined
+          ? h(
+              'div',
+              { className: 'tg-kv' },
+              h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.saved')),
+              h(
+                'span',
+                { className: 'tg-kv-v', 'data-pool-token-saved': 'true' },
+                pool.tokenEstimateTotal > 0
+                  ? `${String(pool.estimatedTokenSaved)} · ${Math.round(
+                      (pool.estimatedTokenSaved / pool.tokenEstimateTotal) * 100,
+                    )}%`
+                  : '0',
+              ),
+            )
+          : null,
+        pool.deferLoading !== undefined
+          ? h(
+              'div',
+              { className: 'tg-kv' },
+              h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.deferLoading')),
+              h('span', { className: 'tg-kv-v' }, String(pool.deferLoading)),
+            )
+          : null,
         h(ProgressBar, {
-          value: pool.managed,
-          max: Math.max(1, pool.total),
-          label: t('gateway.overview.pool.managed'),
+          value: pool.baseTokenEstimate ?? pool.managed,
+          max: Math.max(
+            1,
+            pool.baseTokenEstimate !== undefined ? pool.tokenEstimateTotal : pool.total,
+          ),
+          label: t(
+            pool.baseTokenEstimate !== undefined
+              ? 'gateway.overview.pool.visibleRatio'
+              : 'gateway.overview.pool.managed',
+          ),
         }),
       ),
       h(

@@ -5,6 +5,9 @@ import type {
   AuditQueryResult,
   BlockCode,
   GatewayStatus,
+  GatewayToolsResult,
+  GatewayToolActivationItem,
+  GatewayToolSearchItem,
   HostWorkspaceSyncInfo,
   ManualResult,
   PoolEntry,
@@ -38,9 +41,24 @@ import {
 } from '../host/plugin-catalog.js'
 import { AuditLog } from '../metrics/audit.js'
 import { Metrics } from '../metrics/metrics.js'
-import type { Decision, PoolSnapshot, SessionState, StepContext } from '../model/types.js'
+import type {
+  Decision,
+  PoolSnapshot,
+  SessionState,
+  StepContext,
+  ToolRecord,
+} from '../model/types.js'
 import { buildKeywords, PoolRegistry, type HostToolDef } from '../pool/pool.js'
+import { resolveBase } from '../policy/base.js'
 import { decideStep } from '../policy/decide.js'
+import { normalizeText, termHit } from '../policy/keywords.js'
+import {
+  isAutoUnlockEligible,
+  isGovernedUnmanaged,
+  isManualOnly,
+  isProgressive,
+} from '../pool/derive.js'
+import { TOOL_NAME_RE, toolNameTokens } from '../shared/tool-name.js'
 import { SessionStore, type SessionEntry } from '../session/session.js'
 import { SESSION_MAX_DENIED } from '../shared/limits.js'
 import { sha256Hex } from '../cache/sha256.js'
@@ -50,7 +68,7 @@ import { hashKey, sessionHash } from '../workspace/usage.js'
 import { mergeDeferredWorkspaceView } from '../workspace/view.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.19.0'
+const VERSION = '1.20.0'
 const HINT_CAP = 16
 const PROBE_BASE_MS = 60_000
 const PROBE_MAX_MS = 600_000
@@ -490,7 +508,37 @@ export class GatewayCore implements ToolGatewayService {
     return this.pool.current()
   }
 
-  /** v1.8：观测宿主定义中的 guidance 可读性与 deferLoading（首见记指标，不改变策略）。 */
+  /** v1.20：同步网关内部工具名（如 gateway_tools/gateway_status），始终优先常驻。 */
+  setInternalTools(names: readonly string[]): void {
+    if (this.disposed) return
+    this.pool.setInternalTools(names)
+  }
+
+  /**
+   * v1.20：宿主工具全集变化后（tools/change / 异步作用域采集完成），对已施加 restrict 的活跃会话
+   * 立即重施约束。避免新注册工具在下一步前处于 deny 名单之外而泄漏可见；universeKey 去重防事件回环。
+   */
+  onHostToolsChanged(): void {
+    if (this.disposed || !this.cfg.enabled) return
+    if (this.effectiveMode() === 'observe-only' || this.adapterDegraded) return
+    for (const entry of this.sessions.list()) {
+      const rt = entry.runtime
+      if (!rt.restrictionActive) continue
+      const agent = this.agentRefs.get(entry.agentId)
+      if (!agent) continue
+      const key = this.hostUniverseKey()
+      if (rt.appliedUniverseKey === key) continue
+      const view = this.views.get(entry.agentId) ?? null
+      try {
+        const ok = this.applyVisibility(entry, agent, view)
+        if (ok) this.metrics.inc('restrict_reapplied_total')
+      } catch {
+        this.metrics.inc('restrict_reapply_failed_total')
+      }
+    }
+  }
+
+  /** v1.20：观测宿主定义中的 guidance 可读性与 deferLoading（首见记指标，不改变策略）。 */
   private observeHostDefs(defs: readonly HostToolDef[]): void {
     for (const d of defs) {
       if (!d || typeof d.name !== 'string') continue
@@ -676,6 +724,7 @@ export class GatewayCore implements ToolGatewayService {
         firstStep ||
         switched ||
         !rt.restrictionActive ||
+        rt.appliedUniverseKey !== this.hostUniverseKey() ||
         rt.adapterMode !== this.effectiveMode())
     let applied = probed
     if (needsApply) applied = this.applyVisibility(entry, agent, effectiveView)
@@ -820,6 +869,7 @@ export class GatewayCore implements ToolGatewayService {
     }
     rt.adapterDisposer = null
     rt.restrictionActive = false
+    rt.appliedUniverseKey = null
     rt.verifyPending = null
   }
 
@@ -918,7 +968,7 @@ export class GatewayCore implements ToolGatewayService {
     const rec = pool.byName.get(name)
     const passThrough = this.cfg.unmanagedPolicy === 'pass-through'
 
-    // 放行：活跃；observe-only
+    // 放行：活跃；observe-only（内部入口工具需先尊重用户/工作空间禁止与可用性）
     if (state.activeSet.has(name)) return { allow: true }
     if (this.effectiveMode() === 'observe-only') return { allow: true }
 
@@ -929,17 +979,19 @@ export class GatewayCore implements ToolGatewayService {
       else if (state.denied.has(name)) code = 'USER_DENIED'
       else if (custom && view && view.denied.has(name)) code = 'WORKSPACE_DENIED'
       else if (custom && view && !view.allowed.has(name)) code = 'WORKSPACE_SCOPE_BLOCKED'
+      else if (pool.internalNames.includes(name)) return { allow: true }
       else if (passThrough && rec.manifestStatus !== 'managed') return { allow: true }
       else if (state.suspended.has(name)) code = 'SUSPENDED'
       else if (this.cfg.unmanagedPolicy === 'deny' && rec.manifestStatus !== 'managed')
         code = 'UNMANAGED'
-      else if (rec.manifest?.hints?.unlockPolicy === 'manual') code = 'MANUAL_ONLY'
+      else if (isManualOnly(rec, this.cfg)) code = 'MANUAL_ONLY'
       else code = 'NOT_ACTIVE'
     } else {
       // 未注册或池溢出被忽略：pass-through 下按未纳管放行，但手动/工作空间禁止与范围仍生效
       if (state.denied.has(name)) code = 'USER_DENIED'
       else if (custom && view && view.denied.has(name)) code = 'WORKSPACE_DENIED'
       else if (custom && view && !view.allowed.has(name)) code = 'WORKSPACE_SCOPE_BLOCKED'
+      else if (pool.internalNames.includes(name)) return { allow: true }
       else if (passThrough && !rec) return { allow: true }
       else if (state.suspended.has(name)) code = 'SUSPENDED'
       else code = 'NOT_REGISTERED'
@@ -948,9 +1000,8 @@ export class GatewayCore implements ToolGatewayService {
     const enqueueable =
       code === 'NOT_ACTIVE' &&
       rec !== undefined &&
-      rec.manifestStatus === 'managed' &&
-      rec.manifest?.hints?.unlockPolicy !== 'manual' &&
-      rec.manifest?.hints?.autoUnlock !== false &&
+      isGovernedUnmanaged(rec, this.cfg) &&
+      isAutoUnlockEligible(rec, this.cfg) &&
       !state.suspended.has(name) &&
       this.cfg.autoUnlock
     const queued =
@@ -978,7 +1029,7 @@ export class GatewayCore implements ToolGatewayService {
   private visibleCall(agentId: string, name: string): void {
     const entry = this.sessions.get(agentId)
     if (!entry || !this.cfg.enabled) return
-    if (name === 'gateway_status') return
+    if (name === 'gateway_status' || name === 'gateway_tools') return
     // 按工作空间桶统计（GW-FR-026）；会话只落不可逆哈希，避免跨空间污染自动拉取
     const boundKey = entry.runtime.boundKey
     if (boundKey) {
@@ -1000,6 +1051,15 @@ export class GatewayCore implements ToolGatewayService {
     const visible = new Set<string>()
     for (const n of state.activeSet) visible.add(n)
     const custom = view !== null && view.mode === 'custom'
+    // v1.20：网关内部入口工具（gateway_tools/gateway_status）优先常驻，不依赖 activeSet 预解析；
+    // 即使池快照尚未包含自身注册工具也保持可见，避免注册与首个 pre-step 之间被 restrict 误隐藏。
+    for (const n of pool.internalNames) {
+      const rec = pool.byName.get(n)
+      if (rec && rec.availability !== null && !rec.availability.available) continue
+      if (custom && view && (view.denied.has(n) || !view.allowed.has(n))) continue
+      if (state.denied.has(n)) continue
+      visible.add(n)
+    }
     if (this.cfg.unmanagedPolicy === 'pass-through') {
       for (const rec of pool.all) {
         if (rec.manifestStatus === 'managed' || !rec.registered) continue
@@ -1021,22 +1081,36 @@ export class GatewayCore implements ToolGatewayService {
         visible.add(n)
       }
     }
-    // 未注册但活跃的（避免残留）：仅保留池中存在且可用的（溢出工具不在池中，按上面规则单独处理）
+    // 未注册但活跃的（避免残留）：仅保留池中存在且可用的（溢出工具/内部入口按上面规则单独处理）
     for (const n of visible) {
       if (overflowSet.has(n)) {
         if (!overflowVisible.has(n)) visible.delete(n)
         continue
       }
+      if (pool.internalNames.includes(n)) continue
       const rec = pool.byName.get(n)
       if (!rec || !rec.registered) visible.delete(n)
     }
     return visible
   }
 
+  private hostUniverseKey(): string {
+    const pool = this.pool.current()
+    let sourceNames: string[] = []
+    try {
+      sourceNames = this.toolsSource?.().map((d) => d.name) ?? []
+    } catch {
+      // 宿主工具枚举失败时退回池快照
+    }
+    return dedupe([...pool.names, ...pool.overflowNames, ...sourceNames])
+      .sort(cmpStr)
+      .join('\u0000')
+  }
+
   private computeVisible(
     entry: SessionEntry,
     view: WorkspaceView | null,
-  ): { visible: Set<string>; allNames: string[] } {
+  ): { visible: Set<string>; allNames: string[]; universeKey: string } {
     const pool = this.pool.current()
     const visible = this.visibleSetOf(entry.state, view, pool)
     let sourceNames: string[] = []
@@ -1045,8 +1119,14 @@ export class GatewayCore implements ToolGatewayService {
     } catch {
       // 宿主工具枚举失败时退回池快照，保证 applyVisibility 不抛出
     }
-    const allNames = dedupe([...pool.names, ...sourceNames])
-    return { visible, allNames }
+    const allNames = dedupe([...pool.names, ...pool.overflowNames, ...sourceNames])
+    return {
+      visible,
+      allNames,
+      universeKey: dedupe([...allNames])
+        .sort(cmpStr)
+        .join('\u0000'),
+    }
   }
 
   private readHostVisibleNames(agent: AgentLike): string[] | null {
@@ -1135,7 +1215,7 @@ export class GatewayCore implements ToolGatewayService {
       return false
     }
     const rt = entry.runtime
-    const { visible, allNames } = this.computeVisible(entry, view)
+    const { visible, allNames, universeKey } = this.computeVisible(entry, view)
     const res = this.adapter.applyRestriction(agent.ctx?.tools, visible, allNames)
     if (!res.ok) {
       this.degradeProbeFailed(entry)
@@ -1146,6 +1226,7 @@ export class GatewayCore implements ToolGatewayService {
     rt.adapterDisposer = res.dispose
     rt.adapterMode = res.mode
     rt.restrictionActive = true
+    rt.appliedUniverseKey = universeKey
     entry.state.adapterMode = res.mode
     const hidden = allNames.filter((n) => !visible.has(n) && !NON_DENIABLE.has(n))
     rt.verifyPending =
@@ -1176,7 +1257,7 @@ export class GatewayCore implements ToolGatewayService {
     view: WorkspaceView | null,
   ): boolean {
     const rt = entry.runtime
-    if (this.effectiveMode() === 'observe-only') {
+    if (!this.cfg.enabled || this.effectiveMode() === 'observe-only') {
       this.disposeAdapter(rt)
       rt.adapterMode = 'observe-only'
       entry.state.adapterMode = 'observe-only'
@@ -1188,13 +1269,14 @@ export class GatewayCore implements ToolGatewayService {
       this.enterDegraded('HOST_CAPABILITY_MISSING', 'restrict-unavailable')
       return false
     }
-    const { visible, allNames } = this.computeVisible(entry, view)
+    const { visible, allNames, universeKey } = this.computeVisible(entry, view)
     const res = this.adapter.applyRestriction(agent.ctx?.tools, visible, allNames)
     if (res.ok) {
       this.disposeAdapter(rt)
       rt.adapterDisposer = res.dispose
       rt.adapterMode = res.mode
       rt.restrictionActive = true
+      rt.appliedUniverseKey = universeKey
       entry.state.adapterMode = res.mode
       const hidden = allNames.filter((n) => !visible.has(n) && !NON_DENIABLE.has(n))
       rt.verifyPending =
@@ -1423,8 +1505,11 @@ export class GatewayCore implements ToolGatewayService {
     const cand = decision?.candidates.find((c) => c.name === toolName)
     const inPool = rec !== undefined && rec.registered
     const managed = rec?.manifestStatus === 'managed'
+    const inferred = inPool && !managed && isProgressive(this.cfg)
     const baseCandidate =
-      this.cfg.baseTools.includes(toolName) || rec?.manifest?.hints?.baseCandidate === true
+      resolveBase(pool, this.cfg).baseSet.includes(toolName) ||
+      this.cfg.baseTools.includes(toolName) ||
+      rec?.manifest?.hints?.baseCandidate === true
     let stateLabel: ToolExplain['state']
     if (inPool && state.activeSet.has(toolName)) stateLabel = 'active'
     else if (inPool && state.suspended.has(toolName)) stateLabel = 'suspended'
@@ -1437,6 +1522,7 @@ export class GatewayCore implements ToolGatewayService {
       inPool,
       managed,
       baseCandidate,
+      ...(inferred ? { inferred: true } : {}),
       state: stateLabel,
       nextStepHint: '',
     }
@@ -1469,11 +1555,19 @@ export class GatewayCore implements ToolGatewayService {
       explain.nextStepHint = '已被禁止：需在工作空间策略或手动解除禁止后才可用。'
     else if (stateLabel === 'suspended')
       explain.nextStepHint = '因暂不可用挂起，恢复后下一步自动回归。'
-    else if (inPool)
-      explain.nextStepHint = managed
-        ? '下一步若消息命中标签/关键词将自动解锁，或在面板手动解锁。'
-        : '未纳管工具：不会自动解锁，可在面板手动固定/解锁。'
-    else explain.nextStepHint = '工具不在工具池（未注册或已卸载）。'
+    else if (inPool) {
+      const recNow = rec!
+      if (this.cfg.unmanagedPolicy === 'deny' && !managed)
+        explain.nextStepHint = '未纳管工具（deny 策略）：不会自动解锁，可在面板手动解锁。'
+      else if (this.cfg.unmanagedPolicy === 'pass-through' && !managed)
+        explain.nextStepHint = '未纳管工具（pass-through 策略）：保持可见，不参与自动筛选。'
+      else if (isManualOnly(recNow, this.cfg))
+        explain.nextStepHint = '仅手动解锁：请在面板解锁，或使用 gateway_tools 查询禁用以外的工具。'
+      else if (!managed)
+        explain.nextStepHint =
+          '动态托管：可经 gateway_tools 搜索并激活，或消息命中推断标签/关键词后自动解锁。'
+      else explain.nextStepHint = '下一步若消息命中标签/关键词将自动解锁，或在面板手动解锁。'
+    } else explain.nextStepHint = '工具不在工具池（未注册或已卸载）。'
     return explain
   }
 
@@ -1547,6 +1641,373 @@ export class GatewayCore implements ToolGatewayService {
     return this.workspace.previewWorkspace(index, patch)
   }
 
+  // —— v1.20：按需发现/激活入口（gateway_tools） ——
+
+  private sanitizeDiscoverText(raw: string, max: number): string {
+    let cleaned = ''
+    for (let i = 0; i < raw.length; i++) {
+      const code = raw.charCodeAt(i)
+      cleaned += code <= 0x1f || code === 0x7f ? ' ' : raw[i]
+    }
+    return cleaned.replace(/\s+/g, ' ').trim().slice(0, max)
+  }
+
+  private expandQueryTerms(query: string): string[] {
+    const q = normalizeText(query).slice(0, 240)
+    const out = new Set<string>()
+    for (const token of q.split(/\s+/)) {
+      if (token.length >= 2 && token.length <= 32) out.add(token)
+    }
+    for (const [tagRaw, words] of Object.entries(this.cfg.synonyms)) {
+      const tag = tagRaw.toLowerCase()
+      const terms = [tag, ...words.map((w) => normalizeText(String(w)))]
+      const hit = terms.some((t) => {
+        if (!t) return false
+        if (t.length === 1 && /^[\u3400-\u9fff]$/.test(t)) return q.includes(t)
+        return t.length >= 2 && termHit(q, t)
+      })
+      if (!hit) continue
+      out.add(tag)
+      for (const t of terms) if (t.length >= 2) out.add(t)
+    }
+    return [...out].slice(0, 64)
+  }
+
+  /** v1.20：会话级可发现性过滤——已用户/工作空间禁止或范围外的工具不出现在发现结果中，避免诱导无效激活。 */
+  private isDiscoverableInSession(
+    rec: ToolRecord,
+    entry: SessionEntry | undefined,
+    view: WorkspaceView | null,
+  ): boolean {
+    if (!entry) return true
+    if (entry.state.denied.has(rec.name)) return false
+    if (
+      view &&
+      view.mode === 'custom' &&
+      (view.denied.has(rec.name) || !view.allowed.has(rec.name))
+    )
+      return false
+    return true
+  }
+
+  private searchGatewayTools(
+    entry: SessionEntry | undefined,
+    query: string,
+    limit: number,
+  ): { items: GatewayToolSearchItem[]; matched: number } {
+    const pool = this.pool.current()
+    const view = entry ? (this.views.get(entry.agentId) ?? null) : null
+    const visible = entry ? this.visibleSetOf(entry.state, view, pool) : new Set<string>()
+    const q = normalizeText(query).slice(0, 240)
+    const qTokens = q.split(/\s+/).filter((t) => t.length >= 2 && t.length <= 32)
+    const expanded = new Set(this.expandQueryTerms(query))
+    const rows: Array<{ item: GatewayToolSearchItem; score: number }> = []
+    for (const rec of pool.all) {
+      if (!rec.registered || pool.internalNames.includes(rec.name)) continue
+      if (rec.availability !== null && !rec.availability.available) continue
+      if (!this.isDiscoverableInSession(rec, entry, view)) continue
+      const nameLower = rec.name.toLowerCase()
+      const tokens = toolNameTokens(rec.name)
+      const desc = normalizeText(rec.description.slice(0, 4000))
+      let score = 0
+      if (q === nameLower || termHit(q, nameLower)) score += 12
+      else {
+        const tokenHits = tokens.filter((t) => t.length >= 3 && expanded.has(t))
+        score += Math.min(8, tokenHits.length * 4)
+      }
+      const tagHits: string[] = []
+      for (const tag of rec.tags) {
+        const tagLower = tag.toLowerCase()
+        const terms = [tagLower, ...(this.cfg.synonyms[tagLower] ?? []).map(normalizeText)]
+        if (expanded.has(tagLower) || terms.some((t) => t.length >= 2 && termHit(q, t)))
+          tagHits.push(tagLower)
+      }
+      score += Math.min(9, tagHits.length * 3)
+      const kwHits = rec.keywords.filter(
+        (k) => !tokens.includes(k) && (expanded.has(k) || termHit(q, k)),
+      )
+      score += Math.min(6, kwHits.length * 1.5)
+      for (const t of qTokens) {
+        if (t.length >= 2 && termHit(desc, t)) score += 1
+      }
+      if (score <= 0) continue
+      const manual = isManualOnly(rec, this.cfg)
+      rows.push({
+        score,
+        item: {
+          name: rec.name,
+          pluginId: rec.pluginId,
+          description: this.sanitizeDiscoverText(rec.description, 180),
+          tags: [...rec.tags],
+          active: visible.has(rec.name),
+          available: true,
+          manual,
+        },
+      })
+    }
+    rows.sort((a, b) => b.score - a.score || cmpStr(a.item.name, b.item.name))
+    return { items: rows.slice(0, limit).map((r) => r.item), matched: rows.length }
+  }
+
+  /**
+   * v1.20：gateway_tools 的执行入口（search/list/activate/status）。
+   * 失败以值返回（不抛出）；严格校验参数键；激活遵守 manual/denied/scope/suspended/预算约束。
+   */
+  handleGatewayTools(agentId: string | undefined, rawArgs: unknown): GatewayToolsResult {
+    if (this.disposed) {
+      return {
+        ok: false,
+        action: 'invalid',
+        error: { code: 'GATEWAY_DISPOSED', message: 'gateway is disposed' },
+      }
+    }
+    if (!this.cfg.enabled) {
+      return {
+        ok: false,
+        action: 'invalid',
+        error: { code: 'GATEWAY_DISABLED', message: 'gateway is disabled' },
+      }
+    }
+    try {
+      return this.runGatewayTools(agentId, rawArgs)
+    } catch {
+      // 防御性闭环：工具执行绝不以异常形式穿透宿主
+      return {
+        ok: false,
+        action: 'invalid',
+        error: { code: 'INTERNAL_ERROR', message: 'gateway_tools failed' },
+      }
+    }
+  }
+
+  private runGatewayTools(agentId: string | undefined, rawArgs: unknown): GatewayToolsResult {
+    const invalid = (message: string): GatewayToolsResult => ({
+      ok: false,
+      action: 'invalid',
+      error: { code: 'INVALID_ARGS', message },
+    })
+    if (typeof rawArgs !== 'object' || rawArgs === null || Array.isArray(rawArgs))
+      return invalid('arguments must be an object')
+    const args = rawArgs as Record<string, unknown>
+    const allowedKeys = new Set(['action', 'query', 'tools', 'limit'])
+    for (const key of Object.keys(args)) {
+      if (!allowedKeys.has(key)) return invalid(`unknown argument: ${key}`)
+    }
+    const action = args.action
+    if (typeof action !== 'string' || !['search', 'activate', 'list', 'status'].includes(action))
+      return invalid('action must be one of search, activate, list, status')
+    const entry = agentId ? this.sessions.get(agentId) : undefined
+    const pool = this.pool.current()
+
+    const parseLimit = (raw: unknown, fallback: number, max: number): number | null => {
+      if (raw === undefined) return fallback
+      if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 1) return null
+      return Math.min(max, Math.floor(raw))
+    }
+
+    if (action === 'search') {
+      if (
+        typeof args.query !== 'string' ||
+        args.query.trim().length === 0 ||
+        args.query.length > 240
+      )
+        return invalid('query must be a non-empty string up to 240 characters')
+      if (args.tools !== undefined) return invalid('tools is not allowed for search')
+      const limit = parseLimit(args.limit, 8, 20)
+      if (limit === null) return invalid('limit must be a positive number')
+      const { items, matched } = this.searchGatewayTools(entry, args.query, limit)
+      return {
+        ok: true,
+        action,
+        policy: this.cfg.unmanagedPolicy,
+        items,
+        total: matched,
+        ...(matched > items.length ? { truncated: true } : {}),
+        note:
+          matched === 0
+            ? 'No matching tools. Try a shorter or more general query, or action=list.'
+            : 'Use action=activate with tools=[names] to make selected tools visible.',
+      }
+    }
+
+    if (action === 'list') {
+      if (args.query !== undefined) return invalid('query is not allowed for list')
+      if (args.tools !== undefined) return invalid('tools is not allowed for list')
+      const limit = parseLimit(args.limit, 20, 50)
+      if (limit === null) return invalid('limit must be a positive number')
+      const view = entry ? (this.views.get(entry.agentId) ?? null) : null
+      const visible = entry ? this.visibleSetOf(entry.state, view, pool) : new Set<string>()
+      const eligible = pool.all
+        .filter(
+          (rec) =>
+            rec.registered &&
+            !pool.internalNames.includes(rec.name) &&
+            (rec.availability === null || rec.availability.available) &&
+            this.isDiscoverableInSession(rec, entry, view),
+        )
+        .sort((a, b) => cmpStr(a.pluginId ?? '~', b.pluginId ?? '~') || cmpStr(a.name, b.name))
+      const items: GatewayToolSearchItem[] = eligible.slice(0, limit).map((rec) => ({
+        name: rec.name,
+        pluginId: rec.pluginId,
+        description: this.sanitizeDiscoverText(rec.description, 120),
+        tags: [...rec.tags],
+        active: visible.has(rec.name),
+        available: true,
+        manual: isManualOnly(rec, this.cfg),
+      }))
+      return {
+        ok: true,
+        action,
+        policy: this.cfg.unmanagedPolicy,
+        items,
+        total: eligible.length,
+        ...(eligible.length > items.length ? { truncated: true } : {}),
+      }
+    }
+
+    if (action === 'status') {
+      if (args.query !== undefined || args.tools !== undefined || args.limit !== undefined)
+        return invalid('status accepts no additional arguments')
+      const visible = entry
+        ? this.visibleSetOf(entry.state, this.views.get(entry.agentId) ?? null, pool)
+        : new Set<string>()
+      const discoverableTotal = pool.all.filter(
+        (rec) => rec.registered && !pool.internalNames.includes(rec.name),
+      ).length
+      return {
+        ok: true,
+        action,
+        policy: this.cfg.unmanagedPolicy,
+        total: discoverableTotal,
+        activeCount: entry ? entry.state.activeSet.size : 0,
+        visibleCount: visible.size,
+        note: 'gateway_tools can search and activate host tools on demand.',
+      }
+    }
+
+    // activate
+    if (args.query !== undefined || args.limit !== undefined)
+      return invalid('activate only accepts action and tools')
+    if (!Array.isArray(args.tools) || args.tools.length < 1 || args.tools.length > 8)
+      return invalid('tools must be an array of 1 to 8 tool names')
+    const names: string[] = []
+    for (const item of args.tools) {
+      if (typeof item !== 'string' || !TOOL_NAME_RE.test(item))
+        return invalid(`each tool name must match ${TOOL_NAME_RE.source}`)
+      names.push(item)
+    }
+    if (!entry) {
+      return {
+        ok: false,
+        action,
+        policy: this.cfg.unmanagedPolicy,
+        error: {
+          code: 'SESSION_UNAVAILABLE',
+          message: 'No active gateway session for this agent.',
+        },
+      }
+    }
+    const view = this.views.get(entry.agentId) ?? null
+    const custom = view !== null && view.mode === 'custom'
+    const state = entry.state
+    const visible = this.visibleSetOf(state, view, pool)
+    let tokensNow = 0
+    for (const n of state.activeSet) tokensNow += pool.byName.get(n)?.tokens ?? 0
+    const results: GatewayToolActivationItem[] = []
+    const activated: string[] = []
+    for (const rawName of dedupe(names)) {
+      let rec = pool.byName.get(rawName)
+      if (!rec || !rec.registered) {
+        const lower = rawName.toLowerCase()
+        const matches = pool.all.filter((r) => r.registered && r.name.toLowerCase() === lower)
+        if (matches.length === 1) rec = matches[0]
+      }
+      const name = rec?.name ?? rawName
+      const fail = (code: GatewayToolActivationItem['code'], ok = false): void => {
+        results.push({ name, ok, code })
+      }
+      if (!rec || !rec.registered) {
+        fail('NOT_REGISTERED')
+        continue
+      }
+      if (rec.availability !== null && !rec.availability.available) {
+        fail('UNAVAILABLE')
+        continue
+      }
+      if (state.denied.has(rec.name)) {
+        fail('USER_DENIED')
+        continue
+      }
+      if (custom && view && view.denied.has(rec.name)) {
+        fail('WORKSPACE_DENIED')
+        continue
+      }
+      if (custom && view && !view.allowed.has(rec.name)) {
+        fail('WORKSPACE_SCOPE_BLOCKED')
+        continue
+      }
+      if (visible.has(rec.name) || pool.internalNames.includes(rec.name)) {
+        fail('ALREADY_ACTIVE', true)
+        continue
+      }
+      if (state.suspended.has(rec.name)) {
+        fail('SUSPENDED')
+        continue
+      }
+      if (!isGovernedUnmanaged(rec, this.cfg)) {
+        fail('UNMANAGED')
+        continue
+      }
+      if (isManualOnly(rec, this.cfg)) {
+        fail('MANUAL_ONLY')
+        continue
+      }
+      if (state.activeSet.size >= this.cfg.maxActiveTools) {
+        fail('BLOCKED_BY_MAX_ACTIVE')
+        continue
+      }
+      if (tokensNow + (rec.tokens ?? 0) > this.cfg.maxActiveTokens) {
+        fail('BLOCKED_BY_TOKEN_BUDGET')
+        continue
+      }
+      state.activeSet.add(rec.name)
+      state.suspended.delete(rec.name)
+      state.feedbackQueue = state.feedbackQueue.filter((n) => n !== rec!.name)
+      tokensNow += rec.tokens ?? 0
+      activated.push(rec.name)
+      results.push({ name: rec.name, ok: true, code: 'ACTIVATED' })
+    }
+    if (results.length > 0) {
+      if (activated.length > 0) this.reapplyAfterManual(entry)
+      const resultKind =
+        activated.length === results.length ? 'ok' : activated.length > 0 ? 'partial' : 'refused'
+      this.metrics.inc('discovery_activate_total', { result: resultKind })
+      this.auditLog.push({
+        kind: 'discovery_activate',
+        actor: 'policy',
+        workspace: view?.index ?? undefined,
+        detail: {
+          requested: results.length,
+          activated: activated.length,
+          refused: results.length - activated.length,
+          result: resultKind,
+          ...(activated.length > 0 ? { tools: activated.join(',').slice(0, 120) } : {}),
+        },
+      })
+    }
+    return {
+      ok: true,
+      action,
+      policy: this.cfg.unmanagedPolicy,
+      results,
+      activeCount: state.activeSet.size,
+      note:
+        activated.length > 0
+          ? 'Activated tools become visible on the next model step.'
+          : 'No tools were activated; see per-tool codes.',
+    }
+  }
+
   status(agentId?: string): GatewayStatus {
     const pool = this.pool.current()
     const entries = this.sessions.list()
@@ -1570,12 +2031,31 @@ export class GatewayCore implements ToolGatewayService {
       : wsDegraded
         ? `workspace_store_${wsState.degraded}`
         : undefined
+    // v1.20：默认可见集投影（不含会话级解锁/禁止；用于面板总览展示预计 token 节省）
+    const base = resolveBase(pool, this.cfg)
+    const baseVisible = new Set(base.baseSet)
+    for (const n of pool.internalNames) {
+      const rec = pool.byName.get(n)
+      if (rec && rec.registered && (rec.availability === null || rec.availability.available))
+        baseVisible.add(n)
+    }
+    if (this.cfg.unmanagedPolicy === 'pass-through') {
+      for (const rec of pool.all) {
+        if (rec.manifestStatus !== 'managed' && rec.registered) baseVisible.add(rec.name)
+      }
+      for (const n of pool.overflowNames) baseVisible.add(n)
+    }
+    let baseTokens = 0
+    for (const n of baseVisible) baseTokens += pool.byName.get(n)?.tokens ?? 0
+    baseTokens = Math.min(pool.totalTokens, baseTokens)
+    const estimatedTokenSaved = Math.max(0, pool.totalTokens - baseTokens)
     const status: GatewayStatus = {
       gateway: {
         version: VERSION,
         apiVersion: this.apiVersion,
         enabled: this.cfg.enabled,
         mode: this.cfg.mode,
+        unmanagedPolicy: this.cfg.unmanagedPolicy,
         effectiveMode: this.effectiveMode(),
         degraded: adapterDegradedActive || wsDegraded,
         ...(degradedReason ? { degradedReason } : {}),
@@ -1601,6 +2081,9 @@ export class GatewayCore implements ToolGatewayService {
         overflow: pool.overflow,
         overflowNames: [...pool.overflowNames],
         tokenEstimateTotal: pool.totalTokens,
+        baseTokenEstimate: baseTokens,
+        estimatedTokenSaved,
+        deferLoading: pool.deferLoadingCount,
         plugins: pluginGroups.size + (hasUnowned ? 1 : 0),
       },
       sessions: entries.map((e) => {
@@ -1633,6 +2116,17 @@ export class GatewayCore implements ToolGatewayService {
             .slice(0, HINT_CAP)
             .map((c) => c.name)
         : []
+      const visibleSet = this.visibleSetOf(st, sessionView ?? null, pool)
+      let visibleTokens = 0
+      for (const n of visibleSet) visibleTokens += pool.byName.get(n)?.tokens ?? 0
+      visibleTokens = Math.min(pool.totalTokens, visibleTokens)
+      const tokenSavedRatio =
+        pool.totalTokens > 0
+          ? Math.round(
+              Math.max(0, Math.min(1, (pool.totalTokens - visibleTokens) / pool.totalTokens)) *
+                10000,
+            ) / 10000
+          : 0
       const session: NonNullable<GatewayStatus['session']> = {
         index: sessionEntry.index,
         baseSet: [...st.baseSet],
@@ -1646,6 +2140,9 @@ export class GatewayCore implements ToolGatewayService {
         fingerprintChanges: st.fingerprintChanges,
         cooldownRemaining: st.cooldownRemaining,
         tokenEstimate,
+        visibleCount: visibleSet.size,
+        visibleTokens,
+        tokenSavedRatio,
         steps: st.steps,
         lastChange: st.lastChange
           ? {
@@ -1690,11 +2187,15 @@ export class GatewayCore implements ToolGatewayService {
     const view = agentId ? (this.views.get(agentId) ?? null) : null
     const wsDenied = (name: string): boolean =>
       view !== null && view.mode === 'custom' && view.denied.has(name)
+    const baseSet = new Set(resolveBase(pool, this.cfg).baseSet)
+    const progressive = isProgressive(this.cfg)
     return pool.all.map((rec) => {
       let stateLabel: PoolEntry['state']
       let deniedBy: PoolEntry['deniedBy']
+      const manual = isManualOnly(rec, this.cfg)
       if (entry) {
-        if (entry.state.activeSet.has(rec.name)) stateLabel = 'active'
+        if (entry.state.activeSet.has(rec.name) || pool.internalNames.includes(rec.name))
+          stateLabel = 'active'
         else if (entry.state.suspended.has(rec.name)) stateLabel = 'suspended'
         else if (wsDenied(rec.name)) {
           stateLabel = 'denied'
@@ -1702,10 +2203,10 @@ export class GatewayCore implements ToolGatewayService {
         } else if (entry.state.denied.has(rec.name)) {
           stateLabel = 'denied'
           deniedBy = 'user'
-        } else if (rec.manifest?.hints?.unlockPolicy === 'manual') stateLabel = 'manual'
+        } else if (manual) stateLabel = 'manual'
         else stateLabel = 'absent'
       } else {
-        stateLabel = rec.manifest?.hints?.unlockPolicy === 'manual' ? 'manual' : 'absent'
+        stateLabel = manual ? 'manual' : 'absent'
       }
       const item: PoolEntry = {
         name: rec.name,
@@ -1713,11 +2214,11 @@ export class GatewayCore implements ToolGatewayService {
         available: rec.availability === null || rec.availability.available,
         tokens: rec.tokens,
         tags: [...rec.tags],
-        baseCandidate:
-          this.cfg.baseTools.includes(rec.name) || rec.manifest?.hints?.baseCandidate === true,
+        baseCandidate: baseSet.has(rec.name),
         state: stateLabel,
         pluginId: rec.pluginId,
       }
+      if (rec.manifestStatus !== 'managed' && progressive) item.inferred = true
       if (deniedBy) item.deniedBy = deniedBy
       if (rec.availability?.reasonCode) item.reasonCode = rec.availability.reasonCode
       return item

@@ -37,8 +37,8 @@ export interface PoolOptions {
     now: () => number;
     onAudit?: (event: Omit<AuditEvent, 'ts'>) => void;
 }
-/** 关键词并集：nameTokens → manifest.keywords → config.toolKeywords（上限 32）。 */
-export declare function buildKeywords(name: string, manifest: ToolManifest | null, cfg: Config): string[];
+/** 关键词并集：nameTokens → (manifest.keywords 或未纳管推断词) → config.toolKeywords（上限 32）。 */
+export declare function buildKeywords(name: string, manifest: ToolManifest | null, cfg: Config, derived?: readonly string[]): string[];
 /**
  * 工具池：宿主定义 + 插件声明 + 可用性上报 → 不可变快照。
  * 不调用任何宿主修改 API；重建失败保留旧快照（由调用方捕获）。
@@ -54,11 +54,20 @@ export declare class PoolRegistry {
     private highWater;
     private overflow;
     private overflowNames;
+    /** v1.20：网关自身注册的内部工具名（始终常驻，不占 maxBaseTools 配额）。 */
+    private internalNames;
+    /** v1.20：未纳管工具动态元数据缓存（按 同义词表 + 名称 + 描述 + 宿主标签）。 */
+    private derivedCache;
+    private synonymsKey;
     private version;
     private snapshot;
     private lastDefs;
     constructor(cfg: Config, opts: PoolOptions);
     setConfig(cfg: Config): void;
+    /** v1.20：同步网关内部工具名集合（状态/发现工具注册或注销后调用）。 */
+    setInternalTools(names: readonly string[]): void;
+    /** 未纳管工具动态元数据（带缓存；仅依赖名称/描述/宿主标签/同义词表）。 */
+    private derivedFor;
     current(): PoolSnapshot;
     /** 由宿主工具定义重建池（同步、纯计算；异常由调用方兜底）。 */
     rebuild(defs: readonly HostToolDef[]): PoolSnapshot;

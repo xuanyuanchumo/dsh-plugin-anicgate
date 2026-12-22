@@ -381,7 +381,11 @@ function PoolPageImpl(props: {
         h('strong', { title: e.name }, e.name),
         e.managed
           ? null
-          : h('span', { className: 'tg-muted' }, ` · ${t('gateway.pool.unmanaged')}`),
+          : h(
+              'span',
+              { className: 'tg-muted', title: t('gateway.pool.inferredTitle') },
+              ` · ${t(e.inferred ? 'gateway.pool.inferred' : 'gateway.pool.unmanaged')}`,
+            ),
       ),
       h(
         'td',

@@ -2,9 +2,9 @@
   "manifestVersion": "0.15",
   "id": "dsh-plugin-anicgate",
   "name": "dsh-plugin-anicgate",
-  "version": "1.19.0",
+  "version": "1.20.0",
   "license": "MIT",
-  "description": "Single-package DSH plugin: workspace-scoped minimal tool sets with progressive disclosure, dynamic filtering and cache-first visibility control, plus a bundled React operations panel.",
+  "description": "Single-package DSH plugin: dynamic, host-installed-plugin-aware tool pool with progressive disclosure by default (auto base core + on-demand discovery/activation gateway_tools), dynamic filtering and cache-first visibility control, plus a bundled React operations panel.",
   "facets": {
     "host": {
       "entry": "lib/index.js",
@@ -49,15 +49,15 @@
     "x-display": [
       {
         "title": "Anicgate 工具网关",
-        "description": "按会话管理模型可见工具池，支持基础工具、解锁与禁用、工作空间策略及可审计的控制面板。含网关状态诊断工具 gateway_status（按需开启）。"
+        "description": "按会话管理模型可见工具池，支持基础工具、解锁与禁用、工作空间策略及可审计的控制面板。默认渐进披露：内部入口 gateway_tools 支持按需搜索/激活宿主工具（含动态推断的第三方未纳管工具），gateway_status 诊断工具按需开启。"
       }
     ],
     "x-tool-namespaces": [
       {
         "serverName": "dsh-plugin-anicgate",
         "transport": "in-process",
-        "source": "host ctx.tools.register via @deepseek-ai/dsh-tools defineTool (gateway_status, config.statusToolEnabled)",
-        "tools": ["gateway_status"]
+        "source": "host ctx.tools.register via @deepseek-ai/dsh-tools defineTool (gateway_status: config.statusToolEnabled; gateway_tools: progressive + config.discoveryToolEnabled)",
+        "tools": ["gateway_status", "gateway_tools"]
       }
     ],
     "x-components": [

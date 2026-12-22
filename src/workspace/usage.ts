@@ -11,6 +11,7 @@ import {
   PROFILE_MAX_SUPPRESSED,
 } from '../shared/limits.js'
 import { USAGE_FILE } from './store.js'
+import { TOOL_NAME_RE } from '../shared/tool-name.js'
 import type { WorkspaceView } from './types.js'
 import type { UsageWindowRow } from './view.js'
 
@@ -173,7 +174,7 @@ export class WorkspaceUsageTracker {
             let toolCount = 0
             for (const [tool, row] of Object.entries(tools as Record<string, unknown>)) {
               if (toolCount >= MAX_TOOLS_PER_WORKSPACE_DAY) break
-              if (!/^[a-z][a-z0-9_.-]{0,63}$/.test(tool)) continue
+              if (!TOOL_NAME_RE.test(tool)) continue
               const clean = sanitizeRow(row)
               if (clean) {
                 toolBucket[tool] = clean
@@ -196,7 +197,7 @@ export class WorkspaceUsageTracker {
               typeof row.day === 'string' &&
               /^\d{4}-\d{2}-\d{2}$/.test(row.day) &&
               typeof row.tool === 'string' &&
-              /^[a-z][a-z0-9_.-]{0,63}$/.test(row.tool) &&
+              TOOL_NAME_RE.test(row.tool) &&
               typeof row.workspaceKeyHash === 'string' &&
               /^[0-9a-f]{8,32}$/.test(row.workspaceKeyHash)
             )

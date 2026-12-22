@@ -89,6 +89,8 @@ export interface PoolEntryLike {
   baseCandidate: boolean
   state: 'active' | 'suspended' | 'denied' | 'absent' | 'manual'
   pluginId: string | null
+  /** v1.20：progressive 动态托管标记。 */
+  inferred?: boolean
 }
 
 /** 桥读取的最小子集（其余字段透传给浏览器面板，不在此重复声明）。 */

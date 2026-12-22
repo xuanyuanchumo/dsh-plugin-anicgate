@@ -14,6 +14,7 @@ import {
   SCOPE_MAX_TOOLS,
 } from '../shared/limits.js'
 import { canonicalize } from '../util/canonical.js'
+import { TOOL_NAME_RE } from '../shared/tool-name.js'
 
 export const STORE_FILE = 'workspaces.json'
 export const BACKUP_FILE = 'workspaces.json.bak'
@@ -23,7 +24,6 @@ export const USAGE_FILE = 'workspace-usage.json'
 export const MAX_STORE_BYTES = 1024 * 1024
 /** 工作空间档案硬上限（与 config.workspace.maxWorkspaces 最大 128 对齐）。 */
 export const MAX_PROFILES = 128
-const TOOL_NAME_RE = /^[a-z][a-z0-9_.-]{0,63}$/
 const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/
 const TAG_RE = /^[a-z][a-z0-9-]{0,31}$/
 const LOCK_STALE_MS = 30_000

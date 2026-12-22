@@ -31,6 +31,7 @@ describe('single-package cordis entry surface', () => {
     let toolUnregistered = 0
     let serviceDisposed = 0
     let toolRegistered: Record<string, unknown> | null = null
+    const registeredToolNames: string[] = []
     const tools = {
       getAll: () => [
         { name: 'a1', description: 'alpha' },
@@ -38,6 +39,7 @@ describe('single-package cordis entry surface', () => {
       ],
       register(def: Record<string, unknown>) {
         toolRegistered = def
+        registeredToolNames.push(String(def.name))
         return () => {
           toolUnregistered += 1
         }
@@ -89,14 +91,15 @@ describe('single-package cordis entry surface', () => {
       'agent/pre-step',
     ])
     expect(provided).toEqual(['toolGateway'])
-    expect(toolRegistered?.name).toBe('gateway_status')
+    expect(registeredToolNames).toEqual(['gateway_status', 'gateway_tools'])
+    expect(toolRegistered?.name).toBe('gateway_tools')
     expect(registeredRoutes).toHaveLength(13)
     expect(effectDisposers).toHaveLength(1)
 
     effectDisposers[0]!()
     expect(listenerDisposed.length).toBe(6)
     expect(serviceDisposed).toBe(1)
-    expect(toolUnregistered).toBe(1)
+    expect(toolUnregistered).toBe(2)
     expect(unregisteredRoutes).toHaveLength(13)
     expect(unregisteredRoutes.map((r) => r.path).sort()).toEqual(
       registeredRoutes.map((r) => r.path).sort(),
@@ -146,6 +149,7 @@ describe('single-package cordis entry surface', () => {
       ctx as never,
       {
         statusToolEnabled: false,
+        discoveryToolEnabled: false,
         workspace: { enabled: false, storeDir },
         bridge: { enabled: false },
       } as never,
@@ -166,6 +170,92 @@ describe('single-package cordis entry surface', () => {
     expect(res.ok).toBe(true)
     expect(registerCount).toBe(2)
     expect(effectDisposers).toHaveLength(1)
+    effectDisposers[0]!()
+    expect(unregisterCount).toBe(2)
+  })
+
+  it('hot-toggles gateway_tools for progressive discovery and validates its schema/execute (v1.20)', async () => {
+    const storeDir = mkdtempSync(join(tmpdir(), 'anicgate-entry-'))
+    tempDirs.push(storeDir)
+    const registered: Array<Record<string, unknown>> = []
+    let unregisterCount = 0
+    const effectDisposers: Array<() => void> = []
+    let service: {
+      updateConfig(patch: unknown, opts: { ifMatch: number }): { ok: boolean; revision?: number }
+      status(): { gateway: { configRevision: number } }
+    } | null = null
+    const tools = {
+      getAll: () => [{ name: 'a1', description: 'alpha tool' }],
+      register(def: Record<string, unknown>) {
+        registered.push(def)
+        return () => {
+          unregisterCount += 1
+        }
+      },
+    }
+    const ctx = {
+      tools,
+      on() {
+        return () => undefined
+      },
+      get() {
+        return undefined
+      },
+      provide(_name: string, svc: unknown) {
+        service = svc as typeof service
+        return () => undefined
+      },
+      effect(fn: () => (() => void) | void) {
+        const dispose = fn()
+        if (typeof dispose === 'function') effectDisposers.push(dispose)
+      },
+    }
+    entry.apply(
+      ctx as never,
+      {
+        statusToolEnabled: false,
+        workspace: { enabled: false, storeDir },
+        bridge: { enabled: false },
+      } as never,
+    )
+    expect(registered.map((d) => d.name)).toEqual(['gateway_tools'])
+    const def = registered[0]!
+    expect(def.parameters).toMatchObject({
+      type: 'object',
+      required: ['action'],
+      additionalProperties: false,
+    })
+    const params = def.parameters as { properties: Record<string, { type?: string }> }
+    expect(params.properties.limit?.type).toBe('integer')
+    const output = def.output as { render: (a: unknown, v: unknown) => Array<{ text: string }> }
+    const rendered = output.render({}, { ok: true, action: 'status', huge: 'x'.repeat(5000) })
+    expect(rendered[0]!.text.length).toBeLessThanOrEqual(4000)
+    expect(() => JSON.parse(rendered[0]!.text)).not.toThrow()
+    const execute = def.execute as (a: unknown, e?: unknown) => Promise<Record<string, unknown>>
+    const okStatus = await execute({ action: 'status' }, {})
+    expect(okStatus).toMatchObject({ ok: true, action: 'status' })
+    const bad = await execute({ action: 'search' }, {})
+    expect(bad.ok).toBe(false)
+    expect((bad.error as { code: string }).code).toBe('INVALID_ARGS')
+    const unknown = await execute({ action: 'status', bogus: 1 }, {})
+    expect(unknown.ok).toBe(false)
+
+    const svc = service!
+    let res = svc.updateConfig(
+      { discoveryToolEnabled: false },
+      { ifMatch: svc.status().gateway.configRevision },
+    )
+    expect(res.ok).toBe(true)
+    expect(unregisterCount).toBe(1)
+    res = svc.updateConfig(
+      { discoveryToolEnabled: true, unmanagedPolicy: 'deny' },
+      { ifMatch: res.revision! },
+    )
+    expect(res.ok).toBe(true)
+    expect(registered).toHaveLength(1)
+    res = svc.updateConfig({ unmanagedPolicy: 'progressive' }, { ifMatch: res.revision! })
+    expect(res.ok).toBe(true)
+    expect(registered.map((d) => d.name)).toEqual(['gateway_tools', 'gateway_tools'])
     effectDisposers[0]!()
     expect(unregisterCount).toBe(2)
   })
@@ -237,6 +327,7 @@ describe('single-package cordis entry surface', () => {
       ctx as never,
       {
         statusToolEnabled: true,
+        discoveryToolEnabled: false,
         workspace: { enabled: false, storeDir },
         bridge: { enabled: false },
       } as never,

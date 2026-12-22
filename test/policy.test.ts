@@ -53,7 +53,8 @@ const MANIFESTS = [
 ]
 
 function makePool(config: Record<string, unknown> = {}): { pool: PoolRegistry; cfg: Config } {
-  const cfg = normalizeConfig(config).config
+  // v1.20：默认策略已改为 progressive；既有策略用例显式测试传统 pass-through 语义
+  const cfg = normalizeConfig({ unmanagedPolicy: 'pass-through', ...config }).config
   const pool = new PoolRegistry(cfg, { now: () => 1000 })
   pool.rebuild(DEFS)
   for (const m of MANIFESTS) pool.declare(m)

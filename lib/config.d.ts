@@ -1,4 +1,4 @@
-import type { AdapterMode, AutoPullMode } from './contracts.js';
+import type { AdapterMode, AutoPullMode, UnmanagedPolicy } from './contracts.js';
 import { type BridgeConfig } from './bridge/config.js';
 export interface WorkspaceConfig {
     enabled: boolean;
@@ -22,7 +22,11 @@ export interface Config {
     enabled: boolean;
     mode: AdapterMode;
     failMode: 'open' | 'closed';
-    unmanagedPolicy: 'pass-through' | 'deny';
+    unmanagedPolicy: UnmanagedPolicy;
+    /** v1.20：progressive 模式下启用轻量发现/激活入口工具 gateway_tools。 */
+    discoveryToolEnabled: boolean;
+    /** v1.20：progressive 模式下当无显式 base 与 hint base 时自动常驻只读发现类核心工具。 */
+    autoBaseEnabled: boolean;
     maxPoolTools: number;
     baseTools: string[];
     maxBaseTools: number;
@@ -57,7 +61,7 @@ export interface Config {
     /** 单包内置面板桥配置（仅宿主提供 webServer 时生效）。 */
     bridge: BridgeConfig;
 }
-/** 内置中英同义词表（标签 → 同义词）。 */
+/** 内置中英同义词表（标签 → 同义词；每项最多 16 词；用于动态推断未纳管工具与消息打分）。 */
 export declare const DEFAULT_SYNONYMS: Readonly<Record<string, readonly string[]>>;
 export declare const DEFAULT_CONFIG: Config;
 export interface ConfigResult {

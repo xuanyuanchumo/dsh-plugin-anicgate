@@ -1,0 +1,85 @@
+/**
+ * v1.20：未纳管宿主工具的动态元数据推断（纯函数、无静态工具/插件清单）。
+ * - 标签：宿主标签 ∪ 同义词表命中（工具名 camelCase/snake_case 词元 + 描述）；
+ * - 关键词：名称词元 ∪ 配置 toolKeywords ∪ 描述中高信号词（仅未纳管工具，上限内）；
+ * - 风险：仅对未纳管工具，以显式高风险英文/中文词元推断 manual-only（不误伤 write/edit/patch 等普通写工具）；
+ * - 全部结果受字符集与数量上限约束，可安全用于打分与面板展示。
+ */
+import type { Config } from '../config.js';
+/** 自动常驻基础集的核心标签（只读/读取/文件类）；写入与执行类默认不常驻。 */
+export declare const AUTO_BASE_TAGS: readonly string[];
+export declare const AUTO_BASE_EXCLUDED_TAGS: readonly string[];
+/** 自动常驻候选上限（独立于 maxBaseTools，避免全量搜索/文件工具挤占 token 预算）。 */
+export declare const AUTO_BASE_MAX = 6;
+/**
+ * 为未纳管工具推断标签（宿主标签优先，其次按 cfg.synonyms 顺序推断，最多 8 个）。
+ * 输入 name 支持 camelCase；description 可为空（此时仅凭名称词元推断）。
+ */
+export declare function deriveUnmanagedTags(name: string, description: string, hostTags: readonly string[] | undefined, cfg: Config): string[];
+/**
+ * 从工具描述提取高信号检索词（仅未纳管工具；去重、去停用词、去名称词元，最多 12 个）。
+ * 支持英文/数字词元与 2–8 字中文短语；不生成自由文本，全部通过关键词字符集校验。
+ */
+export declare function deriveDescriptionKeywords(name: string, description: string, extra?: readonly string[]): string[];
+/**
+ * 未纳管工具是否应视为高风险（仅显式高风险动作词元/宿主 destructive 标签）。
+ * 刻意只检查工具名词元而不扫描描述正文：避免 `write`/`edit` 描述中的
+ * “overwrite an existing file” 被误判为仅手动解锁，普通写工具仍可按需解锁/激活。
+ */
+export declare function inferUnmanagedRisky(name: string, _description: string, tags: readonly string[]): boolean;
+export declare function isProgressive(cfg: Config): boolean;
+/** 未纳管工具在 progressive 模式下是否按已托管工具治理（可打分/反馈/发现激活）。 */
+export declare function isGovernedUnmanaged(rec: {
+    manifestStatus: string;
+}, cfg: Config): boolean;
+/**
+ * 是否 manual-only（仅手动解锁）：
+ * - 已纳管：manifest.hints.unlockPolicy === 'manual'；
+ * - progressive 未纳管：显式高风险动作词/宿主 destructive 标签（write/edit/patch 不算）。
+ */
+export declare function isManualOnly(rec: {
+    name: string;
+    description: string;
+    tags: readonly string[];
+    manifestStatus: string;
+    manifest?: {
+        hints?: {
+            unlockPolicy?: 'auto' | 'manual';
+        };
+    } | null;
+}, cfg: Config): boolean;
+/** 是否允许自动解锁（排除 manual 与 manifest.autoUnlock=false）。 */
+export declare function isAutoUnlockEligible(rec: {
+    name: string;
+    description: string;
+    tags: readonly string[];
+    manifestStatus: string;
+    manifest?: {
+        hints?: {
+            autoUnlock?: boolean;
+            unlockPolicy?: 'auto' | 'manual';
+        };
+    } | null;
+}, cfg: Config): boolean;
+/**
+ * 自动常驻基础集的确定性排序键：
+ * 得分越高越优先（read=3、file=2，其它核心标签不计分），再按 pluginId、name 字典序。
+ * 仅未纳管、可用、非 manual/destructive、且命中 AUTO_BASE_TAGS 且不含排除标签的工具入选。
+ */
+export declare function autoBaseScore(rec: {
+    name: string;
+    pluginId: string | null;
+    tags: readonly string[];
+    manifestStatus?: string;
+}): number;
+export interface AutoBaseCandidate {
+    name: string;
+    pluginId: string | null;
+    tags: readonly string[];
+    manifestStatus?: string;
+    registered?: boolean;
+    availability?: {
+        available: boolean;
+    } | null;
+}
+export declare function pickAutoBase(all: readonly AutoBaseCandidate[], progressive: boolean, enabled: boolean): string[];

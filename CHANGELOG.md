@@ -2,6 +2,54 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.20.0] - 2026-12-22
+
+v1.20 功能迭代（`feature/DSH-30-v120-progressive-disclosure`）：围绕本插件“动态获取 DSH 宿主工具、按需加载、渐进式披露（减少无用工具注入的 token 浪费）”的核心定位，将 `unmanagedPolicy` 默认值切换为 `progressive`，为无 manifest 的真实宿主工具补齐动态推断、autoBase 只读核心与 `gateway_tools` 搜索/激活闭环；统一 camelCase 工具名契约、宿主工具变化重施 restrict、token 节省观测与界面展示；`engines.dsh` 仍为 `>=0.2.3-alpha.2` 且不设上界，新增宿主能力均可选、fail-soft。
+
+### Added
+
+- **渐进披露默认策略**：`unmanagedPolicy` 新增 `progressive` 并设为默认值（`pass-through`/`deny` 仍可显式选择）；新增 `discoveryToolEnabled`（默认 `true`）与 `autoBaseEnabled`（默认 `true`）；`cordis.patch.yml` 与 `dsh-plugin.json` 同步默认值。
+- **未纳管工具动态推断（`src/pool/derive.ts`）**：`deriveUnmanagedTags`（宿主显式标签 ∪ 同义词命中，≤8，不推断 `destructive`）、`deriveDescriptionKeywords`（英文/数字及 2–8 字中文片段，≤12）、`inferUnmanagedRisky`（仅名称高风险词元或宿主 `destructive`，不扫描述）、`autoBaseScore`/`pickAutoBase`（`read=3/file=2/search=1`，排除 `write/shell/destructive`，≤6）；池快照缓存推断结果并在同义词表/声明变化时刷新。
+- **基础常驻集增强**：内部入口工具（`gateway_status`/`gateway_tools`）进入 base 且豁免 `maxBaseTools`；`progressive && autoBaseEnabled` 且显式/提示 base 均为空时自动常驻只读发现核心；`allowEmptyBase=false` 兜底跳过 `isManualOnly` 高危工具。
+- **`gateway_tools` 内部发现入口（`src/index.ts` + `src/gateway/core.ts`）**：仅在 `progressive && discoveryToolEnabled` 注册；`search`（同义词展开 + 名称/词元/标签/关键词/描述打分，默认 8/上限 20，描述截断 180，返回 `total`/`truncated`）、`list`（默认 20/上限 50）、`activate`（1–8 个工具名，大小写不敏感唯一匹配，逐项状态枚举）、`status`；排除内部/不可用/会话禁用/工作空间禁用/scope 外工具；成功激活立即重施可见性；审计 `discovery_activate` 与指标 `discovery_activate_total{result}`；`public` 包装捕获全部异常返回 `INTERNAL_ERROR`。
+- **输出预算器（`src/shared/tool-render.ts`）**：`renderJsonBounded(value, 4000)` 保证输出始终为合法 JSON 且 ≤4000 字符，`items` 二分裁剪并标注 `truncated:true, rendered:N`，其他结构退化为 `OUTPUT_TRUNCATED` 最小信封。
+- **统一工具名/文本共享模块**：新增 `src/shared/tool-name.ts`（`TOOL_NAME_RE=/^[a-z][A-Za-z0-9_.-]{0,63}$/`、`isValidToolName`、camelCase/snake_case/kebab/点分拆词）与 `src/shared/text-match.ts`（`normalizeText`/`termHit`），替换路由与工作空间模块中分散的重复正则。
+- **可观测字段与类型**：`GatewayStatus.gateway.unmanagedPolicy`、`pool.baseTokenEstimate/estimatedTokenSaved/deferLoading`、`SessionView.visibleCount/visibleTokens/tokenSavedRatio`、`PoolEntry.inferred`、`WorkspaceDetailTool.inferred`；新增 `UnmanagedPolicy`、`GatewayToolSearchItem`、`GatewayToolActivationItem`、`GatewayToolsResult` 契约类型。
+- **界面增量**：总览新增策略 Badge、常驻 token 估算、预计节省（数值+百分比）与 `deferLoading`；配置页支持 `progressive` 选项与 `discoveryToolEnabled`/`autoBaseEnabled` 开关及说明；工具池/工作空间未纳管工具显示“动态托管”及推断说明；会话显示可见数/token 节省比例 Badge；中英文 i18n 同步。
+- **测试**：新增 `test/v120.test.ts` 14 条；`test/entry.test.ts` 增加 `gateway_tools` schema/注册/热切换/注销用例；`test/bridge.test.ts` 增加 camelCase 解锁路径参数用例。
+
+### Changed
+
+- **关键词与解锁策略**：`keywords.ts` 显式/反引号提取支持 camelCase；新增 `nameToken` 信号（0.75，仅无显式/用户名命中且名称词元 ≥3 非泛词）；`progressive` 未纳管工具可参与 `rules+keywords` 打分与反馈队列；`UNMANAGED` 仅用于非 progressive；`manual`/`autoUnlock=false` 走 `isAutoUnlockEligible` 判定。
+- **可见集与宿主变化**：`computeVisible`/`hostUniverseKey` 纳入全集与 overflow 变化；`applyVisibility`/`tryProbeDegraded` 记录 `appliedUniverseKey`；`tools/change` 后对已施加 restrict 的活跃会话立即重施 deny 集（`restrict_reapplied_total`/`restrict_reapply_failed_total`），按 universeKey 去重防回环；`disabled`/observe-only 立即 dispose 恢复观察态。
+- **progressive 隐藏调用口径**：未激活未纳管普通工具返回 `NOT_ACTIVE` 并进入反馈队列，risky 返回 `MANUAL_ONLY`，`deny` 策略返回 `UNMANAGED`；内部入口工具不因 `deny` 策略被移除，但仍受可用性/用户禁止/工作空间禁止/scope 约束；overflow 在 progressive 下保持 fail-closed（不可见、不搜索、不激活、guard `NOT_REGISTERED`）。
+- **版本与元数据**：`package.json`/`dsh-plugin.json`/`API_VERSION`/`VERSION` 统一升至 `1.20.0`；`dsh-plugin.json` 更新描述、`x-display` 与 `x-tool-namespaces`（含 `gateway_tools` 及注册条件）；`locale/{zh,en}.json`、`cordis.patch.yml` 同步；25 篇文档与 `docs/doc-manifest.json`（`setVersion=1.20`）同步。
+- **工作空间本地预览**：客户端 `computePreview` 直接采用服务端 `WorkspaceDetailTool.baseCandidate` 再叠加可用性/范围/禁止筛选，消除 progressive 下本地与服务端预览漂移。
+
+### Fixed
+
+- **旧默认策略渐进披露失效**：真实宿主绝大多数工具无 manifest，旧默认 `pass-through` 令 `restrict` 几乎不生效；切换 `progressive` 默认后实测真机 `baseTokens=1119`、`estimatedTokenSaved=11342`，沙箱 `baseTokens=1296`、`saved=11103`。
+- **camelCase 工具名被拒**：旧正则拒绝 `analyzeImage` 等真实宿主工具名且拆词失败；统一共享正则与拆词后，桥解锁/配置词表/工作空间/策略全链路接受。
+- **宿主工具变化可见窗口**：`tools/change` 后新工具可能短暂绕过 restrict；现由 `onHostToolsChanged()` 立即重施并去重。
+- **deny 策略与内部入口矛盾**：`deny` 热切对账不再移除内部入口工具，避免 activeSet 移除但 visibleSet 仍可见的口径矛盾；用户显式禁用内部工具仍生效。
+- **空 base 兜底暴露高危工具**：`allowEmptyBase=false` 兜底跳过 `isManualOnly` 未纳管工具。
+- **旧 JSON 截断产生非法输出**：`JSON.stringify(...).slice(0,4000)` 改为 `renderJsonBounded` 合法二分裁剪或 `OUTPUT_TRUNCATED` 信封。
+- **disabled/observe-only 残留 restrict**：`applyVisibility` 在禁用/观察态立即 dispose 并清除 `appliedUniverseKey`，避免手动操作重新施加 restrict。
+
+### Security
+
+- **最小权限发现面**：`gateway_tools` 仅返回有界工具元数据与激活结果，不执行宿主工具、不读取文件/凭证/会话正文；仍受 `enabled`、用户禁止、工作空间禁止、scope、可用性与预算约束。
+- **注入与资源约束**：`search` 描述截断 180/上限 20、`list` 上限 50、`activate` 上限 8、`query`/`tools` 严格类型校验与 `additionalProperties:false`；输出经 `renderJsonBounded` 限制 ≤4000 字符合法 JSON，防超大或破坏格式输出；审计 tools 截断 120 字符。
+- **风险误判防护**：不从同义词推断 `destructive`；未纳管风险仅看宿主显式 `destructive` 或工具名高风险词元，不扫描描述正文；risky 工具仅允许手动激活，不被消息意图自动解锁。
+- **失败关闭与边界**：overflow 工具 fail-closed；`deny` 豁免仅限于受开关控制的内部入口；`handleGatewayTools` 捕获异常返回结构化错误不向宿主抛错；disabled/observe-only 立即恢复观察态不残留 restrict；新增宿主能力缺失时 fail-soft，不限制宿主版本上界。
+- **兼容迁移安全**：已保存的显式 `unmanagedPolicy: pass-through` 保持原值，不静默改写用户配置；发布说明提示可在面板切至 `progressive`。
+
+### Verification
+
+- 单测：**17 个测试文件 220 条通过**；覆盖率 Stmts 90.76% / Branch 84.34% / Funcs 92.41% / Lines 94.37%；`pnpm run gate` 全绿（check/lint 0 warning、compat、selfcheck、typecheck、coverage、build、pack:check、docs:check 25 篇、release:check）；`client.js` 299.3 KB（≤320 KB）。
+- **先沙箱后真机**：`pnpm run e2e:sandbox` **35/35** 通过（`policy=progressive baseTokens=1296 saved=11103`、配置新默认项与持久化、动态目录 18 插件/1 已安装）；随后 `pnpm run verify:real` **34/34** 通过（`1.20.0/1.20.0`、`baseTokens=1119 saved=11342`、工具池 38 个含 `gateway_status`+`gateway_tools`、`self={origin:'installed',version:'1.20.0',tools:2}`、`gateway_tools` `inferred=true`）。
+- 真实宿主隔离 UI 探针 **13/13** 通过：6 标签/v1.20.0、89 工具 0 未归属、`gateway_tools` 动态托管、搜索/筛选/20 组、4 s 静默 0 mutation、480 px 无溢出、总览渐进披露/常驻 token 1739/预计节省 22213 · 93%、配置页新字段与说明、无控制台错误。
+
 ## [1.19.0] - 2026-12-22
 
 v1.19 功能迭代（`feature/DSH-29-v119-dynamic-plugin-pool`）：工具池改为按 DSH 宿主实际安装的插件动态获取与分类收纳，**不内置插件/工具静态清单**；补齐动态插件目录、工具池插件元数据接口与界面、服务晚就绪生命周期、真实宿主归属算法升级与全链路测试/文档；`engines.dsh` 仍为 `>=0.2.3-alpha.2` 且不设上界，所有新增宿主能力均为可选、只读、fail-soft。

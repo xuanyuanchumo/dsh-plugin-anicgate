@@ -1,6 +1,6 @@
 # DSH 工具网关（dsh-plugin-anicgate）文档集
 
-> 状态：v1.19 基线　|　读者：插件开发者、网关开发者、评审者　|　校验：`node docs/check-docs.mjs`
+> 状态：v1.20 基线　|　读者：插件开发者、网关开发者、评审者　|　校验：`node docs/check-docs.mjs`
 >
 > 仓库：<https://github.com/xuanyuanchumo/dsh-plugin-anicgate>　|　作者：[@xuanyuanchumo](https://github.com/xuanyuanchumo)　|　许可：MIT
 
@@ -9,7 +9,7 @@
 - **[插件端规范](./插件端规范/00-文档索引.md)**：面向所有注册工具的提供方插件（业务插件、MCP 桥插件、技能插件）。定义插件如何声明工具（含可选 `keywords`）、如何自检可用性、如何控制工具定义体积、如何提供标签与提示。
 - **[网关端规范](./网关端规范/00-文档索引.md)**：面向 `dsh-plugin-anicgate` 的设计者、开发者和评审者。定义需求、架构、核心策略、数学模型、数据结构与算法、契约、测试验收、面板交互、安全威胁模型、发布运维与兼容策略。
 
-两套文档共同描述同一套方案：**渐进披露 + 动态筛选 + 缓存优先**。宿主基线为 `dsh-tools` / `dsh-agent` / `dsh-llm` **0.3.0-rc.2 类型核查**，并以真实 DSH 0.3.0-rc.4 随包官方文档补齐 0.3 契约（同时保留 0.2.3-alpha.2 最低声明兼容，宿主版本上界保持开放），并在 **真实 DSH 0.3.0-rc.4 桌面宿主**完成 v1.4/v1.7～v1.19 安装/加载/路由/真机集成验证（v1.17 起工具池经官方 `agentPresets.acquireScope` 与活跃 Agent 作用域合并采集并推断插件归属，工作空间只读同步 `workspaceRegistry.list()`，审计提供 `/audit/query` 与 `/audit/export`；v1.19 移除静态插件归属表并新增只读宿主插件目录 `/pool/plugins`，工具池组头展示宿主提供的标题/包名/版本/图标/来源徽标并支持插件筛选；真实宿主隔离 UI 探针 9/9、沙箱 33/33、真机 31/31，见 [08 §2.9/§6](./网关端规范/08-宿主能力基线与实证.md)）。
+两套文档共同描述同一套方案：**渐进披露 + 动态筛选 + 缓存优先**。宿主基线为 `dsh-tools` / `dsh-agent` / `dsh-llm` **0.3.0-rc.2 类型核查**，并以真实 DSH 0.3.0-rc.4 随包官方文档补齐 0.3 契约（同时保留 0.2.3-alpha.2 最低声明兼容，宿主版本上界保持开放），并在 **真实 DSH 0.3.0-rc.4 桌面宿主**完成 v1.4/v1.7～v1.20 安装/加载/路由/真机集成验证（v1.17 起工具池经官方 `agentPresets.acquireScope` 与活跃 Agent 作用域合并采集并推断插件归属，工作空间只读同步 `workspaceRegistry.list()`，审计提供 `/audit/query` 与 `/audit/export`；v1.19 移除静态插件归属表并新增只读宿主插件目录 `/pool/plugins`，工具池组头展示宿主提供的标题/包名/版本/图标/来源徽标并支持插件筛选；v1.20 将默认未纳管策略升级为 progressive 并新增 gateway_tools 按需发现/激活与 token 节省观测；真实宿主隔离 UI 探针 13/13、沙箱 35/35、真机 34/34，见 [08 §2.9/§6](./网关端规范/08-宿主能力基线与实证.md)）。
 
 ## 1. 一页看懂方案
 
@@ -187,10 +187,22 @@ docs/
 | 网关端规范（17 篇：00～16）       | v1.19 | 基线 | 可作为开发排期、编码、验收与发布依据；v1.19 动态宿主插件目录（`pluginInventory`/`pluginManager`/`loader` 只读、超时/上限/图标白名单/fail-soft、无静态表）、`/pool/plugins` 元数据接口（19 条逻辑路由 / 14 条注册，`dsh-plugin.json` 含声明）、工具池插件组头/筛选/搜索/目录来源与长内容滚动、服务晚就绪 `ctx.inject` + `plugin-manager/changed` 生命周期、`poolPlugins` 数据契约与 16 文件 205 条单测（覆盖率见 06）、119 文件 lint 0 warning、`gate` 全绿（47 个闭包文件、`SHA256SUMS` 已复算）、先沙箱 33/33 后真机 31/31、真实宿主隔离 UI 探针 9/9（`version/apiVersion=1.19.0`、252 目录/242 活跃/9 已安装、87 工具 0 未归属） |
 | 文档治理（manifest + check-docs） | v1.19 | 基线 | `node docs/check-docs.mjs` 纳入 CI 门禁（09 §11）；当前 25 篇通过；`doc-manifest.json` `setVersion=1.19`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
+## v1.20 渐进式披露与按需发现摘要
+
+v1.20（`feature/DSH-30-v120-progressive-disclosure`，`API_VERSION` 升至 `1.20.0`）围绕本插件核心定位“动态获取 DSH 宿主工具、按需加载、渐进式披露（避免宿主注入无用工具浪费 token）”补齐默认闭环：将 `unmanagedPolicy` 默认改为 `progressive`，为无 manifest 的真实宿主工具提供动态推断/自动常驻核心/`gateway_tools` 搜索与激活，并统一 camelCase 工具名契约与宿主变化重施机制。`engines.dsh` 仍为 `>=0.2.3-alpha.2` 且不设上界。
+
+- **默认渐进披露**：`unmanagedPolicy` 新增 `progressive` 默认值，保留 `pass-through`/`deny` 显式回退；已显式保存 `pass-through` 的旧配置保持原值。新增 `discoveryToolEnabled`（默认 `true`）与 `autoBaseEnabled`（默认 `true`）。
+- **动态推断与 autoBase**：`src/pool/derive.ts` 为未纳管工具动态推断标签（≤8，不推断 `destructive`）、关键词（≤12）与风险（仅名称高风险词元/显式 `destructive`）；无显式/提示 base 时自动常驻只读发现核心（`read`/`file`/`search`，排除 `write`/`shell`/`destructive`，≤6，内部入口豁免 `maxBaseTools`）；`allowEmptyBase=false` 兜底跳过 `isManualOnly`。
+- **`gateway_tools` 发现入口**：`progressive && discoveryToolEnabled` 时注册 `gateway_tools`（`search`/`list`/`activate`/`status`），严格参数校验、大小写不敏感唯一匹配、逐项激活状态机、排除内部/不可用/已禁止/作用域外工具；输出经 `renderJsonBounded` 保证合法 JSON ≤4000；审计 `discovery_activate` 与指标 `discovery_activate_total{result}`。
+- **命名契约与宿主变化**：统一 `TOOL_NAME_RE=/^[a-z][A-Za-z0-9_.-]{0,63}$/` 与 camelCase 拆词；`hostUniverseKey` 重施 restrict、`tools/change` 去重防回环、disabled/observe-only 立即恢复、overflow fail-closed。
+- **可观测与界面**：总览显示策略 Badge、常驻 token 估算、预计节省（数值+百分比）与 `deferLoading`；会话显示可见数与节省比例；工具池/工作空间未纳管工具显示“动态托管”；工作空间本地预览采用服务端 `baseCandidate`。
+- **质量与验证（先沙箱后真机）**：17 文件 220 条单测；覆盖率 Stmts 90.76% / Branch 84.34% / Funcs 92.41% / Lines 94.37%；`pnpm run gate` 全绿；沙箱 `e2e:sandbox` **35/35**（`policy=progressive baseTokens=1296 saved=11103`）；真机 `verify:real` **34/34**（`baseTokens=1119 saved=11342`、`self.version=1.20.0 tools=2`）；真实宿主隔离 UI 探针 **13/13**（89 工具 0 未归属、`gateway_tools` 动态托管、总览预计节省 `22213 · 93%`、4 s 静默 0 mutation、480 px 无溢出、无控制台错误）；`client.js` 299.3 KB（≤320 KB）；25 篇文档同步 v1.20。
+
 ## 8. 变更记录
 
 | 版本  | 日期       | 变更                                                                                                                                                                                                                                                                                                                                                                 |
 | ----- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v1.20 | 2026-12-22 | 新增 v1.20 摘要：默认渐进披露、动态推断与 autoBase、`gateway_tools` 发现/激活、camelCase 契约、重施 restrict、token 节省观测与 220 条测试基线                                                                                                                                                                                                                        |
 | v1.19 | 2026-12-22 | v1.19 总览同步：动态宿主插件目录（不内置静态清单）、`/pool/plugins`、无静态表动态归属、服务晚就绪生命周期、UI 元数据/筛选/滚动/响应式、先沙箱 33/33 后真机 31/31 与 UI 9/9                                                                                                                                                                                           |
 | v1.18 | 2026-12-22 | 同步 v1.18 文档集总览：界面闪烁根因修复与静默轮询、GitHub 信息卡片增强、第三方插件动态归属 0 未归属（188 条测试基线）                                                                                                                                                                                                                                                |
 | v1.17 | 2026-12-21 | 同步 v1.17 文档集总览：工具池按插件分组与分页、宿主工作区只读同步、审计服务端查询/统计/导出、GitHub 入口卡片与 178 条测试基线                                                                                                                                                                                                                                        |

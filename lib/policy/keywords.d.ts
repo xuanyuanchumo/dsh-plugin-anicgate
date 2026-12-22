@@ -1,9 +1,8 @@
 import type { Blocked } from '../contracts.js';
 import type { Config } from '../config.js';
 import type { Candidate, PoolSnapshot } from '../model/types.js';
-export declare function normalizeText(s: string): string;
-export declare function termHit(text: string, term: string): boolean;
-/** 提取显式工具名（反引号或“使用/调用/use/call”动词短语）。 */
+export { normalizeText, termHit } from '../shared/text-match.js';
+/** 提取显式工具名（反引号或“使用/调用/use/call”动词短语；保留大小写不敏感的索引）。 */
 export declare function extractExplicitNames(texts: readonly string[]): string[];
 export interface ScoreOptions {
     allowed: ReadonlySet<string> | null;
