@@ -87,7 +87,7 @@ describe('dynamic plugin ownership (v1.18)', () => {
     expect(c.corpus).not.toContain('rootCallbackClone')
   })
 
-  it('skips the gateway itself, non-package entries, and caps candidates/resources', () => {
+  it('includes the gateway candidate for self attribution, skips non-packages, and caps candidates/resources', () => {
     const self: HostLoaderEntryLike = {
       options: { id: 'dsh-plugin-anicgate', name: 'dsh-plugin-anicgate' },
     }
@@ -97,7 +97,8 @@ describe('dynamic plugin ownership (v1.18)', () => {
       many.push({ options: { id: `p${i}`, name: `@acme/dsh-p${i}` } })
     }
     const list = buildPluginOwnerCandidates([self, internal, ...many])
-    expect(list.some((x) => x.pluginId === 'dsh-plugin-anicgate')).toBe(false)
+    expect(list.some((x) => x.pluginId === 'dsh-plugin-anicgate')).toBe(true)
+    expect(list.some((x) => x.pluginId === 'cordis:core')).toBe(false)
     expect(list).toHaveLength(400)
 
     const ns: Record<string, () => void> = {}
@@ -244,7 +245,7 @@ describe('dynamic plugin ownership (v1.18)', () => {
     ).toBe(0)
   })
 
-  it('integrates into collectHostToolDefs without overriding explicit or official owners', async () => {
+  it('integrates into collectHostToolDefs without overriding explicit owners and uses catalog hints for official plugins', async () => {
     const entry: HostLoaderEntryLike = {
       options: { id: 'ext', name: '@acme/dsh-ext' },
       fiber: {
@@ -281,10 +282,26 @@ describe('dynamic plugin ownership (v1.18)', () => {
     const byName = new Map(out.defs.map((d) => [d.name, d]))
     expect(byName.get('third_tool')?.pluginId).toBe('@acme/dsh-ext')
     expect(byName.get('explicit_tool')?.pluginId).toBe('host-explicit')
-    // 第三方源码即使提到官方工具名，也不能覆盖官方静态目录归属。
-    expect(byName.get('web_fetch')?.pluginId).toBe('dsh-tool-web')
-    // v1.18：DSH 0.3.0-rc.4 @deepseek-ai/dsh-cua 的 cua_run_code 纳入官方静态映射。
-    expect(byName.get('cua_run_code')?.pluginId).toBe('dsh-cua')
+    // v1.19：不再内置官方工具静态表；无宿主目录时仅按运行时候选源码证据归属。
+    expect(byName.get('web_fetch')?.pluginId).toBe('@acme/dsh-ext')
+    expect(byName.get('cua_run_code')?.pluginId).toBeNull()
+
+    const withCatalog = await collectHostToolDefs({
+      tools,
+      ownership: {
+        loader: { entries: () => [entry] },
+        registry: { values: () => [] },
+      },
+      catalog: [
+        { pluginId: 'dsh-tool-web', enabled: true, phase: 'active' },
+        { pluginId: 'dsh-cua', enabled: true, phase: 'active' },
+      ],
+    })
+    const catalogOwners = new Map(withCatalog.defs.map((d) => [d.name, d.pluginId]))
+    expect(catalogOwners.get('web_fetch')).toBe('dsh-tool-web')
+    expect(catalogOwners.get('cua_run_code')).toBe('dsh-cua')
+    expect(catalogOwners.get('third_tool')).toBe('@acme/dsh-ext')
+    expect(catalogOwners.get('explicit_tool')).toBe('host-explicit')
   })
 })
 

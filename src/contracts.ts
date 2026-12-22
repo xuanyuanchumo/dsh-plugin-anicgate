@@ -367,6 +367,46 @@ export interface PoolEntry {
   pluginId: string | null
 }
 
+/** v1.19：宿主本地化文本（zh/en，UI 按当前语言回退）。 */
+export interface LocalizedPluginText {
+  zh?: string
+  en?: string
+}
+
+export type PoolPluginPhase = 'active' | 'loading' | 'pending' | 'failed' | 'unloading' | null
+export type PoolPluginOrigin = 'official' | 'installed' | 'runtime' | 'preset'
+
+/** v1.19：工具池插件目录条目（来自宿主插件清单，结合当前工具池计数）。 */
+export interface PoolPluginInfo {
+  pluginId: string
+  title: LocalizedPluginText
+  description?: LocalizedPluginText
+  version?: string
+  /** 宿主提供的 base64 image data URL（服务端已白名单校验与截断）。 */
+  icon?: string
+  enabled: boolean
+  phase: PoolPluginPhase
+  origin: PoolPluginOrigin
+  installed: boolean
+  /** 包含该插件的 Agent Preset id 列表（最多 8 个）。 */
+  presets?: string[]
+  toolCount: number
+  availableCount: number
+  managedCount: number
+}
+
+/** GET /pool/plugins 的 data：宿主已安装插件目录与工具池分组元数据。 */
+export interface PoolPluginsEnvelope {
+  supported: boolean
+  sources: string[]
+  capturedAt: number
+  hostPluginTotal: number
+  hostPluginActive: number
+  hostPluginInstalled: number
+  unownedCount: number
+  plugins: PoolPluginInfo[]
+}
+
 export interface AuditEvent {
   ts: number
   kind: string
@@ -503,10 +543,12 @@ export interface ToolGatewayService {
   // —— 面板桥（v1.4，可选方法：缺失时 HTTP 桥对应路由返回 503 GW-E-604，不影响旧实现） ——
   agentIdOfSessionIndex?(index: string): string | null
   poolEntries?(agentId?: string): PoolEntry[]
+  /** v1.19：工具池插件目录（宿主动态插件元数据 + 工具计数；缺失时 HTTP 桥返回 503）。 */
+  poolPlugins?(agentId?: string): PoolPluginsEnvelope
   auditEvents?(limit?: number, kind?: string): AuditEvent[]
   getConfig?(): ConfigEnvelope
   updateConfig?(patch: unknown, opts: { ifMatch: number }): ConfigUpdateResult
 }
 
-export const API_VERSION = '1.18.0'
+export const API_VERSION = '1.19.0'
 export const CONTRACTS_SCHEMA_VERSION = 1 as const

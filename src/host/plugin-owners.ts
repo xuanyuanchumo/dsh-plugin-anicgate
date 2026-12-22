@@ -1,5 +1,6 @@
 /**
  * v1.18：从 DSH 宿主运行时只读推导第三方/新内置工具 → 插件包归属。
+ * v1.19：移除内置静态工具归属表，改为「宿主显式 pluginId + 宿主插件清单 + 运行时证据」。
  *
  * 背景（DSH 0.3.0-rc.4 实证）：
  * - `ToolDefinition` 没有 pluginId；官方 `tool-catalog.md` 只覆盖内置工具。
@@ -7,13 +8,17 @@
  *   `ctx.plugin()` 创建的派生 fiber 会被 registry 记录并继承 `fiber.entry`。
  * - 遍历 `ctx.registry.values()` 中所有带 entry 的 fiber，可收集该插件的回调源码、
  *   exported 函数源码与 Cordis effect 诊断标签（`fiber.getEffects()`）；它们均为只读数据。
- * - 归属优先级：宿主显式 `def.pluginId` → 官方静态目录 → 运行时动态推导 → 命名前缀兜底。
+ * - 归属优先级：宿主显式 `def.pluginId` → 运行时动态推导（标签/源码/注册式命名/描述片段）
+ *   → 宿主已安装插件包名 token 唯一匹配；多候选冲突时返回未归属，绝不猜测。
  *
  * 动态推导按精确度依次进行（全部失败则返回未归属，绝不猜测到多个候选之一）：
- * 1. effect 标签含精确工具名（如 `dsh-plugin-dev-kb: register dsh_kb_search`）；
- * 2. 插件回调/导出函数源码含精确工具名标识符（含子 fiber 与 moduleNamespace 导出）；
+ * 1. effect 标签尾部精确工具名（如 `tool-agent-team.team_task_create`）；
+ * 2. 源码中的工具定义字面量（`name: 'tool'` / `toolName: 'tool'`，覆盖简单工具名）；
+ * 2b. 源码中的注册式命名标识符（`applyReadTool` / `registerWaitAgent` / `createRunCodeTransport`）；
+ * 2c. 多词工具名的源码精确标识符（仅取真正注册过工具的运行时插件，避免服务包描述噪声）；
  * 3. 源码含描述文本的独特片段；
- * 4. 包名 token 与工具名前缀/token 唯一高分匹配（如 vault_* → dsh-token-vault）；
+ * 4. 包名 token 与工具名前缀/token 高分匹配（含宿主插件清单中的 catalogOnly 候选；
+ *    同分时优先实际注册过工具的运行时候选，如 dsh-tool-schedule 胜过 dsh-schedule 服务包）；
  * 5. 仅剩唯一候选且其剩余注册槽位恰好等于剩余未归属工具数。
  *
  * 所有输入都来自可选宿主服务；任何字段缺失、访问抛错、超大源码都安全降级。
@@ -60,6 +65,15 @@ export interface PluginOwnerCandidate {
   labels: readonly string[]
   /** 合并后的函数源码语料（截断）。 */
   corpus: string
+  /** v1.19：仅来自宿主插件清单（无运行时 fiber 证据），只参与包名 token 匹配。 */
+  catalogOnly?: boolean
+}
+
+/** v1.19：宿主插件目录提供的归属提示（只读结构化字段，不依赖 plugin-catalog 类型）。 */
+export interface CatalogOwnerHint {
+  pluginId: string
+  enabled?: boolean
+  phase?: string | null
 }
 
 export interface ToolOwnershipInput {
@@ -74,6 +88,18 @@ const MAX_CORPUS_PER_CANDIDATE = 600_000
 const MAX_LABELS_PER_CANDIDATE = 600
 const MAX_LABEL_CHARS = 160
 const MAX_CANDIDATES = 400
+const MAX_CANDIDATES_TOTAL = 600
+const REGISTRATION_VERBS = [
+  'apply',
+  'register',
+  'create',
+  'install',
+  'setup',
+  'make',
+  'add',
+  'mount',
+  'ensure',
+] as const
 
 const PACKAGE_NAME_RE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9._-]+)*$/i
 
@@ -100,10 +126,63 @@ function safeString(value: unknown, max: number): string {
 function functionSource(value: unknown): string {
   if (typeof value !== 'function') return ''
   try {
-    return Function.prototype.toString.call(value)
+    return stripComments(Function.prototype.toString.call(value))
   } catch {
     return ''
   }
+}
+
+/**
+ * 轻量剥离 JS 行/块注释（保留字符串与模板字面量），避免注释里提到的外部工具名被误判为归属证据。
+ * 线性扫描、容错：不是完整解析器，异常输入只影响自身语料。
+ */
+export function stripComments(source: string): string {
+  if (!source) return ''
+  const n = source.length
+  let out = ''
+  let i = 0
+  while (i < n) {
+    const ch = source[i] as string
+    const next = i + 1 < n ? source[i + 1] : ''
+    if (ch === '"' || ch === "'" || ch === '`') {
+      const quote = ch
+      out += ch
+      i += 1
+      while (i < n) {
+        const c = source[i] as string
+        out += c
+        i += 1
+        if (c === '\\') {
+          if (i < n) {
+            out += source[i] as string
+            i += 1
+          }
+          continue
+        }
+        if (c === quote) break
+      }
+      continue
+    }
+    if (ch === '/' && next === '/') {
+      i += 2
+      while (i < n) {
+        const c = source[i] as string
+        if (c === '\n' || c === '\r') break
+        i += 1
+      }
+      continue
+    }
+    if (ch === '/' && next === '*') {
+      i += 2
+      while (i < n && !(source[i] === '*' && source[i + 1] === '/')) i += 1
+      i = Math.min(n, i + 2)
+      out += ' '
+      continue
+    }
+    out += ch
+    i += 1
+  }
+  return out
 }
 
 function flattenLabels(
@@ -174,7 +253,6 @@ function entryIdentity(
   const entryId = options && typeof options.id === 'string' ? options.id.trim() : ''
   const pluginId = normalizePluginId(moduleName)
   if (!pluginId) return null
-  if (entryId === 'dsh-plugin-anicgate' || pluginId === 'dsh-plugin-anicgate') return null
   return { entryId: entryId || pluginId, moduleName, pluginId }
 }
 
@@ -372,58 +450,241 @@ function splitTokens(value: string): string[] {
   return out
 }
 
+/** 轻量词形归一：仅用于包名/工具名 token 匹配，避免 jobs/skills 这类复数差异。 */
+function stemToken(token: string): string {
+  if (token.length > 3 && token.endsWith('s') && !token.endsWith('ss')) return token.slice(0, -1)
+  return token
+}
+
+function toolNameTokens(toolName: string): string[] {
+  return splitTokens(toolName).map(stemToken)
+}
+
+/** 多词工具名（含 camelCase）在源码里的精确标识符噪声显著低于 read/write/edit 这类单词名。 */
+function isDistinctiveToolName(toolName: string): boolean {
+  return toolNameTokens(toolName).length >= 2
+}
+
 /** 包名 → 判别 token（去掉 npm scope、`dsh-` 前缀与泛化词 tool/plugin）。 */
 function packageTokens(pluginId: string): string[] {
   const bare = pluginId.startsWith('@') ? pluginId.split('/').slice(1).join('/') : pluginId
   const parts = bare.split('/')
-  let tokens = splitTokens(parts[0] ?? '')
+  let tokens = splitTokens(parts[0] ?? '').map(stemToken)
   if (tokens[0] === 'dsh') tokens = tokens.slice(1)
   return tokens.filter((t) => t.length >= 2 || /^[a-z0-9]$/.test(t))
 }
 
+const GENERIC_PACKAGE_TOKENS = new Set(['tool', 'plugin'])
+
 function prefixScore(pluginId: string, toolName: string): number {
   const tokens = packageTokens(pluginId)
   if (tokens.length === 0) return 0
-  const toolTokens = splitTokens(toolName)
+  const toolTokens = toolNameTokens(toolName)
   if (toolTokens.length === 0) return 0
+  const distinctive = tokens.filter((t) => !GENERIC_PACKAGE_TOKENS.has(t))
+  const probe = distinctive.length > 0 ? distinctive : tokens
+  if (probe.length === 0) return 0
   let score = 0
-  const joinedUnderscore = tokens.join('_')
-  const joinedDash = tokens.join('-')
-  const lowerName = toolName.toLowerCase()
-  if (
-    lowerName === joinedUnderscore ||
-    lowerName === joinedDash ||
-    lowerName.startsWith(`${joinedUnderscore}_`) ||
-    lowerName.startsWith(`${joinedUnderscore}-`) ||
-    lowerName.startsWith(`${joinedDash}_`) ||
-    lowerName.startsWith(`${joinedDash}-`)
-  ) {
-    score += 8
-  }
-  // 包 token 作为连续子序列出现在工具名 token 中
-  for (let i = 0; i + tokens.length <= toolTokens.length; i += 1) {
-    let ok = true
-    for (let j = 0; j < tokens.length; j += 1) {
-      if (toolTokens[i + j] !== tokens[j]) {
-        ok = false
+  const joined = probe.join('_')
+  const toolJoined = toolTokens.join('_')
+  // 包名判别 token 构成工具名完整前缀（schedule_* → dsh-tool-schedule；web_fetch → dsh-tool-web）
+  if (toolJoined === joined || toolJoined.startsWith(`${joined}_`)) score += 10
+  // 判别 token 从工具名首 token 起连续出现（仅首位，避免 create_skill 被后缀 skill 包名抢走）
+  if (probe.length <= toolTokens.length) {
+    let prefixSeq = true
+    for (let j = 0; j < probe.length; j += 1) {
+      if (toolTokens[j] !== probe[j]) {
+        prefixSeq = false
         break
       }
     }
-    if (ok) {
-      score += 6
-      break
-    }
+    if (prefixSeq) score += 6
   }
-  // 包的首尾判别 token 直接作为工具名前缀/token（vault_* / *_vault）
-  const distinctive = tokens.filter(
-    (t) => !['tool', 'tools', 'plugin', 'plugins', 'hub', 'mcp'].includes(t),
-  )
-  const probe = distinctive.length > 0 ? distinctive : tokens
-  if (probe.some((t) => toolTokens[0] === t)) score += 3
+  // 仅当包名首 token 与工具名首 token 相同才加首 token 分；不再让包名中任意位置 token 命中首 token。
+  if (probe[0] === toolTokens[0]) {
+    score += 3
+    if (probe.length === 1) score += 3
+  } else if (probe.length === 2 && probe[1] === toolTokens[0] && toolTokens.length >= 2) {
+    // 紧凑两段包尾 token 作为工具前缀（vault_* → @me/dsh-token-vault）；长包名不享受此兜底。
+    score += 3
+  }
   let overlap = 0
   for (const t of probe) if (toolTokens.includes(t)) overlap += 1
   score += Math.min(overlap, 3)
+  // 包名显式带 `tool` 段（dsh-tool-web）比同名服务包（dsh-web）更可能是工具提供者；
+  // 同时作为“强工具包前缀”判定依据，用于挡住无关插件源码里的偶然工具名提及。
+  if (tokens.includes('tool') && score >= 3) score += 4
   return score
+}
+
+/** 生成工具名的 PascalCase 形式（read_image → ReadImage）。 */
+function toolPascalName(toolName: string): string {
+  return splitTokens(toolName)
+    .map((t) => (t ? `${t.charAt(0).toUpperCase()}${t.slice(1)}` : ''))
+    .join('')
+}
+
+const HELPER_SUFFIXES = [
+  'Tool',
+  'Agent',
+  'Handler',
+  'Transport',
+  'Runtime',
+  'Registry',
+  'Toolkit',
+  'Provider',
+] as const
+
+function hasBoundaryAt(text: string, index: number): boolean {
+  return index >= text.length || !isIdentChar(text.charCodeAt(index))
+}
+
+/**
+ * 识别注册式命名标识符（通用命名约定启发式，不绑定具体插件/工具）：
+ * - `register` 前缀允许直接匹配（`registerWaitAgent` / `registerListAgents`）；
+ * - 其余泛动词必须带工具语义后缀（`applyReadTool` / `applyApplyPatchTool` / `createRunCodeTransport`），
+ *   拒绝 `createSkill`、`makeReadImage`、`createReadStream`、`createWriteStream` 这类普通业务 helper。
+ */
+export function hasRegistrationStyleMatch(corpus: string, toolName: string): boolean {
+  if (!corpus || !toolName) return false
+  const pascal = toolPascalName(toolName)
+  if (!pascal) return false
+  const matches = (needle: string, allowBareBoundary: boolean): boolean => {
+    let from = 0
+    for (;;) {
+      const idx = corpus.indexOf(needle, from)
+      if (idx < 0) return false
+      const before = idx > 0 ? corpus.charCodeAt(idx - 1) : -1
+      if (before < 0 || !isIdentChar(before)) {
+        const afterIdx = idx + needle.length
+        if (allowBareBoundary && hasBoundaryAt(corpus, afterIdx)) return true
+        for (const suffix of HELPER_SUFFIXES) {
+          if (
+            corpus.startsWith(suffix, afterIdx) &&
+            hasBoundaryAt(corpus, afterIdx + suffix.length)
+          ) {
+            return true
+          }
+        }
+      }
+      from = idx + 1
+    }
+  }
+  for (const verb of REGISTRATION_VERBS) {
+    const registerVerb = verb === 'register'
+    if (matches(`${verb}${pascal}`, registerVerb)) return true
+    const upper = `${verb.charAt(0).toUpperCase()}${verb.slice(1)}`
+    if (matches(`${upper}${pascal}`, registerVerb)) return true
+  }
+  return false
+}
+
+/**
+ * effect 标签里的工具名证据：要求工具名位于标签尾部（标识符段），并带注册语义或结构化的
+ * `插件.工具名` 形态。这样 `tool-pwsh-persistent`、`skill-filesystem watcher`、
+ * `ctx.on("fs/edit-intent")`、`clue agent read route` 这类描述性标签不会被误判为工具注册证据。
+ */
+export function hasToolLabelEvidence(label: string, toolName: string): boolean {
+  if (!label || !toolName) return false
+  const trimmed = label.trim()
+  if (trimmed === toolName) return true
+  // 去尾部括号/引号/空白后，工具名必须位于标签末尾且前一位是分隔符
+  const cleaned = trimmed.replace(/[\s()[\]{}'"`.,;:]+$/u, '')
+  const tail = cleaned.endsWith(toolName) ? cleaned.slice(0, -toolName.length) : ''
+  if (!tail || tail.length === 0) return false
+  const last = tail.charCodeAt(tail.length - 1)
+  if (isIdentChar(last)) return false
+  const registrationLike =
+    /(?:^|[^a-z])(?:register|registered|registering|registration|define|defined|mount|mounted|provide|provided|apply|tool|tools)(?![a-z])/i.test(
+      cleaned,
+    )
+  if (registrationLike) return true
+  // 结构化的 `<前缀>.<toolName>`（前缀无空白，如 `tool-agent-team.team_task_create`）
+  const prefix = tail.replace(/[.:/#-]+$/u, '')
+  if (prefix.length > 0 && !/\s/.test(prefix) && tail.endsWith('.')) return true
+  return false
+}
+
+/**
+ * 源码中是否存在工具定义字面量：
+ * - 对象属性 `name: 'tool'` / `toolName: "tool"`；
+ * - 工具名常量 `const TOOL_NAME = 'tool'` / `const CONNECTOR_TOOL = 'tool'`。
+ * 要求引号闭合（避免 `name: "tool:identity"` 这类前缀误命中）。
+ */
+export function hasToolDefinitionLiteral(corpus: string, toolName: string): boolean {
+  if (!corpus || !toolName) return false
+  let from = 0
+  for (;;) {
+    const idx = corpus.indexOf(toolName, from)
+    if (idx < 0) return false
+    const beforeIdx = idx - 1
+    const afterIdx = idx + toolName.length
+    const quote = beforeIdx >= 0 ? corpus[beforeIdx] : ''
+    const quoted =
+      (quote === '"' || quote === "'" || quote === '`') &&
+      afterIdx < corpus.length &&
+      corpus[afterIdx] === quote
+    if (quoted) {
+      const windowStart = Math.max(0, idx - 64)
+      const before = corpus.slice(windowStart, idx)
+      if (
+        /(?:^|[^A-Za-z0-9_$])(?:name|toolName|tool_name)\s*:\s*['"`]\s*$/m.test(before) ||
+        /(?:^|[^A-Za-z0-9_$])(?:const|let|var)\s+[A-Za-z0-9_$]*tool[A-Za-z0-9_$]*\s*=\s*['"`]\s*$/im.test(
+          before,
+        ) ||
+        // 插件在回调里通过常量注册工具（name: TOOL_NAME），且回调语料含该工具名文本/描述
+        /\bname\s*:\s*[A-Z][A-Z0-9_]*TOOL_NAME\b/.test(corpus)
+      ) {
+        return true
+      }
+    }
+    from = idx + 1
+  }
+}
+
+/** 描述/提示中反引号精确引用的工具名（如 `web_gui_login`）比普通空格列表中的裸词更可信。 */
+function hasBacktickQuotedReference(corpus: string, toolName: string): boolean {
+  return corpus.includes(`\`${toolName}\``)
+}
+
+function isStrongEvidence(candidate: PluginOwnerCandidate): boolean {
+  return candidate.registerCount > 0 || candidate.labels.length > 0 || candidate.corpus.length > 0
+}
+
+function catalogHintEligible(hint: CatalogOwnerHint): boolean {
+  if (!hint || typeof hint.pluginId !== 'string' || hint.pluginId.length === 0) return false
+  const phase = typeof hint.phase === 'string' ? hint.phase : null
+  if (phase === 'active') return true
+  if (phase === null) return hint.enabled !== false
+  return false
+}
+
+/**
+ * v1.19：把宿主插件清单（无运行时 fiber 证据的包）合并进候选；已有运行时候选优先。
+ * 仅纳入当前启用或 active 的插件，避免禁用/失败插件抢占前缀匹配。
+ */
+export function mergeCatalogOwnerCandidates(
+  runtimeCandidates: readonly PluginOwnerCandidate[],
+  hints: readonly CatalogOwnerHint[] | null | undefined,
+): PluginOwnerCandidate[] {
+  const out: PluginOwnerCandidate[] = [...runtimeCandidates]
+  if (!hints || hints.length === 0) return out
+  const seen = new Set(runtimeCandidates.map((c) => c.pluginId))
+  for (const hint of hints) {
+    if (out.length >= MAX_CANDIDATES_TOTAL) break
+    if (!catalogHintEligible(hint)) continue
+    if (seen.has(hint.pluginId)) continue
+    seen.add(hint.pluginId)
+    out.push({
+      pluginId: hint.pluginId,
+      entryId: hint.pluginId,
+      registerCount: 0,
+      labels: [],
+      corpus: '',
+      catalogOnly: true,
+    })
+  }
+  return out
 }
 
 function normalizeDescription(description: string): string {
@@ -432,7 +693,7 @@ function normalizeDescription(description: string): string {
 
 /**
  * 纯函数：为未归属工具推导插件 ID（返回 name → pluginId）。
- * 只处理没有显式 pluginId、也不在官方静态目录中的工具。多候选无法唯一判定时留空。
+ * 只处理没有显式 pluginId 的工具；多候选无法唯一判定时留空。
  */
 export function attributeToolOwners(
   tools: readonly ToolOwnershipInput[],
@@ -447,12 +708,19 @@ export function attributeToolOwners(
       !(typeof t.explicitPluginId === 'string' && t.explicitPluginId.trim().length > 0),
   )
   if (pending.length === 0 || candidatesInput.length === 0) return result
-  const candidates = candidatesInput.filter(
-    (c) => typeof c.pluginId === 'string' && c.pluginId.length > 0,
-  )
+  // 同一 pluginId 只保留一个候选：运行时候选优先于 catalogOnly。
+  const dedup = new Map<string, PluginOwnerCandidate>()
+  for (const c of candidatesInput) {
+    if (!c || typeof c.pluginId !== 'string' || c.pluginId.length === 0) continue
+    const prev = dedup.get(c.pluginId)
+    if (!prev || (prev.catalogOnly === true && c.catalogOnly !== true)) dedup.set(c.pluginId, c)
+  }
+  const candidates = [...dedup.values()]
   if (candidates.length === 0) return result
-  const withRegisters = candidates.filter((c) => c.registerCount > 0)
-  const sourceCandidates = withRegisters.length > 0 ? withRegisters : candidates
+
+  const runtimeCandidates = candidates.filter((c) => c.catalogOnly !== true)
+  const evidenceRaw = runtimeCandidates.filter(isStrongEvidence)
+  const sourceCandidates = evidenceRaw.length > 0 ? evidenceRaw : runtimeCandidates
   const assigned = new Map<string, string>()
   const assignedCount = new Map<string, number>()
   const assign = (toolName: string, pluginId: string): void => {
@@ -462,31 +730,92 @@ export function attributeToolOwners(
   }
   const remaining = (): ToolOwnershipInput[] => pending.filter((t) => !assigned.has(t.name))
 
-  // 1. effect 标签精确匹配（最可信：插件作者显式写入的工具名）
+  const assignByEvidence = (toolName: string, hits: readonly PluginOwnerCandidate[]): void => {
+    if (hits.length === 0) return
+    if (hits.length === 1) {
+      assign(toolName, (hits[0] as PluginOwnerCandidate).pluginId)
+      return
+    }
+    const scored = hits
+      .map((c) => ({
+        c,
+        score: prefixScore(c.pluginId, toolName),
+        reg: c.registerCount,
+      }))
+      .sort((a, b) => b.score - a.score || b.reg - a.reg)
+    const best = scored[0]
+    if (!best) return
+    const second = scored[1]
+    if (!second) {
+      assign(toolName, best.c.pluginId)
+      return
+    }
+    if (best.score > second.score) {
+      assign(toolName, best.c.pluginId)
+      return
+    }
+    // 同分时只允许“真实注册过工具的运行时插件”压过纯服务包（reg=0）；
+    // 必须以非零包名前缀分为前提，避免两个插件源码同含一个普通工具名时被注册数误判。
+    if (best.score === second.score && best.score > 0 && best.reg > second.reg && best.reg > 0) {
+      assign(toolName, best.c.pluginId)
+    }
+  }
+
+  const hasStrongToolPackageConflict = (
+    candidate: PluginOwnerCandidate,
+    toolName: string,
+  ): boolean => {
+    const ownScore = prefixScore(candidate.pluginId, toolName)
+    for (const other of candidates) {
+      if (other.pluginId === candidate.pluginId) continue
+      const otherScore = prefixScore(other.pluginId, toolName)
+      if (otherScore >= 26 && otherScore > ownScore + 1) return true
+    }
+    return false
+  }
+
+  // 1. effect 标签尾部精确匹配（如 tool-agent-team.team_task_create）
   for (const tool of remaining()) {
     const hits = sourceCandidates.filter((c) =>
-      c.labels.some((label) => containsIdentifier(label, tool.name)),
+      c.labels.some((label) => hasToolLabelEvidence(label, tool.name)),
     )
-    if (hits.length === 1) assign(tool.name, (hits[0] as PluginOwnerCandidate).pluginId)
+    assignByEvidence(tool.name, hits)
   }
 
-  // 2. 回调/导出函数源码精确匹配（含派生 fiber 与 moduleNamespace）
+  // 2. 源码中的工具定义字面量（name: 'tool' / const TOOL_NAME = 'tool'）：覆盖单词工具名。
+  // 仅信任实际注册过工具的运行时插件（reg>0），避免 API/服务包里的同名对象属性抢归属。
   for (const tool of remaining()) {
-    const hits = sourceCandidates.filter((c) => containsIdentifier(c.corpus, tool.name))
-    if (hits.length === 1) {
-      assign(tool.name, (hits[0] as PluginOwnerCandidate).pluginId)
+    const hits = sourceCandidates.filter(
+      (c) => c.registerCount > 0 && hasToolDefinitionLiteral(c.corpus, tool.name),
+    )
+    assignByEvidence(tool.name, hits)
+  }
+
+  // 2b. 注册式命名标识符（applyReadTool / registerWaitAgent / createRunCodeTransport）
+  // 先于泛源码匹配：注册式命名比“描述字符串里出现工具名”更具体。
+  for (const tool of remaining()) {
+    const hits = sourceCandidates.filter((c) => hasRegistrationStyleMatch(c.corpus, tool.name))
+    assignByEvidence(tool.name, hits)
+  }
+
+  // 2c. 多词工具名的源码精确标识符：仅取真正注册过工具的插件，排除服务包描述字符串噪声。
+  // 若唯一命中来自无关插件源码文本，而宿主清单里的“显式 tool 包”给出完整工具名前缀，则让位给强工具包。
+  for (const tool of remaining()) {
+    if (!isDistinctiveToolName(tool.name)) continue
+    const registrantHits = sourceCandidates.filter(
+      (c) => c.registerCount > 0 && containsIdentifier(c.corpus, tool.name),
+    )
+    if (
+      registrantHits.length === 1 &&
+      !hasBacktickQuotedReference((registrantHits[0] as PluginOwnerCandidate).corpus, tool.name) &&
+      hasStrongToolPackageConflict(registrantHits[0] as PluginOwnerCandidate, tool.name)
+    ) {
       continue
     }
-    if (hits.length > 1) {
-      const scored = hits
-        .map((c) => ({ c, score: prefixScore(c.pluginId, tool.name) }))
-        .sort((a, b) => b.score - a.score)
-      if (scored[0] && scored[0].score > 0 && (!scored[1] || scored[0].score > scored[1].score))
-        assign(tool.name, scored[0].c.pluginId)
-    }
+    assignByEvidence(tool.name, registrantHits)
   }
 
-  // 3. 描述文本独特片段匹配（名称由常量拼接时仍可能命中内联描述）
+  // 3. 描述文本独特片段匹配（名称由常量/配置拼接时仍可能命中内联描述）
   for (const tool of remaining()) {
     const desc = normalizeDescription(tool.description ?? '')
     if (desc.length < 16) continue
@@ -494,31 +823,37 @@ export function attributeToolOwners(
     const hits = sourceCandidates.filter((c) =>
       snippets.some((s) => c.corpus.includes(s) || c.labels.some((l) => l.includes(s))),
     )
-    if (hits.length === 1) assign(tool.name, (hits[0] as PluginOwnerCandidate).pluginId)
+    assignByEvidence(tool.name, hits)
   }
 
-  // 4. 包名 token / 工具名前缀唯一高分匹配（vault_*、mcp_connector_* 等）
+  // 4. 包名 token / 工具名前缀唯一高分匹配（含宿主插件清单中的 catalogOnly 候选）
   for (const tool of remaining()) {
-    const scored = sourceCandidates
-      .map((c) => ({ c, score: prefixScore(c.pluginId, tool.name) }))
+    const scored = candidates
+      .map((c) => ({ c, score: prefixScore(c.pluginId, tool.name), reg: c.registerCount }))
       .filter((x) => x.score >= 3)
-      .sort((a, b) => b.score - a.score)
+      .sort((a, b) => b.score - a.score || b.reg - a.reg)
     if (scored.length === 0) continue
-    const best = scored[0] as { c: PluginOwnerCandidate; score: number }
+    const best = scored[0] as { c: PluginOwnerCandidate; score: number; reg: number }
     const second = scored[1]
-    if (!second || best.score >= second.score + 2) assign(tool.name, best.c.pluginId)
+    if (!second || best.score >= second.score + 2) {
+      assign(tool.name, best.c.pluginId)
+      continue
+    }
+    if (best.score === second.score && best.reg > second.reg && best.reg > 0) {
+      assign(tool.name, best.c.pluginId)
+    }
   }
 
   // 5. 唯一剩余候选的注册槽位恰好覆盖全部剩余工具
   const left = remaining()
   if (left.length > 0) {
     const capacities = sourceCandidates
+      .filter((c) => c.registerCount > 0)
       .map((c) => ({
         c,
         cap: c.registerCount - (assignedCount.get(c.pluginId) ?? 0),
       }))
-      // 仅考虑已通过标签/源码/前缀命中至少一个工具的候选，避免官方内置插件
-      // （其工具已在 nameInCatalog 中被排除）的剩余槽位干扰唯一性判断。
+      // 仅考虑已通过标签/源码/前缀命中至少一个工具的候选，避免未参与证据匹配的插件干扰唯一性。
       .filter((x) => x.cap > 0 && (assignedCount.get(x.c.pluginId) ?? 0) > 0)
     if (capacities.length === 1 && (capacities[0] as { cap: number }).cap === left.length) {
       const only = capacities[0] as { c: PluginOwnerCandidate }
@@ -530,16 +865,19 @@ export function attributeToolOwners(
   return result
 }
 
-/** 从宿主收集动态归属表；服务缺失/异常返回空 Map。 */
+/** 从宿主收集动态归属表；服务缺失/异常返回空 Map。catalogHints 为 v1.19 宿主插件目录提示。 */
 export function resolveHostToolOwners(
   tools: readonly ToolOwnershipInput[],
   sources: HostOwnershipSources | null | undefined,
+  catalogHints?: readonly CatalogOwnerHint[] | null,
 ): Map<string, string> {
-  if (!sources || (!sources.loader && !sources.registry)) return new Map()
+  const hasSources = !!sources && (!!sources.loader || !!sources.registry)
+  const hasHints = Array.isArray(catalogHints) && catalogHints.length > 0
+  if (!hasSources && !hasHints) return new Map()
   let entries: Iterable<HostLoaderEntryLike> | null = null
   try {
     entries =
-      sources.loader && typeof sources.loader.entries === 'function'
+      sources && sources.loader && typeof sources.loader.entries === 'function'
         ? sources.loader.entries()
         : null
   } catch {
@@ -548,12 +886,14 @@ export function resolveHostToolOwners(
   let registryValues: Iterable<{ fibers?: Iterable<HostFiberLike> }> | null = null
   try {
     registryValues =
-      sources.registry && typeof sources.registry.values === 'function'
+      sources && sources.registry && typeof sources.registry.values === 'function'
         ? sources.registry.values()
         : null
   } catch {
     registryValues = null
   }
-  const candidates = buildPluginOwnerCandidates(entries, registryValues)
+  const runtimeCandidates = buildPluginOwnerCandidates(entries, registryValues)
+  const candidates = mergeCatalogOwnerCandidates(runtimeCandidates, catalogHints)
+  if (candidates.length === 0) return new Map()
   return attributeToolOwners(tools, candidates)
 }

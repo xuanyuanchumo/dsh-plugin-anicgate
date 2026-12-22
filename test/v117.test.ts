@@ -222,23 +222,15 @@ describe('audit query/export (v1.17)', () => {
 })
 
 describe('host tool scopes (v1.17)', () => {
-  it('infers plugin ownership: explicit pluginId first, catalog second, dynamic prefix third', () => {
-    expect(inferToolPluginId({ name: 'bash', parameters: {} })).toBe('dsh-tool-bash')
+  it('v1.19 keeps only explicit pluginId; no built-in static tool-owner mapping remains', () => {
+    expect(inferToolPluginId({ name: 'bash', parameters: {} })).toBeNull()
     expect(inferToolPluginId({ name: 'bash', parameters: {}, pluginId: 'custom-plugin' })).toBe(
       'custom-plugin',
     )
-    expect(inferToolPluginId({ name: 'bash', parameters: {}, pluginId: '   ' })).toBe(
-      'dsh-tool-bash',
-    )
-    expect(inferToolPluginId({ name: 'gateway_status', parameters: {} })).toBe(
-      'dsh-plugin-anicgate',
-    )
-    expect(inferToolPluginId({ name: 'team_task_future', parameters: {} })).toBe(
-      'dsh-tool-agent-team',
-    )
-    expect(inferToolPluginId({ name: 'stagehand_new', parameters: {} })).toBe(
-      'dsh-experimental-browser-use-stagehand-native',
-    )
+    expect(inferToolPluginId({ name: 'bash', parameters: {}, pluginId: '   ' })).toBeNull()
+    expect(inferToolPluginId({ name: 'gateway_status', parameters: {} })).toBeNull()
+    expect(inferToolPluginId({ name: 'team_task_future', parameters: {} })).toBeNull()
+    expect(inferToolPluginId({ name: 'stagehand_new', parameters: {} })).toBeNull()
     expect(inferToolPluginId({ name: 'unknown_tool', parameters: {} })).toBeNull()
     expect(inferToolPluginId({ name: '', parameters: {} })).toBeNull()
   })
@@ -281,12 +273,12 @@ describe('host tool scopes (v1.17)', () => {
       deferLoading: true,
       guidance: 'g',
     })
-    expect(defs[1]?.pluginId).toBe('dsh-tool-fs-search')
+    expect(defs[1]?.pluginId).toBeNull()
     expect(defs[2]?.guidance).toContain('names:read,grep,glob')
     expect(defs[3]?.guidanceUnreadable).toBe(true)
     expect(defs[4]?.guidanceUnreadable).toBe(true)
     expect(defs[5]?.guidance).toBe('string-guidance')
-    expect(defs[5]?.pluginId).toBe('dsh-tool-fs')
+    expect(defs[5]?.pluginId).toBeNull()
   })
 
   it('merges root, preset scopes and live agents with dedupe and lease disposal', async () => {
@@ -343,9 +335,10 @@ describe('host tool scopes (v1.17)', () => {
       'read',
       'write',
     ])
-    // Root's bash wins over the preset duplicate.
-    expect(result.defs.find((d) => d.name === 'bash')?.pluginId).toBe('dsh-tool-bash')
-    expect(result.defs.find((d) => d.name === 'read')?.pluginId).toBe('dsh-tool-fs')
+    // Root's bash wins over the preset duplicate; without explicit/catalog evidence ownership stays null.
+    expect(result.defs.find((d) => d.name === 'bash')?.pluginId).toBeNull()
+    expect(result.defs.find((d) => d.name === 'read')?.pluginId).toBeNull()
+    expect(result.defs.find((d) => d.name === 'write')?.pluginId).toBe('dsh-tool-fs')
     expect(calls).toContain('scope:p1')
   })
 

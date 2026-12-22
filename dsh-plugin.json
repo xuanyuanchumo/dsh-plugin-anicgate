@@ -2,7 +2,7 @@
   "manifestVersion": "0.15",
   "id": "dsh-plugin-anicgate",
   "name": "dsh-plugin-anicgate",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "license": "MIT",
   "description": "Single-package DSH plugin: workspace-scoped minimal tool sets with progressive disclosure, dynamic filtering and cache-first visibility control, plus a bundled React operations panel.",
   "facets": {
@@ -27,7 +27,7 @@
     {
       "name": "tool-gateway.tools.read",
       "scope": "tools-read",
-      "reason": "Read installed tool definitions and per-agent visibility (ctx.tools.getAll across the root, agentPresets.acquireScope and active agent scopes, plus tools/change) to build and refresh the gateway tool pool; never calls tools. Read-only workspace titles/session counts from workspaceRegistry.list when available."
+      "reason": "Read installed tool definitions and per-agent visibility (ctx.tools.getAll across the root, agentPresets.acquireScope and active agent scopes, plus tools/change) to build and refresh the gateway tool pool and attribute tools to installed plugins via optional read-only host pluginInventory / pluginManager / loader observations; never invokes tools. Read-only workspace titles/session counts from workspaceRegistry.list when available."
     },
     {
       "name": "tool-gateway.tools.restrict",
@@ -80,6 +80,11 @@
             "name": "tool-gateway.sessions"
           },
           { "path": "/api/tool-gateway/pool", "method": "GET", "name": "tool-gateway.pool" },
+          {
+            "path": "/api/tool-gateway/pool/plugins",
+            "method": "GET",
+            "name": "tool-gateway.pool.plugins"
+          },
           { "path": "/api/tool-gateway/explain", "method": "GET", "name": "tool-gateway.explain" },
           { "path": "/api/tool-gateway/unlock", "method": "POST", "name": "tool-gateway.unlock" },
           { "path": "/api/tool-gateway/deny", "method": "POST", "name": "tool-gateway.deny" },
@@ -147,6 +152,6 @@
     "floor": "0.2.3-alpha.2",
     "verified": ["0.2.3-alpha.4", "0.3.0-rc.1", "0.3.0-rc.2", "0.3.0-rc.4"],
     "gate": "package.json engines.dsh is the install gate and has no upper bound. compat.hosts is informational for community tooling; every entry is a lower bound, never an allowlist snapshot.",
-    "runtime": "Unknown future hosts are assumed installable; optional host services (webServer / workingDirectory / roots / slots / locale / configEditor / agentPresets / workspaceRegistry) degrade fail-soft at runtime instead of blocking the install."
+    "runtime": "Unknown future hosts are assumed installable; optional host services (webServer / workingDirectory / roots / slots / locale / configEditor / agentPresets / workspaceRegistry / pluginInventory / pluginManager / loader) degrade fail-soft at runtime instead of blocking the install."
   }
 }

@@ -208,6 +208,7 @@ export const API = {
   status: '/api/tool-gateway/status',
   sessions: '/api/tool-gateway/sessions',
   pool: '/api/tool-gateway/pool',
+  poolPlugins: '/api/tool-gateway/pool/plugins',
   explain: '/api/tool-gateway/explain',
   unlock: '/api/tool-gateway/unlock',
   deny: '/api/tool-gateway/deny',

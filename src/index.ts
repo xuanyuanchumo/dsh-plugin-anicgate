@@ -5,6 +5,12 @@ import { DEFAULT_CONFIG, normalizeConfig, type Config as GatewayConfig } from '.
 import { detectCapabilities, type ToolsScopeFace } from './host/adapter.js'
 import { collectHostToolDefs, readHostToolDefs, resolveAgentPresets } from './host/tool-scopes.js'
 import { resolveHostOwnershipSources } from './host/plugin-owners.js'
+import {
+  collectHostPluginCatalog,
+  emptyHostPluginCatalog,
+  resolveHostCatalogSources,
+  type HostPluginCatalog,
+} from './host/plugin-catalog.js'
 import { createHostWorkspaceSource } from './host/workspace-source.js'
 import { mountBridge } from './bridge/mount.js'
 import { createHostConfigPersistence } from './host/config-editor.js'
@@ -70,6 +76,7 @@ interface GatewayHostContext {
   tools?: ToolsScopeFace
   on?: (event: string, listener: (...args: never[]) => unknown) => (() => void) | void
   get?: (name: string, strict?: boolean) => unknown
+  inject?: (deps: string[], callback: (...args: never[]) => unknown) => unknown
   effect?: (fn: () => (() => void | Promise<void>) | void, label?: string) => unknown
   provide?: (name: string, value: unknown) => (() => void) | void
   webServer?: unknown
@@ -93,7 +100,7 @@ let configRevisionSeed = 0
 
 /**
  * 单包插件宿主入口：装配网关核心（宿主事件监听 + `toolGateway` 服务 + 可选 `gateway_status`）
- * 与同包内嵌面板桥（可选 webServer 的 18 条逻辑 `/api/tool-gateway/*` 路由）。
+ * 与同包内嵌面板桥（可选 webServer 的 19 条逻辑 `/api/tool-gateway/*` 路由）。
  * 所有宿主能力缺失都按能力探测降级；整个生命周期由单个 `ctx.effect` 统一清理。
  */
 export function apply(ctx: Context, config: Config): void {
@@ -117,6 +124,10 @@ export function apply(ctx: Context, config: Config): void {
   let collectTimer: ReturnType<typeof setTimeout> | null = null
   let collectGeneration = 0
   let disposed = false
+  // v1.19：宿主插件目录去重签名与上次快照；内容不变时不覆盖 capturedAt，避免面板无谓刷新。
+  let catalogSig = ''
+  let lastCatalog: HostPluginCatalog = emptyHostPluginCatalog()
+  let defsSig = ''
   const opts: GatewayCoreOptions = {
     config: rawConfig ?? normalized.config,
     capabilities,
@@ -153,16 +164,43 @@ export function apply(ctx: Context, config: Config): void {
     return true
   }
 
-  /** v1.17：异步合并采集根 ∪ 预设 scopes ∪ 活跃 Agent 工具；空结果/过期代际不覆盖缓存。 */
+  /** v1.17：异步合并采集根 ∪ 预设 scopes ∪ 活跃 Agent 工具；v1.19 同时刷新宿主插件目录。 */
   const collectTools = async (): Promise<void> => {
     if (disposed) return
     const gen = ++collectGeneration
     try {
+      // v1.19：每次采集动态解析宿主服务，兼容 pluginInventory / pluginManager 晚于网关就绪的启动时序。
+      const catalog = await collectHostPluginCatalog(resolveHostCatalogSources(host))
+      if (disposed || gen !== collectGeneration) return
+      const nextCatalogSig = JSON.stringify({
+        supported: catalog.supported,
+        sources: catalog.sources,
+        totalHostPlugins: catalog.totalHostPlugins,
+        activeHostPlugins: catalog.activeHostPlugins,
+        installedHostPlugins: catalog.installedHostPlugins,
+        plugins: catalog.plugins,
+      })
+      if (nextCatalogSig !== catalogSig) {
+        catalogSig = nextCatalogSig
+        lastCatalog = catalog
+        core.setHostPluginCatalog(catalog)
+        core.metrics.inc('host_plugin_catalog_updates_total')
+      } else if (catalog.capturedAt !== lastCatalog.capturedAt) {
+        // 内容不变：保留旧 capturedAt，面板响应保持稳定（防轮询抖动）。
+      }
+      const catalogHints = catalog.supported
+        ? catalog.plugins.map((p) => ({
+            pluginId: p.pluginId,
+            enabled: p.enabled,
+            phase: p.phase,
+          }))
+        : null
       const res = await collectHostToolDefs({
         tools,
         agentPresets,
         agents: () => [...liveAgents.values()],
         ownership,
+        catalog: catalogHints,
       })
       if (disposed || gen !== collectGeneration) return
       if (res.failedScopes > 0)
@@ -172,8 +210,12 @@ export function apply(ctx: Context, config: Config): void {
         core.metrics.inc('pool_collect_empty_skipped_total')
         return
       }
-      cachedDefs = res.defs
-      core.applyToolDefs(cachedDefs)
+      const nextDefsSig = JSON.stringify(res.defs)
+      if (nextDefsSig !== defsSig) {
+        defsSig = nextDefsSig
+        cachedDefs = res.defs
+        core.applyToolDefs(cachedDefs)
+      }
     } catch {
       core.metrics.inc('pool_scope_collect_failed_total')
     }
@@ -204,6 +246,19 @@ export function apply(ctx: Context, config: Config): void {
     }
     // v1.17：异步采集预设/活跃 Agent 作用域工具，补齐根作用域不可见的宿主工具
     scheduleCollect(0)
+    // v1.19：pluginInventory / pluginManager 可能晚于网关加载；服务就绪或替换时再采集一次
+    const onCatalogServiceReady = (service: string): void => {
+      if (typeof host.inject !== 'function') return
+      try {
+        host.inject([service], () => {
+          if (!disposed) scheduleCollect(0)
+        })
+      } catch {
+        // 旧宿主无 ctx.inject：由后续 tools/change 或 plugin-manager/changed 驱动刷新
+      }
+    }
+    onCatalogServiceReady('pluginInventory')
+    onCatalogServiceReady('pluginManager')
     if (typeof host.on === 'function') {
       const on = host.on.bind(host)
       const onSafe = (event: string, listener: (...args: never[]) => unknown): void => {
@@ -214,7 +269,6 @@ export function apply(ctx: Context, config: Config): void {
           // 某些宿主事件集合不同：逐个容错
         }
       }
-      // 宿主 0.3：tools/change 监听器抛错会回滚贡献并抛 AggregateError；监听器自身必须绝不外抛
       onSafe('tools/change', (() => {
         try {
           core.noteToolsChange()
@@ -234,6 +288,16 @@ export function apply(ctx: Context, config: Config): void {
             (debounce as unknown as { unref: () => void }).unref()
         } catch {
           core.metrics.inc('tools_change_error_total')
+        }
+      }) as never)
+      // v1.19：宿主插件安装/卸载/启停后刷新动态插件目录与工具归属。
+      // 事件总线可能早于 pluginManager 服务就绪，始终注册监听（未知事件由 onSafe 容错）。
+      onSafe('plugin-manager/changed', (() => {
+        try {
+          core.metrics.inc('plugin_catalog_change_total')
+          scheduleCollect(0)
+        } catch {
+          // 插件事件监听器绝不外抛
         }
       }) as never)
       onSafe('agent/created', ((payload: unknown) => {

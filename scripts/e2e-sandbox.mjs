@@ -238,6 +238,29 @@ async function main() {
       `count=${pool.json?.data?.length}`,
     )
 
+    const poolPlugins = await http(base, 'GET', '/api/tool-gateway/pool/plugins')
+    const catalog = poolPlugins.json?.data
+    check(
+      'GET /pool/plugins returns dynamic host catalog envelope',
+      poolPlugins.status === 200 &&
+        poolPlugins.json?.ok === true &&
+        catalog &&
+        typeof catalog.supported === 'boolean' &&
+        Array.isArray(catalog.plugins) &&
+        catalog.plugins.length >= 1 &&
+        catalog.plugins.every(
+          (p) =>
+            typeof p.pluginId === 'string' &&
+            p.pluginId.length > 0 &&
+            p.title &&
+            typeof p.toolCount === 'number',
+        ) &&
+        typeof catalog.unownedCount === 'number' &&
+        !JSON.stringify(catalog).includes('C:\\\\Users') &&
+        !JSON.stringify(catalog).includes('/Users/'),
+      `supported=${catalog?.supported} plugins=${catalog?.plugins?.length} installed=${catalog?.hostPluginInstalled}`,
+    )
+
     const workspaces = await http(base, 'GET', '/api/tool-gateway/workspaces')
     check(
       'GET /workspaces 200 list',

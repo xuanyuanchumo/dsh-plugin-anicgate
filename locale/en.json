@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Anicgate tool gateway",
-    "description": "Curates the model-visible tool pool per session with base tools, unlock and deny controls, workspace policies, and an audit-friendly control panel."
+    "description": "Curates the model-visible tool pool per session with dynamic grouping and filtering by host-installed plugins, base tools, unlock and deny controls, workspace policies, and an audit-friendly control panel."
   }
 }

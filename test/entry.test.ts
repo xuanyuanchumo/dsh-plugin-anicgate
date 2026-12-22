@@ -82,6 +82,7 @@ describe('single-package cordis entry surface', () => {
 
     expect(listeners.map((l) => l.event)).toEqual([
       'tools/change',
+      'plugin-manager/changed',
       'agent/created',
       'agent/disposed',
       'session/event',
@@ -89,14 +90,14 @@ describe('single-package cordis entry surface', () => {
     ])
     expect(provided).toEqual(['toolGateway'])
     expect(toolRegistered?.name).toBe('gateway_status')
-    expect(registeredRoutes).toHaveLength(12)
+    expect(registeredRoutes).toHaveLength(13)
     expect(effectDisposers).toHaveLength(1)
 
     effectDisposers[0]!()
-    expect(listenerDisposed.length).toBe(5)
+    expect(listenerDisposed.length).toBe(6)
     expect(serviceDisposed).toBe(1)
     expect(toolUnregistered).toBe(1)
-    expect(unregisteredRoutes).toHaveLength(12)
+    expect(unregisteredRoutes).toHaveLength(13)
     expect(unregisteredRoutes.map((r) => r.path).sort()).toEqual(
       registeredRoutes.map((r) => r.path).sort(),
     )
@@ -272,6 +273,103 @@ describe('single-package cordis entry surface', () => {
     expect(status.session).not.toBeNull()
     const global = (await toolRegistered!.execute!({})) as { session: { index: string } | null }
     expect(global.session).toBeNull()
+  })
+
+  it('recollects dynamic catalog when optional plugin services become ready late (v1.19)', async () => {
+    const storeDir = mkdtempSync(join(tmpdir(), 'anicgate-entry-'))
+    tempDirs.push(storeDir)
+    const injectCalls: Array<{ deps: string[]; cb: () => void }> = []
+    const effectDisposers: Array<() => void> = []
+    let service: {
+      poolPlugins(agentId?: string): {
+        supported: boolean
+        plugins: Array<{
+          pluginId: string
+          installed: boolean
+          origin: string
+          version?: string
+          title: { zh?: string; en?: string }
+        }>
+      }
+    } | null = null
+    let managerAvailable = false
+    const inventory = {
+      list: async () => ({
+        entries: [
+          {
+            moduleName: 'dsh-late-plugin',
+            enabled: true,
+            fiberPhase: 'active',
+            meta: { title: { zh: '延迟插件' } },
+          },
+        ],
+      }),
+    }
+    const manager = {
+      listBundles: async () => [
+        {
+          name: 'dsh-late-plugin',
+          official: false,
+          installed: true,
+          enabled: true,
+          version: '2.1.0',
+        },
+      ],
+    }
+    const ctx = {
+      tools: { getAll: () => [{ name: 'late_tool', description: 'late tool' }] },
+      on: () => () => undefined,
+      get(name: string) {
+        if (name === 'pluginInventory') return inventory
+        if (name === 'pluginManager') return managerAvailable ? manager : undefined
+        return undefined
+      },
+      inject(deps: string[], cb: () => void) {
+        injectCalls.push({ deps, cb })
+        return { dispose: () => undefined }
+      },
+      provide(name: string, value: unknown) {
+        if (name === 'toolGateway') service = value as typeof service
+        return () => undefined
+      },
+      effect(fn: () => (() => void) | void) {
+        const dispose = fn()
+        if (typeof dispose === 'function') effectDisposers.push(dispose)
+      },
+    }
+
+    entry.apply(
+      ctx as never,
+      {
+        workspace: { enabled: false, storeDir },
+        bridge: { enabled: false },
+      } as never,
+    )
+    expect(injectCalls.map((c) => c.deps)).toEqual([['pluginInventory'], ['pluginManager']])
+    await new Promise((r) => setTimeout(r, 30))
+    expect(service).not.toBeNull()
+    const early = service!.poolPlugins().plugins
+    expect(early).toHaveLength(1)
+    expect(early[0]).toMatchObject({
+      pluginId: 'dsh-late-plugin',
+      installed: false,
+      origin: 'runtime',
+    })
+    expect(early[0].version).toBeUndefined()
+
+    managerAvailable = true
+    injectCalls.find((c) => c.deps.includes('pluginManager'))!.cb()
+    await new Promise((r) => setTimeout(r, 30))
+    const late = service!.poolPlugins().plugins
+    expect(late).toHaveLength(1)
+    expect(late[0]).toMatchObject({
+      pluginId: 'dsh-late-plugin',
+      installed: true,
+      origin: 'installed',
+      version: '2.1.0',
+      title: { zh: '延迟插件' },
+    })
+    for (const dispose of effectDisposers) dispose()
   })
 
   it('degrades bridge silently when webServer is absent or bridge.enabled=false', () => {

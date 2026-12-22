@@ -10,6 +10,7 @@ import type {
   AuditQueryResult,
   HostWorkspaceMeta,
   HostWorkspaceSyncInfo,
+  PoolPluginsEnvelope,
 } from '../contracts.js'
 
 export type WorkspaceMode = 'inherit' | 'custom'
@@ -127,6 +128,8 @@ export interface GatewayServiceFace {
   ): { ok: boolean; message?: string; preview?: unknown }
   agentIdOfSessionIndex?(index: string): string | null
   poolEntries?(agentId?: string): PoolEntryLike[]
+  /** v1.19：工具池动态插件目录（缺失时 GET /pool/plugins 返回 503 GW-E-604）。 */
+  poolPlugins?(agentId?: string): PoolPluginsEnvelope
   auditEvents?(limit?: number, kind?: string): unknown[]
   /** v1.17：审计服务端过滤/分页/统计/分面（缺失时桥降级到 auditEvents）。 */
   auditQuery?(filter?: AuditQuery): AuditQueryResult
