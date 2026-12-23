@@ -20,10 +20,10 @@ export const STORE_FILE = 'workspaces.json'
 export const BACKUP_FILE = 'workspaces.json.bak'
 export const LOCK_FILE = 'workspaces.lock'
 export const USAGE_FILE = 'workspace-usage.json'
-/** v1.9：存储文件硬上限（04 §4.1 / 15 TH-19），超限加载回退、写入拒绝。 */
-export const MAX_STORE_BYTES = 1024 * 1024
-/** 工作空间档案硬上限（与 config.workspace.maxWorkspaces 最大 128 对齐）。 */
-export const MAX_PROFILES = 128
+/** v1.25：存储文件安全护栏（覆盖 300+ 工具工作空间档案；仍拒绝符号链接/超大文件）。 */
+export const MAX_STORE_BYTES = 4 * 1024 * 1024
+/** 工作空间档案安全护栏（与 config.workspace.maxWorkspaces 最大 256 对齐）。 */
+export const MAX_PROFILES = 256
 const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/
 const TAG_RE = /^[a-z][a-z0-9-]{0,31}$/
 const LOCK_STALE_MS = 30_000

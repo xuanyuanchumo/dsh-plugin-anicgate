@@ -12,7 +12,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const PLUGIN_NAME = 'dsh-plugin-anicgate'
 const failures = []
 const toPosix = (p) => p.split(sep).join('/')
-const RUNTIME_DATA = /^(workspaces.*\.json|workspace-usage.*\.json|.*\.lock|.*\.corrupt\..*)$/u
+const RUNTIME_DATA =
+  /^(workspaces.*\.json|workspace-usage.*\.json|gateway-state.*\.json|.*\.lock|.*\.corrupt\..*)$/u
 
 function loadJson(path) {
   return JSON.parse(readFileSync(path, 'utf8'))

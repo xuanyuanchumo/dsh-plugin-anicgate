@@ -22,6 +22,7 @@ import { createHostConfigPersistence } from './host/config-editor.js'
 import type { GatewayServiceFace } from './bridge/service.js'
 import type { HostToolDef } from './pool/pool.js'
 import { renderJsonBounded } from './shared/tool-render.js'
+import { resolveStoreDir } from './workspace/store.js'
 
 /** Cordis 插件名：与包名、dsh-plugin.json#id、cordis.patch.yml#id 一致（DSH 单包插件规范）。 */
 export const name = 'dsh-plugin-anicgate'
@@ -65,7 +66,9 @@ export const Config: Schema<Config> = Schema.object({
     .default(true)
     .description('legacy-cap 模式下按基础集体量动态计算预算（open 仅作观测参考）'),
   dynamicBudgetReserveRatio: Schema.number().default(0.5),
-  maxPoolTools: Schema.number().default(500),
+  maxPoolTools: Schema.number()
+    .default(0)
+    .description('工具池软容量：0=不设上限（默认）；正数仅作软下限并自动扩容，永不截断'),
   baseTools: Schema.array(Schema.string()).default([]),
   maxBaseTools: Schema.number().default(24),
   allowEmptyBase: Schema.boolean().default(true),
@@ -89,6 +92,9 @@ export const Config: Schema<Config> = Schema.object({
   metrics: Schema.any().description('指标配置 { stepBufferSize, churnWarnPer20Steps }'),
   statusToolEnabled: Schema.boolean().default(false),
   workspace: Schema.any().description('工作空间策略配置'),
+  persistence: Schema.any().description(
+    '持久化与缓存配置 { enabled, cacheEnabled, auditEnabled, sessionTtlHours, maxSessionSnapshots, flushDebounceMs }',
+  ),
   bridge: Schema.object({
     enabled: Schema.boolean().default(true).description('是否挂载面板 HTTP 桥（需宿主 webServer）'),
     maxBodyBytes: Schema.number().default(262144).description('请求体上限（1024–4194304）'),
@@ -169,6 +175,7 @@ export function apply(ctx: Context, config: Config): void {
     hostOn: typeof host.on === 'function' ? host.on.bind(ctx) : undefined,
     hostWorkspaces: workspaceSource,
     resolvePresetId: (agent) => resolveAgentPresetId(getAgentPresets(), agent),
+    stateDir: resolveStoreDir(normalized.config.workspace.storeDir, process.env),
     onAudit: (event) => {
       try {
         if (host.logger?.info && event.kind !== 'active_set_changed')
@@ -189,11 +196,7 @@ export function apply(ctx: Context, config: Config): void {
       liveAgents.set(key, agent)
       return false
     }
-    while (liveAgents.size >= 64) {
-      const first = liveAgents.keys().next().value as string | undefined
-      if (first === undefined) break
-      liveAgents.delete(first)
-    }
+    // v1.25：不再按固定 64 截断活跃 Agent 集合；生命周期 disposed 事件负责清理，避免大并发下丢作用域工具。
     liveAgents.set(key, agent)
     return true
   }
@@ -274,14 +277,18 @@ export function apply(ctx: Context, config: Config): void {
 
   const setup = (): (() => void | Promise<void>) => {
     const disposers: Array<() => void> = []
-    // v1.10：预热工作空间存储加载，冷启动后首个面板/状态请求即可见已落盘档案
-    void core.ready()
-    try {
-      core.refreshPoolFromTools()
-    } catch {
-      // 池初始化失败不阻塞加载：事件到达时会重试
+    // v1.10：预热工作空间/持久化存储加载，冷启动后首个面板/状态请求即可见已落盘档案；
+    // v1.25：等待状态加载完成后再首次建池，使磁盘元数据/token 缓存命中。
+    const bootstrap = (): void => {
+      if (disposed) return
+      try {
+        core.refreshPoolFromTools()
+      } catch {
+        // 池初始化失败不阻塞加载：事件到达时会重试
+      }
     }
-    // v1.17：异步采集预设/活跃 Agent 作用域工具，补齐根作用域不可见的宿主工具
+    void core.ready().then(bootstrap, bootstrap)
+    // v1.17：异步采集预设/活跃 Agent 作用域工具，补齐根作用域不可见的宿主工具（保持启动时序不等待磁盘）
     scheduleCollect(0)
     // v1.19：pluginInventory / pluginManager 可能晚于网关加载；服务就绪或替换时再采集一次
     const onCatalogServiceReady = (service: string): void => {
@@ -492,7 +499,7 @@ export function apply(ctx: Context, config: Config): void {
                   type: 'array',
                   items: { type: 'string' },
                   description:
-                    'Tool names (1-2000 per call; repeat calls allowed) for action=activate or action=deactivate.',
+                    'Tool names (non-empty array; repeats allowed) for action=activate or action=deactivate.',
                 },
                 limit: {
                   type: 'integer',

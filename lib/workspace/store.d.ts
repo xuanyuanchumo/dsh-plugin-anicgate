@@ -3,10 +3,10 @@ export declare const STORE_FILE = "workspaces.json";
 export declare const BACKUP_FILE = "workspaces.json.bak";
 export declare const LOCK_FILE = "workspaces.lock";
 export declare const USAGE_FILE = "workspace-usage.json";
-/** v1.9：存储文件硬上限（04 §4.1 / 15 TH-19），超限加载回退、写入拒绝。 */
+/** v1.25：存储文件安全护栏（覆盖 300+ 工具工作空间档案；仍拒绝符号链接/超大文件）。 */
 export declare const MAX_STORE_BYTES: number;
-/** 工作空间档案硬上限（与 config.workspace.maxWorkspaces 最大 128 对齐）。 */
-export declare const MAX_PROFILES = 128;
+/** 工作空间档案安全护栏（与 config.workspace.maxWorkspaces 最大 256 对齐）。 */
+export declare const MAX_PROFILES = 256;
 export type DegradedState = 'none' | 'backup' | 'reset';
 export interface LoadResult {
     profiles: WorkspaceProfile[];

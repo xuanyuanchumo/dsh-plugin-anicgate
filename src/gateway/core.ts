@@ -63,9 +63,10 @@ import { TOOL_NAME_RE, toolNameTokens } from '../shared/tool-name.js'
 import { SessionStore, type SessionEntry } from '../session/session.js'
 import {
   SESSION_MAX_CALL_COUNTS,
-  SESSION_MAX_DENIED,
   SESSION_MAX_PROMOTED,
+  effectiveSessionDeniedLimit,
 } from '../shared/limits.js'
+import { StateStore, isValidSessionSnapshot, sessionToSnapshot } from '../storage/state-store.js'
 import { sha256Hex } from '../cache/sha256.js'
 import { cmpStr, dedupe } from '../util/text.js'
 import { WorkspaceManager, type ResolvedWorkspace } from '../workspace/manager.js'
@@ -73,10 +74,8 @@ import { hashKey, sessionHash } from '../workspace/usage.js'
 import { mergeDeferredWorkspaceView } from '../workspace/view.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.24.0'
+const VERSION = '1.25.0'
 const HINT_CAP = 16
-const FEEDBACK_QUEUE_MAX = 64
-const MAX_ACTIVATE_NAMES = 2000
 const PROBE_BASE_MS = 60_000
 const PROBE_MAX_MS = 600_000
 const NON_DENIABLE = new Set(['run_code'])
@@ -109,6 +108,8 @@ export interface GatewayCoreOptions {
   hostWorkspaces?: HostWorkspaceSource
   /** v1.22：解析活跃 Agent 的 Agent Preset id（index.ts 注入 composedPreset/presetForSession）。 */
   resolvePresetId?: (agent: AgentLike) => string | null
+  /** v1.25：本地状态持久化目录（缺省不启用持久化；index.ts 传入 <DSH_HOME>/tool-gateway 或配置目录）。 */
+  stateDir?: string
 }
 
 /** 纯 JSON 深拷贝：配置只读输出用（无 undefined / 无循环）。 */
@@ -254,6 +255,10 @@ export class GatewayCore implements ToolGatewayService {
   private disposed = false
   private disposePromise: Promise<void> | null = null
   private readonly pendingTasks = new Set<Promise<unknown>>()
+  /** v1.25：状态持久化存储（stateDir 缺省时为 null，所有写盘路径自动降级为纯内存）。 */
+  private readonly stateStore: StateStore | null
+  private stateLoaded = false
+  private stateStoreDegraded: 'none' | 'backup' | 'reset' = 'none'
 
   constructor(opts: GatewayCoreOptions = {}) {
     this.now = opts.now ?? (() => Date.now())
@@ -279,11 +284,22 @@ export class GatewayCore implements ToolGatewayService {
       onEvent: (ev) => {
         if (this.cfg.audit.logToHost) opts.onAudit?.(ev)
       },
+      onChange: () => this.scheduleStatePersist(),
     })
     this.pool = new PoolRegistry(this.cfg, {
       now: this.now,
       onAudit: (ev) => this.auditLog.push(ev),
+      onCacheDirty: () => this.schedulePoolCachePersist(),
     })
+    this.stateStore = opts.stateDir
+      ? new StateStore({
+          dir: opts.stateDir,
+          now: this.now,
+          debounceMs: () => this.cfg.persistence.flushDebounceMs,
+          ttlMs: () => this.cfg.persistence.sessionTtlHours * 3_600_000,
+          maxSnapshots: () => this.cfg.persistence.maxSessionSnapshots,
+        })
+      : null
     for (const e of initErrors) {
       this.auditLog.push({
         kind: 'config_invalid',
@@ -311,8 +327,11 @@ export class GatewayCore implements ToolGatewayService {
   }
 
   init(): Promise<void> {
-    if (!this.inited)
-      this.inited = this.workspace.init().catch((err: unknown) => {
+    if (!this.inited) {
+      this.inited = (async () => {
+        await this.initPersistence()
+        await this.workspace.init()
+      })().catch((err: unknown) => {
         this.metrics.inc('workspace_init_failed_total')
         this.auditLog.push({
           kind: 'workspace_init_failed',
@@ -322,7 +341,120 @@ export class GatewayCore implements ToolGatewayService {
         // v1.11：初始化失败后清空缓存，后续 ready/onPreStep 可重试（与 WorkspaceManager.init 语义一致）
         this.inited = null
       })
+    }
     return this.inited
+  }
+
+  private async initPersistence(): Promise<void> {
+    if (!this.stateStore || this.stateLoaded) return
+    if (!this.cfg.persistence.enabled) {
+      this.stateLoaded = true
+      return
+    }
+    try {
+      const res = await this.stateStore.load()
+      this.stateLoaded = true
+      this.stateStoreDegraded = res.degraded
+      if (res.degraded !== 'none') {
+        this.metrics.inc('state_store_degraded_total')
+        this.auditLog.push({
+          kind: 'state_store_degraded',
+          actor: 'system',
+          detail: { degraded: res.degraded, sessions: res.sessions },
+        })
+      }
+      if (this.cfg.persistence.cacheEnabled) {
+        const cache = this.stateStore.getPoolCache()
+        if (cache) this.pool.loadCache(cache)
+      }
+      if (this.cfg.persistence.auditEnabled) {
+        const restored = this.auditLog.restore(this.stateStore.getAudit())
+        if (restored > 0) this.metrics.inc('audit_restored_total', undefined, restored)
+      }
+      // 审计采用按需 provider，避免每次 push 复制整表；仅在 flush 时序列化。
+      this.stateStore.setAuditProvider(() =>
+        this.cfg.persistence.enabled && this.cfg.persistence.auditEnabled
+          ? this.auditLog.allEvents()
+          : [],
+      )
+      if (res.loaded) this.metrics.inc('state_store_loaded_total', undefined, res.sessions)
+    } catch {
+      this.stateLoaded = true
+      this.stateStoreDegraded = 'reset'
+      this.metrics.inc('state_store_load_failed_total')
+    }
+  }
+
+  /** v1.25：审计/会话状态变化 → 防抖落盘（未加载完成前不写，避免覆盖磁盘旧状态）。 */
+  private scheduleStatePersist(): void {
+    if (!this.stateStore || !this.stateLoaded || !this.cfg.persistence.enabled) return
+    this.stateStore.touch()
+  }
+
+  /** v1.25：池元数据/token 缓存变化 → 更新状态存储并防抖落盘。 */
+  private schedulePoolCachePersist(): void {
+    if (!this.stateStore || !this.stateLoaded || !this.cfg.persistence.enabled) return
+    if (!this.cfg.persistence.cacheEnabled) return
+    this.stateStore.setPoolCache(this.pool.exportCache())
+  }
+
+  private persistSessionEntry(entry: SessionEntry): void {
+    if (!this.stateStore || !this.stateLoaded || !this.cfg.persistence.enabled) return
+    try {
+      const snap = sessionToSnapshot(entry.state, entry.runtime.callCounts, this.now())
+      this.stateStore.putSession(snap)
+    } catch {
+      this.metrics.inc('session_persist_failed_total')
+    }
+  }
+
+  /** v1.25：会话首次创建时尝试从持久化快照恢复状态（内存淘汰/热重载/重启续跑闭环）。 */
+  private restoreSessionIfPossible(entry: SessionEntry): void {
+    const rt = entry.runtime
+    if (rt.restoreChecked) return
+    if (!this.stateStore || !this.stateLoaded || !this.cfg.persistence.enabled) return
+    rt.restoreChecked = true
+    const snap = this.stateStore.getSession(entry.agentId)
+    if (!snap) return
+    const ttlMs = this.cfg.persistence.sessionTtlHours * 3_600_000
+    if (!isValidSessionSnapshot(snap, this.now(), ttlMs)) return
+    const st = entry.state
+    st.baseSet = [...snap.baseSet]
+    st.activeSet = new Set(snap.activeSet)
+    st.suspended = new Set(snap.suspended)
+    st.denied = new Set(snap.denied)
+    st.feedbackQueue = [...snap.feedbackQueue]
+    st.promotedTools = new Set(snap.promotedTools)
+    st.deactivated = new Set(snap.deactivated)
+    st.manualActivated = new Set(snap.manualActivated)
+    st.feedbackActivated = new Set(snap.feedbackActivated)
+    st.workspaceKey = snap.workspaceKey
+    st.workspaceRevision = snap.workspaceRevision
+    st.pinnedSnapshot = [...snap.pinnedSnapshot]
+    st.steps = snap.steps
+    st.lastStepKey = snap.lastStepKey
+    st.appliedNames = snap.appliedNames ? [...snap.appliedNames] : null
+    st.appliedFingerprint = snap.appliedFingerprint
+    st.cooldownRemaining = snap.cooldownRemaining
+    st.cacheHitStreak = snap.cacheHitStreak
+    st.fingerprintChanges = snap.fingerprintChanges
+    st.effectiveToolBudget = snap.effectiveToolBudget
+    st.effectiveTokenBudget = snap.effectiveTokenBudget
+    st.adapterMode = snap.adapterMode
+    st.needBaseResolve = true
+    st.basePoolVersion = -1
+    rt.callCounts = new Map(snap.callCounts.map(([name, count]) => [name, count]))
+    rt.restoredFromDisk = true
+    this.metrics.inc('session_restored_total')
+    try {
+      this.auditLog.push({
+        kind: 'session_restored',
+        actor: 'system',
+        detail: { steps: snap.steps, active: snap.activeSet.length },
+      })
+    } catch {
+      // 审计失败不影响恢复
+    }
   }
 
   /** v1.10：冷启动预热/面板桥等待存储加载完成（幂等，不抛错）。 */
@@ -805,6 +937,7 @@ export class GatewayCore implements ToolGatewayService {
     if (this.disposed) return
     const key = agentKeyOf(agent)
     const entry = this.sessions.ensure(key)
+    this.restoreSessionIfPossible(entry)
     this.agentRefs.set(key, agent)
     this.sessions.touch(entry)
     const stepKey = deriveStepKey(payload)
@@ -818,7 +951,11 @@ export class GatewayCore implements ToolGatewayService {
     this.refreshSessionPreset(entry, agent)
     // v1.24：open 默认准入下恢复会话/热重载后的首个 pre-step 在决策前先预置最小约束，
     // 避免首步短暂暴露全量工具（legacy-cap 保留旧路径，由 onAgentCreated/决策后施加）
-    if (isOpenAdmission(this.cfg) && !entry.runtime.restrictionActive && entry.state.steps === 0)
+    if (
+      isOpenAdmission(this.cfg) &&
+      !entry.runtime.restrictionActive &&
+      (entry.state.steps === 0 || entry.runtime.restoredFromDisk)
+    )
       this.primeSessionRestriction(entry, agent)
     // 未收到 agent/created（旧宿主或外部构造）时，在首步施加约束前补齐宿主可见快照
     if (entry.runtime.observedHostNames === null) {
@@ -1079,6 +1216,7 @@ export class GatewayCore implements ToolGatewayService {
         workspace: ws.index ?? undefined,
         detail: { reason: 'step' },
       })
+    this.persistSessionEntry(entry)
   }
 
   /** 由 index.ts 在 agent/created 时调用（可选：提前挂 hook 并在首次模型请求前预置基础可见集）。 */
@@ -1086,6 +1224,7 @@ export class GatewayCore implements ToolGatewayService {
     if (this.disposed || !this.cfg.enabled) return
     const key = agentKeyOf(agent)
     const entry = this.sessions.ensure(key)
+    this.restoreSessionIfPossible(entry)
     this.agentRefs.set(key, agent)
     this.attachAgent(entry, agent)
     const rt = entry.runtime
@@ -1147,7 +1286,7 @@ export class GatewayCore implements ToolGatewayService {
       this.markPtcBypass(entry)
       return
     }
-    if (entry.state.steps > 0 || rt.restrictionActive) return
+    if ((entry.state.steps > 0 && !rt.restoredFromDisk) || rt.restrictionActive) return
     try {
       let pool = this.pool.current()
       if (this.poolVersionChecked !== pool.version) pool = this.refreshPoolFromTools()
@@ -1208,6 +1347,29 @@ export class GatewayCore implements ToolGatewayService {
         } else if (!pool.internalNames.includes(n)) continue
         visible.add(n)
       }
+      // v1.25：磁盘恢复会话在预置最小可见集时保留其已解锁/反馈激活的活跃工具，避免重启丢状态。
+      if (rt.restoredFromDisk) {
+        const restoredNames = dedupe([
+          ...entry.state.activeSet,
+          ...(entry.state.manualActivated ?? []),
+          ...(entry.state.feedbackActivated ?? []),
+        ])
+        for (const n of restoredNames) {
+          if (visible.has(n)) continue
+          if (entry.state.deactivated?.has(n) && !pool.internalNames.includes(n)) continue
+          if (!canShow(n) || !this.isInSessionUniverse(entry, n)) continue
+          const rec = pool.byName.get(n)
+          if (!rec || !rec.registered) continue
+          if (rec.availability !== null && !rec.availability.available) continue
+          if (
+            this.cfg.unmanagedPolicy === 'deny' &&
+            rec.manifestStatus !== 'managed' &&
+            !pool.internalNames.includes(n)
+          )
+            continue
+          visible.add(n)
+        }
+      }
       const res = this.adapter.applyRestriction(agent.ctx?.tools, visible, allNames)
       if (!res.ok) {
         this.metrics.inc('restrict_prime_failed_total')
@@ -1224,6 +1386,7 @@ export class GatewayCore implements ToolGatewayService {
       entry.state.baseSet = [...base]
       entry.state.activeSet = new Set(visible)
       this.metrics.inc('restrict_primed_total')
+      this.persistSessionEntry(entry)
     } catch {
       this.metrics.inc('restrict_prime_failed_total')
     }
@@ -1342,6 +1505,8 @@ export class GatewayCore implements ToolGatewayService {
   }
 
   private cleanupEntry(entry: SessionEntry, reason: 'disposed' | 'evicted'): void {
+    // v1.25：先落快照再移除内存会话；内存淘汰/宿主热重载后可按 agentId 冷恢复。
+    this.persistSessionEntry(entry)
     const disposers = entry.runtime.hookDisposers
     entry.runtime.hookDisposers = []
     for (const d of disposers) {
@@ -1484,7 +1649,7 @@ export class GatewayCore implements ToolGatewayService {
     const queued =
       enqueueable &&
       !state.feedbackQueue.includes(name) &&
-      state.feedbackQueue.length < FEEDBACK_QUEUE_MAX
+      state.feedbackQueue.length < Math.max(64, pool.names.length)
     if (queued) state.feedbackQueue.push(name)
     this.metrics.inc('hidden_calls_blocked_total', { code })
     this.auditLog.push({
@@ -2045,8 +2210,9 @@ export class GatewayCore implements ToolGatewayService {
     if (!rec || !rec.registered) return { ok: false, code: 'GW-E-305' }
     if (rec.availability !== null && !rec.availability.available)
       return { ok: false, code: 'GW-E-302' }
-    // v1.12：会话手动禁用上限固定为 SESSION_MAX_DENIED(64)，与工作空间档案的 maxDeniedTools 解耦
-    if (!entry.state.denied.has(toolName) && entry.state.denied.size >= SESSION_MAX_DENIED)
+    // v1.25：会话手动禁用上限随工具池规模动态扩容（effectiveSessionDeniedLimit），不再固定 64 截断。
+    const denyLimit = effectiveSessionDeniedLimit(this.pool.current().names.length)
+    if (!entry.state.denied.has(toolName) && entry.state.denied.size >= denyLimit)
       return { ok: false, code: 'GW-E-306' }
     entry.state.denied.add(toolName)
     entry.state.activeSet.delete(toolName)
@@ -2106,6 +2272,7 @@ export class GatewayCore implements ToolGatewayService {
       warnings: [],
     }
     this.lastDecisions.set(entry.agentId, decision)
+    this.persistSessionEntry(entry)
   }
 
   evaluate(agentId: string): ManualResult {
@@ -2557,17 +2724,17 @@ export class GatewayCore implements ToolGatewayService {
     const validateTools = (): string[] | GatewayToolsResult => {
       if (args.query !== undefined || args.limit !== undefined)
         return invalid(`${action} only accepts action and tools`)
-      if (
-        !Array.isArray(args.tools) ||
-        args.tools.length < 1 ||
-        args.tools.length > MAX_ACTIVATE_NAMES
-      )
-        return invalid(`tools must be an array of 1 to ${MAX_ACTIVATE_NAMES} tool names`)
+      if (!Array.isArray(args.tools) || args.tools.length < 1)
+        return invalid('tools must be a non-empty array of tool names')
       const names: string[] = []
+      const seen = new Set<string>()
       for (const item of args.tools) {
         if (typeof item !== 'string' || !TOOL_NAME_RE.test(item))
           return invalid(`each tool name must match ${TOOL_NAME_RE.source}`)
-        names.push(item)
+        if (!seen.has(item)) {
+          seen.add(item)
+          names.push(item)
+        }
       }
       return names
     }
@@ -2849,6 +3016,16 @@ export class GatewayCore implements ToolGatewayService {
           hostSynced: hostWs.synced,
         },
         capabilities: { ...this.capabilities },
+        persistence: {
+          configured: this.stateStore !== null,
+          enabled: Boolean(this.stateStore && this.cfg.persistence.enabled),
+          loaded: this.stateLoaded,
+          degraded: this.stateStoreDegraded,
+          cacheEnabled: Boolean(this.cfg.persistence.cacheEnabled),
+          auditEnabled: Boolean(this.cfg.persistence.auditEnabled),
+          snapshots:
+            this.stateStore && this.stateLoaded ? this.stateStore.loadResultInfo().sessions : 0,
+        },
       },
       pool: {
         total: pool.all.length,
@@ -2858,6 +3035,9 @@ export class GatewayCore implements ToolGatewayService {
         pending: pool.pendingCount,
         overflow: pool.overflow,
         overflowNames: [...pool.overflowNames],
+        capacity: pool.capacity ?? null,
+        capacityExpanded: pool.capacityExpanded ?? false,
+        ...(pool.cache ? { cache: { ...pool.cache } } : {}),
         tokenEstimateTotal: pool.totalTokens,
         baseTokenEstimate: baseTokens,
         estimatedTokenSaved,
@@ -2870,6 +3050,7 @@ export class GatewayCore implements ToolGatewayService {
           startedAt: e.startedAt,
           steps: e.state.steps,
           activeCount: e.state.activeSet.size,
+          ...(e.runtime.restoredFromDisk ? { restored: true } : {}),
         }
         const wi = e.runtime.boundIndex
         if (wi) s.workspaceIndex = wi
@@ -3230,6 +3411,16 @@ export class GatewayCore implements ToolGatewayService {
         await this.flushUsage()
       } catch {
         this.metrics.inc('usage_flush_failed_total')
+      }
+      // v1.25：dispose 前强制落盘最新会话快照/池缓存/审计（覆盖防抖窗口，热重载不丢状态）。
+      if (this.stateStore && this.cfg.persistence.enabled) {
+        try {
+          if (this.cfg.persistence.cacheEnabled)
+            this.stateStore.setPoolCache(this.pool.exportCache())
+          await this.stateStore.flush()
+        } catch {
+          this.metrics.inc('state_flush_failed_total')
+        }
       }
     })()
     return this.disposePromise

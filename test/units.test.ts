@@ -86,7 +86,7 @@ describe('config validation', () => {
     const bad2 = normalizeConfig({
       maxActiveTools: 0,
       mode: 'nope',
-      workspace: { maxPinnedTools: 999 },
+      workspace: { maxPinnedTools: 2000 },
     })
     expect(bad2.ok).toBe(false)
     expect(bad2.errors.length).toBeGreaterThanOrEqual(3)

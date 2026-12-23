@@ -11,6 +11,8 @@ import type { ManifestStatus, PoolSnapshot, ToolRecord } from '../model/types.js
 import { canonicalize } from '../util/canonical.js'
 import { cmpStr, dedupe } from '../util/text.js'
 import { TOOL_NAME_RE, toolNameTokens } from '../shared/tool-name.js'
+import { effectivePoolCapacity } from '../shared/limits.js'
+import { TtlLruCache } from '../shared/lru.js'
 import { deriveDescriptionKeywords, deriveUnmanagedTags } from './derive.js'
 
 const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/
@@ -226,6 +228,22 @@ export interface HostToolDef {
 export interface PoolOptions {
   now: () => number
   onAudit?: (event: Omit<AuditEvent, 'ts'>) => void
+  /** v1.25：元数据缓存变化时通知 owner 防抖落盘。 */
+  onCacheDirty?: () => void
+}
+
+/** v1.25：池元数据缓存条目（可序列化到 gateway-state.json）。 */
+export interface PoolDerivedCacheEntry {
+  name: string
+  key: string
+  tags: string[]
+  keywords: string[]
+}
+
+export interface PoolCacheSnapshot {
+  synonymsKey: string
+  derived: PoolDerivedCacheEntry[]
+  tokens: Array<[string, number]>
 }
 
 interface PendingEntry {
@@ -284,12 +302,16 @@ export class PoolRegistry {
   private highWater = new Map<string, number>()
   private overflow = 0
   private overflowNames: string[] = []
+  private capacity: number | null = null
+  private capacityExpanded = false
   /** v1.20：网关自身注册的内部工具名（始终常驻，不占 maxBaseTools 配额）。 */
   private internalNames = new Set<string>()
   /** v1.24：宿主官方插件 id 集合（来自动态插件目录；驱动官方核心自动注入）。 */
   private officialPlugins = new Set<string>()
-  /** v1.20：未纳管工具动态元数据缓存（按 同义词表 + 名称 + 描述 + 宿主标签）。 */
-  private derivedCache = new Map<string, { key: string; tags: string[]; keywords: string[] }>()
+  /** v1.25：未纳管工具动态元数据缓存（O(1) TTL-LRU，取代无界 Map；可持久化）。 */
+  private derivedCache!: TtlLruCache<string, { key: string; tags: string[]; keywords: string[] }>
+  /** v1.25：工具定义摘要 → token 估算缓存（defDigest 稳定键，跨重建/重启复用）。 */
+  private tokenCache!: TtlLruCache<string, number>
   private synonymsKey = ''
   private version = 0
   private snapshot: PoolSnapshot
@@ -299,7 +321,79 @@ export class PoolRegistry {
     this.cfg = cfg
     this.opts = opts
     this.synonymsKey = JSON.stringify(cfg.synonyms)
+    const cacheCap = Math.max(512, cfg.maxPoolTools * 2)
+    this.derivedCache = new TtlLruCache(cacheCap, 7 * 86_400_000, opts.now)
+    this.tokenCache = new TtlLruCache(Math.max(1024, cacheCap * 2), 30 * 86_400_000, opts.now)
     this.snapshot = this.buildSnapshot(0)
+  }
+
+  /** v1.25：从持久化状态恢复池元数据/token 缓存（同义词表不一致时丢弃派生缓存）。 */
+  loadCache(snapshot: PoolCacheSnapshot | null | undefined): void {
+    if (!snapshot) return
+    this.rescheduleCache()
+    if (snapshot.synonymsKey === this.synonymsKey) {
+      for (const e of snapshot.derived) {
+        if (typeof e?.name !== 'string' || !TOOL_NAME_RE.test(e.name)) continue
+        if (typeof e.key !== 'string' || e.key.length > 8192) continue
+        if (!Array.isArray(e.tags) || !Array.isArray(e.keywords)) continue
+        const tags = e.tags
+          .filter((t): t is string => typeof t === 'string' && TAG_RE.test(t))
+          .slice(0, 16)
+        const keywords = e.keywords
+          .filter((k): k is string => typeof k === 'string' && k.length <= 48)
+          .slice(0, 64)
+        this.derivedCache.set(e.name, { key: e.key, tags, keywords })
+      }
+    }
+    if (Array.isArray(snapshot.tokens)) {
+      for (const pair of snapshot.tokens) {
+        if (!Array.isArray(pair) || pair.length !== 2) continue
+        const [digest, value] = pair
+        if (
+          typeof digest !== 'string' ||
+          digest.length < 8 ||
+          digest.length > 128 ||
+          typeof value !== 'number' ||
+          !Number.isFinite(value) ||
+          value < 0
+        )
+          continue
+        this.tokenCache.set(digest, Math.floor(value))
+      }
+    }
+    this.refresh()
+  }
+
+  /** v1.25：导出可持久化缓存快照（有界，由 LRU 容量控制）。 */
+  exportCache(): PoolCacheSnapshot {
+    return {
+      synonymsKey: this.synonymsKey,
+      derived: this.derivedCache.entries().map(([name, e]) => ({
+        name,
+        key: e.key,
+        tags: [...e.tags],
+        keywords: [...e.keywords],
+      })),
+      tokens: this.tokenCache.entries().map(([digest, value]) => [digest, value]),
+    }
+  }
+
+  cacheStats(): NonNullable<PoolSnapshot['cache']> {
+    return this.derivedCache.stats()
+  }
+
+  private rescheduleCache(): void {
+    const cap = Math.max(512, this.records.size * 2)
+    this.derivedCache.resize(cap)
+    this.tokenCache.resize(Math.max(1024, cap * 2))
+  }
+
+  private markCacheDirty(): void {
+    try {
+      this.opts.onCacheDirty?.()
+    } catch {
+      // 缓存落盘调度失败不影响策略主流程
+    }
   }
 
   setConfig(cfg: Config): void {
@@ -307,7 +401,11 @@ export class PoolRegistry {
     const synonymsChanged = JSON.stringify(cfg.synonyms) !== this.synonymsKey
     this.cfg = cfg
     this.synonymsKey = JSON.stringify(cfg.synonyms)
-    if (synonymsChanged) this.derivedCache.clear()
+    if (synonymsChanged) {
+      this.derivedCache.clear()
+      this.markCacheDirty()
+    }
+    this.rescheduleCache()
     if (poolCapChanged && this.lastDefs.length > 0) {
       // v1.8：上限热更新后按最近一次宿主定义重建，使溢出的工具立即入池/出池
       this.rebuild(this.lastDefs)
@@ -356,7 +454,7 @@ export class PoolRegistry {
     return pluginId !== null && this.officialPlugins.has(pluginId)
   }
 
-  /** 未纳管工具动态元数据（带缓存；仅依赖名称/描述/宿主标签/同义词表）。 */
+  /** 未纳管工具动态元数据（带 TTL-LRU 缓存；仅依赖名称/描述/宿主标签/同义词表）。 */
   private derivedFor(
     name: string,
     description: string,
@@ -366,10 +464,12 @@ export class PoolRegistry {
     const key = `${this.synonymsKey}\u0000${hostTags.join(',')}\u0000${desc}`
     const hit = this.derivedCache.get(name)
     if (hit && hit.key === key) return hit
+    if (hit) this.derivedCache.delete(name)
     const tags = deriveUnmanagedTags(name, desc, hostTags, this.cfg)
     const keywords = deriveDescriptionKeywords(name, desc)
     const value = { key, tags, keywords }
     this.derivedCache.set(name, value)
+    this.markCacheDirty()
     return value
   }
 
@@ -403,8 +503,8 @@ export class PoolRegistry {
         this.derivedCache.delete(name)
       }
     }
-    // v1.12：保留既有登记序记录，按 maxPoolTools 统一裁剪（热调低上限时立即淘汰多余记录），
-    // 剩余有效定义按宿主顺序补入；未保留者全部计入 overflow，保证 pool 尺寸严格 ≤ maxPoolTools。
+    // v1.25：取消硬容量截断 —— 宿主提供的全部合法工具一律保留；配置仅作为软容量下限，
+    // 实际容量按观测工具数动态扩容（C = max(cfg, N)，cfg=0 表示不设上限），overflow 恒为 0。
     const existingOrdered = [...this.records.values()].sort(
       (a, b) => a.registrationOrder - b.registrationOrder,
     )
@@ -413,16 +513,11 @@ export class PoolRegistry {
       ...existingOrdered.map((r) => r.name),
       ...validOrder.filter((n) => !existingNames.has(n)),
     ]
-    const keepNames = new Set(candidateNames.slice(0, Math.max(0, this.cfg.maxPoolTools)))
-    for (const rec of existingOrdered) {
-      if (keepNames.has(rec.name)) continue
-      rec.registered = false
-      this.records.delete(rec.name)
-      this.hostTags.delete(rec.name)
-      this.derivedCache.delete(rec.name)
-      this.pendingAvailability.delete(rec.name)
-    }
-    const overflowNames = candidateNames.slice(keepNames.size)
+    const keepNames = new Set(candidateNames)
+    const overflowNames: string[] = []
+    this.capacity = effectivePoolCapacity(this.cfg.maxPoolTools, validOrder.length)
+    this.capacityExpanded = this.cfg.maxPoolTools > 0 && validOrder.length > this.cfg.maxPoolTools
+    if (this.records.size !== validOrder.length) this.rescheduleCache()
     const seen = new Set<string>()
     for (const def of defs) {
       if (typeof def?.name !== 'string' || !TOOL_NAME_RE.test(def.name)) continue
@@ -835,9 +930,19 @@ export class PoolRegistry {
   }
 
   private refresh(): PoolSnapshot {
+    let dirty = false
     for (const rec of this.records.values()) {
-      if (rec.tokens === null) rec.tokens = estimateToolTokens(rec)
+      if (rec.tokens !== null) continue
+      const cached = this.tokenCache.get(rec.defDigest)
+      if (cached !== undefined) {
+        rec.tokens = cached
+      } else {
+        rec.tokens = estimateToolTokens(rec)
+        this.tokenCache.set(rec.defDigest, rec.tokens)
+        dirty = true
+      }
     }
+    if (dirty) this.markCacheDirty()
     const next = this.buildSnapshot(this.version + 1)
     if (next.signature !== this.snapshot.signature) {
       this.version += 1
@@ -845,9 +950,12 @@ export class PoolRegistry {
     } else if (
       next.pendingCount !== this.snapshot.pendingCount ||
       next.overflow !== this.snapshot.overflow ||
-      !sameStrings(next.overflowNames, this.snapshot.overflowNames)
+      !sameStrings(next.overflowNames, this.snapshot.overflowNames) ||
+      next.capacity !== this.snapshot.capacity ||
+      next.capacityExpanded !== this.snapshot.capacityExpanded ||
+      JSON.stringify(next.cache) !== JSON.stringify(this.snapshot.cache)
     ) {
-      // 仅挂起/溢出元数据变化：刷新快照但不递增池版本（不触发会话 base 重算）
+      // 仅挂起/容量/缓存观测元数据变化：刷新快照但不递增池版本（不触发会话 base 重算）
       this.snapshot = { ...next, version: this.version }
     }
     return this.snapshot
@@ -913,6 +1021,9 @@ export class PoolRegistry {
       pendingCount: this.pending.size,
       overflow: this.overflow,
       overflowNames: Object.freeze([...this.overflowNames]) as readonly string[],
+      capacity: this.capacity,
+      capacityExpanded: this.capacityExpanded,
+      cache: this.derivedCache.stats(),
       internalNames: Object.freeze(internalNames) as readonly string[],
       deferLoadingCount,
     })

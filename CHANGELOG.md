@@ -2,6 +2,43 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.25.0] - 2026-12-23
+
+v1.25 动态容量与持久化缓存迭代（`feature/v1.25-dynamic-capacity-persistence`）：消除工具池与工具相关列表的固定容量上限，改为“默认不限 + 正数软下限动态扩容 + 高安全护栏”；新增 `<DSH_HOME>/tool-gateway/gateway-state.json` 原子持久化与 TTL-LRU 缓存，持久化会话快照、池缓存与审计事件，支持冷恢复与热重载。`engines.dsh` 保持 `>=0.2.3-alpha.2` 且不设上界，全部新增逻辑不依赖宿主新 API，保持零运行时依赖。
+
+### Added
+
+- **工具池无截断动态容量**：`maxPoolTools` 默认改为 `0`（不限，范围 0–100000）；正数仅作软容量，工具数超出时自动扩容（`capacity=max(cfg,N)`、`capacityExpanded=true`），`rebuild` 不再 `slice` 裁剪工具，`overflow` 恒为 0、`overflowNames` 保持兼容空数组；`shared/limits.ts` 新增 `effectivePoolCapacity` 与 `effectivePinnedLimit / effectiveDeniedLimit / effectiveScopeToolsLimit / effectiveSessionDeniedLimit / effectiveProfileTextBytesLimit`。
+- **TTL-LRU 缓存子系统**：新增 `src/shared/lru.ts`（O(1) 均摊 `Map` LRU + TTL + `resize/entries/stats`）；工具池派生元数据与 token 估算缓存由无界 `Map` 迁移为容量随池规模动态调整的 TTL-LRU，导出/加载缓存快照，`status.pool.cache` 暴露命中/未命中/过期/淘汰/容量。
+- **状态持久化 `StateStore`**：新增 `src/storage/state-store.ts`，单文件 `gateway-state.json`（schemaVersion 1）+ `.bak` + canonical SHA-256 校验和 + 临时文件/fsync/rename 原子写 + 8 MiB 护栏 + 防抖写链 + 非符号链接检查；支持主文件损坏回退 `.bak` 与 reset 降级；保存会话快照、池缓存与审计事件，支持 TTL 与最大快照数裁剪。
+- **配置 `persistence`**：新增 `{enabled,cacheEnabled,auditEnabled,sessionTtlHours,maxSessionSnapshots,flushDebounceMs}`（默认 `true,true,true,168,512,400`）；`enabled=false` 退回纯内存模式；Schema 与 `normalizeConfig` 校验范围并纳入配置白名单。
+- **冷恢复与热重载**：`SessionRuntime.restoreChecked/restoredFromDisk`；`GatewayCore.init()` 先加载持久化再初始化工作空间；`onAgentCreated/onPreStep` 按 `agentId` 恢复会话 active/denied/deactivated/manual/feedback/queue/workspace/steps/计数等状态，恢复后首步预置并集保留已解锁工具并继续对账；`dispose()` 强制 flush 池缓存与状态文件；会话内存淘汰与容量上限解耦。
+- **契约与界面**：`GatewayStatus.gateway.persistence`、`pool.capacity/capacityExpanded/cache`、`sessions[].restored`；总览页“池容量”显示 `∞` 或动态容量（扩容 `+`）；`dsh-plugin.json` 数据写权限说明同步 `gateway-state.json`；新增研究文档 `docs/网关端规范/21-动态容量与持久化缓存研究.md` 并同步文档集 30 篇、`scripts/check-release.mjs` 运行时数据隔离扫描覆盖 `gateway-state*.json`。
+
+### Changed
+
+- 工具相关容量从固定值改为动态/安全护栏：`SESSION_MAX_DENIED=4096`、`PROFILE_MAX_PINNED=4096`、`PROFILE_MAX_DENIED=4096`、`PROFILE_MAX_SUPPRESSED=512`、`SCOPE_MAX_PLUGINS=512`、`SCOPE_MAX_TOOLS=4096`；`maxSessions` 上限 1024、工作空间档案上限 256、存储上限 4 MiB、档案文本 256 KiB；反馈队列上限 `max(64,N)`；`gateway_tools.tools` 移除每次 2000 项截断（仅校验合法名并去重）；活跃 Agent 跟踪取消 64 截断，由 disposed 事件清理。
+- `GatewayCore` 版本 `VERSION`、`API_VERSION`、`package.json`、`dsh-plugin.json` 统一升至 `1.25.0`；`docs/doc-manifest.json` `setVersion=1.25`。
+- `AuditLog` 支持 `restore/allEvents/onChange`，持久化采用按需 provider，避免每次写入复制整表；审计恢复按当前留存策略收敛并按 `ts|kind|actor|tool|reasonCode` 去重。
+
+### Fixed
+
+- **容量上限导致的功能边界**：300+ 工具宿主不再出现工具池被裁剪至 500、会话禁用上限 64 被顶回、反馈队列/批量激活/隐藏调用列表被截断、工作空间 pinned/denied/scope 固定上限过小等容量缺口。
+- **重启/热重载状态丢失**：插件 dispose 重载或会话内存淘汰后，活跃/禁用/手工解锁/反馈队列/工作空间绑定与审计历史可从磁盘恢复，避免解锁工具丢失与重复探索；主文件损坏可回退 `.bak` 并暴露 `degraded` 状态。
+- **陈旧缓存**：派生元数据缓存携带同义词/标签/描述签名，失配即重算；token 缓存以 `defDigest` 为稳定键，工具定义变更自动失效。
+
+### Security
+
+- 状态文件仅写插件数据目录，拒绝符号链接/非普通文件/超限文件（8 MiB），目录/文件尽量 0700/0600；SHA-256 校验和 + `.bak` 防截断/损坏；快照加载做工具名正则、类型、长度、有限性白名单校验，审计事件字段白名单并过滤敏感键；不保存工作区原始路径与工具参数。
+- 不接入任何强制宿主新 API，不引入运行时依赖；`persistence.enabled=false` 时不读写状态文件；读写失败均 fail-soft，不阻塞会话主流程。
+
+### Verification
+
+- `pnpm run gate`：通过（141 文件格式化、92 文件 lint 0 警告、`compat:check` 通过且 floor `>=0.2.3-alpha.2` 无上界、`selfcheck` 1.25.0 通过、双 TS 工程类型检查、22 测试文件 258 条全部通过、覆盖率 Stmts 89.37% / Branch 82.83% / Funcs 91.90% / Lines 93.80%、`client.js` 320.0 KB / 320 KB、`docs:check` 30 篇 0 warning、`release:check` 54 闭包文件并更新 SHA256SUMS）。
+- 沙箱 `pnpm run e2e:sandbox`：35/35 通过；真实 DSH 0.3.0-rc.4 隔离 profile 下 `policy=progressive admission=open baseTokens=1041 saved=11407`，配置热更新/持久化/重启保持通过，profile patch 含 `persistence` 默认配置（`sessionTtlHours=168`、`maxSessionSnapshots=512`、`flushDebounceMs=400`）。
+- 真机 `pnpm run verify:real`：34/34 通过；版本/API `1.25.0/1.25.0`，`degraded=false`，`admissionPolicy=open`、`baseTokens=1091`、`saved=11419`，池 38 工具、插件目录 18 组（244 条目录项），配置经官方 configEditor 热更新/持久化通过。
+- A/B 冒烟 `pnpm run eval:ab -- --runs=1 --sets=minimal`：28/28 通过；工具 token cl100k 7926→1677（-78.85%），请求 token 31071→13489（-56.59%），自适应发现/激活/执行与未激活拦截闭环通过。
+
 ## [1.24.0] - 2026-12-23
 
 v1.24 去硬预算与开放准入迭代（`feature/DSH-34-open-admission-minimal-injection`）：依据文档 20 的事故复盘，取消默认工具数量与 token 预算对工具准入的硬限制，改为“最小初始注入 + 开放准入 + 需求驱动自动放行”，修复真实 `cordis` 310 工具会话 11 槽位占满后的 `BLOCKED_BY_MAX_ACTIVE` 死锁、宿主强制可见工具被误判为 `PRESET_SCOPE_BLOCKED`、恢复会话首请求短暂泄漏全量工具三类缺口。`engines.dsh` 保持 `>=0.2.3-alpha.2` 且不设上界，全部新增宿主接口可选、只读、fail-soft。

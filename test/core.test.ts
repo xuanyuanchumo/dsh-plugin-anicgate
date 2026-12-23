@@ -217,8 +217,8 @@ describe('pre-step / workspace scenario A,B with a,b,c,d plugins', () => {
 
     // 状态 / 解释
     const status = core.status('A2')
-    expect(status.gateway.version).toBe('1.24.0')
-    expect(status.gateway.apiVersion).toBe('1.24.0')
+    expect(status.gateway.version).toBe('1.25.0')
+    expect(status.gateway.apiVersion).toBe('1.25.0')
     expect(status.pool.total).toBe(6)
     expect(status.pool.managed).toBe(6)
     expect(status.session?.workspace).toMatchObject({
@@ -548,7 +548,7 @@ describe('v1.8 hardening', () => {
     expect(core.lastDecision('U1')!.changed).toBe(false)
   })
 
-  it('keeps pool-overflow tools visible under pass-through and blocks them under deny', async () => {
+  it('keeps all pool tools without overflow under pass-through and blocks unmanaged under deny (v1.25)', async () => {
     const home = mkdtempSync(join(tmpdir(), 'tg-core-'))
     tmpDirs.push(home)
     const core = new GatewayCore({
@@ -563,8 +563,11 @@ describe('v1.8 hardening', () => {
       toolsSource: () => DEFS,
     })
     core.refreshPoolFromTools()
-    expect(core.pool.current().overflowNames).toEqual(['b1', 'c1', 'c2', 'd1'])
-    expect(core.status().pool.overflowNames).toEqual(['b1', 'c1', 'c2', 'd1'])
+    expect(core.pool.current().overflowNames).toEqual([])
+    expect(core.pool.current().all).toHaveLength(6)
+    expect(core.pool.current().capacity).toBe(6)
+    expect(core.pool.current().capacityExpanded).toBe(true)
+    expect(core.status().pool.overflow).toBe(0)
     await core.init()
     const ag = makeAgent('O1', 'C:\\W\\O')
     await core.onPreStep(ag, { messages: [], stepKey: 'o1' })
@@ -1003,7 +1006,7 @@ describe('v1.12 workspace delete summary, session deny cap and overflow visibili
     expect(core.listWorkspaces()).toHaveLength(0)
   })
 
-  it('keeps the session manual deny cap at 64 regardless of workspace.maxDeniedTools (v1.12)', async () => {
+  it('dynamically expands session deny limit beyond 64 regardless of workspace.maxDeniedTools (v1.25)', async () => {
     const home = mkdtempSync(join(tmpdir(), 'tg-core-'))
     tmpDirs.push(home)
     const defs: HostToolDef[] = Array.from({ length: 66 }, (_, i) => ({
@@ -1026,13 +1029,13 @@ describe('v1.12 workspace delete summary, session deny cap and overflow visibili
     await core.init()
     const ag = makeAgent('DL1', 'C:\\W\\DenyCap')
     await core.onPreStep(ag, { messages: [], stepKey: 'dl1' })
-    for (let i = 0; i < 64; i += 1) {
+    for (let i = 0; i < 66; i += 1) {
       expect(core.deny('DL1', `tool${i}`).ok).toBe(true)
     }
-    expect(core.deny('DL1', 'tool64')).toEqual({ ok: false, code: 'GW-E-306' })
+    expect(core.sessionState('DL1')!.denied.size).toBe(66)
   })
 
-  it('hides evicted overflow tools that remain in a stale active set under unmanagedPolicy=deny (v1.12)', async () => {
+  it('keeps tools active when maxPoolTools shrinks and never marks them overflow (v1.25)', async () => {
     const core = makeCore({
       unmanagedPolicy: 'deny',
       maxPoolTools: 3,
@@ -1045,11 +1048,12 @@ describe('v1.12 workspace delete summary, session deny cap and overflow visibili
     await core.onPreStep(ag, { messages: [], stepKey: 'ov1' })
     expect(core.sessionState('OV1')!.activeSet.has('b1')).toBe(true)
     expect(core.patchConfig({ maxPoolTools: 2 }).ok).toBe(true)
-    expect(core.status().pool.total).toBe(2)
-    expect(core.status().pool.overflowNames).toContain('b1')
+    expect(core.status().pool.total).toBe(6)
+    expect(core.status().pool.overflowNames).toEqual([])
+    expect(core.status().pool.capacity).toBe(6)
     expect(core.deny('OV1', 'a2').ok).toBe(true)
-    // 手动重施约束时，溢出且未通过 pass-through 过滤的旧 active 工具必须进入宿主 deny 集
-    expect(ag.log.deny.at(-1)).toContain('b1')
+    // 工具仍注册在池中：手动重施约束时不应把已注册且仍活跃的 b1 当作未注册工具隐藏
+    expect(ag.log.deny.at(-1) ?? []).not.toContain('b1')
   })
 })
 

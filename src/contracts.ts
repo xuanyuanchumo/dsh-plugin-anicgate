@@ -300,6 +300,16 @@ export interface GatewayStatus {
       hostSupported?: boolean
       hostSynced?: number
     }
+    /** v1.25：本地状态持久化观测（会话快照/元数据缓存/审计）。 */
+    persistence?: {
+      configured: boolean
+      enabled: boolean
+      loaded: boolean
+      degraded: 'none' | 'backup' | 'reset'
+      cacheEnabled: boolean
+      auditEnabled: boolean
+      snapshots: number
+    }
     capabilities: {
       restrict: boolean
       guard: boolean
@@ -326,8 +336,21 @@ export interface GatewayStatus {
     unmanaged: number
     pending: number
     overflow: number
-    /** v1.9：溢出池上限被裁剪的工具名（按 registrationOrder 保留前 maxPoolTools 个）。 */
+    /** v1.24：历史字段；v1.25 起不再截断工具，恒为空数组。 */
     overflowNames?: string[]
+    /** v1.25：有效池容量；null 表示不设上限；正数为动态扩容后的软容量。 */
+    capacity?: number | null
+    /** v1.25：工具数超过配置软容量后是否已自动扩容。 */
+    capacityExpanded?: boolean
+    /** v1.25：池元数据 TTL-LRU 缓存统计。 */
+    cache?: {
+      hits: number
+      misses: number
+      expired: number
+      evictions: number
+      size: number
+      capacity: number
+    }
     tokenEstimateTotal: number
     /** v1.20：当前策略下默认可见集（base/内部工具；pass-through 含全部未纳管）的 token 估算。 */
     baseTokenEstimate?: number
@@ -344,6 +367,8 @@ export interface GatewayStatus {
     steps: number
     activeCount: number
     workspaceIndex?: string
+    /** v1.25：本次运行是否由磁盘会话快照冷恢复。 */
+    restored?: boolean
   }>
   session: null | {
     index: string
@@ -656,5 +681,5 @@ export interface ToolGatewayService {
   updateConfig?(patch: unknown, opts: { ifMatch: number }): ConfigUpdateResult
 }
 
-export const API_VERSION = '1.24.0'
+export const API_VERSION = '1.25.0'
 export const CONTRACTS_SCHEMA_VERSION = 1 as const

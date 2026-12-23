@@ -124,6 +124,16 @@ export interface GatewayStatus {
       hostSynced?: number
     }
     capabilities: GatewayCapabilities
+    /** v1.25：本地状态持久化观测。 */
+    persistence?: {
+      configured: boolean
+      enabled: boolean
+      loaded: boolean
+      degraded: 'none' | 'backup' | 'reset'
+      cacheEnabled: boolean
+      auditEnabled: boolean
+      snapshots: number
+    }
   }
   pool: {
     total: number
@@ -133,6 +143,17 @@ export interface GatewayStatus {
     pending: number
     overflow: number
     overflowNames?: string[]
+    /** v1.25：有效池容量（null=不限；正数=动态扩容后的软容量）与 TTL-LRU 缓存统计。 */
+    capacity?: number | null
+    capacityExpanded?: boolean
+    cache?: {
+      hits: number
+      misses: number
+      expired: number
+      evictions: number
+      size: number
+      capacity: number
+    }
     tokenEstimateTotal: number
     /** v1.20：常驻/默认可见集 token 估算、预计节省与宿主 deferLoading 数量。 */
     baseTokenEstimate?: number

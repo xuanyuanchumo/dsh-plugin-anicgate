@@ -12,6 +12,8 @@ export interface AuditOptions {
   maxEntries: () => number
   retentionDays: () => number
   onEvent?: (event: AuditEvent) => void
+  /** v1.25：审计数据集变化时通知 owner 防抖落盘。 */
+  onChange?: () => void
 }
 
 const SENSITIVE_KEYS = new Set(['path', 'canonical', 'key', 'workspaceKey', 'roots', 'raw'])
@@ -176,7 +178,36 @@ export class AuditLog {
     } catch {
       // 日志出口异常不影响主流程
     }
+    try {
+      this.opts.onChange?.()
+    } catch {
+      // 持久化调度异常不影响主流程
+    }
     return full
+  }
+
+  /** v1.25：从持久化状态恢复审计环形缓冲（重新按当前留存策略收敛，不触发 onChange）。 */
+  restore(events: readonly AuditEvent[]): number {
+    const cutoff = this.opts.now() - this.opts.retentionDays() * 86_400_000
+    const max = this.opts.maxEntries()
+    const seen = new Set<string>()
+    const restored: AuditEvent[] = []
+    for (const e of events) {
+      if (!e || typeof e.ts !== 'number' || !Number.isFinite(e.ts) || e.ts < cutoff) continue
+      const clean = cloneEvent(e)
+      const key = `${clean.ts}|${clean.kind}|${clean.actor}|${clean.tool ?? ''}|${clean.reasonCode ?? ''}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      restored.push(clean)
+    }
+    restored.sort((a, b) => a.ts - b.ts)
+    this.items = restored.slice(-max)
+    return this.items.length
+  }
+
+  /** v1.25：导出全部审计事件副本（用于持久化）。 */
+  allEvents(): AuditEvent[] {
+    return this.items.map(cloneEvent)
   }
 
   /** 最新在前；kind 可选前缀过滤（向后兼容 v1.16 及更早）。 */

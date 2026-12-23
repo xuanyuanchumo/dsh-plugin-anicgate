@@ -2,7 +2,7 @@
   "manifestVersion": "0.15",
   "id": "dsh-plugin-anicgate",
   "name": "dsh-plugin-anicgate",
-  "version": "1.24.0",
+  "version": "1.25.0",
   "license": "MIT",
   "description": "Single-package DSH plugin: dynamic, host-installed-plugin-aware tool pool with progressive disclosure by default (preset-aware minimal base set, frequency-based dynamic promotion, dynamic token/tool budget, on-demand discovery/activation gateway_tools), dynamic filtering and cache-first visibility control, plus a bundled React operations panel.",
   "facets": {
@@ -37,7 +37,7 @@
     {
       "name": "tool-gateway.data.workspaces",
       "scope": "plugin-data-write",
-      "reason": "Persist workspace tool policies and usage counters under <DSH_HOME>/tool-gateway (workspaces.json + .bak + workspace-usage.json) with atomic writes; nothing else is written."
+      "reason": "Persist workspace tool policies, usage counters, session snapshots, tool-pool metadata cache and audit history under <DSH_HOME>/tool-gateway (workspaces.json + .bak + workspace-usage.json + gateway-state.json + .bak) with atomic writes and size guards; nothing outside this plugin data directory is written."
     },
     {
       "name": "tool-gateway.web.routes",
