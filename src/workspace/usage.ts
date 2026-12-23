@@ -9,6 +9,7 @@ import {
   PROFILE_MAX_STRIKES,
   PROFILE_MAX_SUGGESTIONS,
   PROFILE_MAX_SUPPRESSED,
+  effectivePinnedLimit,
 } from '../shared/limits.js'
 import { USAGE_FILE } from './store.js'
 import { TOOL_NAME_RE } from '../shared/tool-name.js'
@@ -16,9 +17,9 @@ import type { WorkspaceView } from './types.js'
 import type { UsageWindowRow } from './view.js'
 
 const DAY_MS = 86_400_000
-const MAX_SESSIONS_PER_DAY = 64
-const MAX_TOOLS_PER_WORKSPACE_DAY = 500
-const MAX_WORKSPACES_PER_DAY = 256
+const MAX_SESSIONS_PER_DAY = 512
+const MAX_TOOLS_PER_WORKSPACE_DAY = 2000
+const MAX_WORKSPACES_PER_DAY = 1024
 const MAX_SUGGESTIONS = PROFILE_MAX_SUGGESTIONS
 const MAX_STRIKES = PROFILE_MAX_STRIKES
 
@@ -328,7 +329,7 @@ export class WorkspaceUsageTracker {
     let promote: string | null = null
     if (
       this.promotions7d(hashKey(prof.key), now) < cfg.workspace.autoPull.maxPerWeek &&
-      prof.pinned.length < cfg.workspace.maxPinnedTools
+      prof.pinned.length < effectivePinnedLimit(cfg.workspace.maxPinnedTools, 0)
     ) {
       promote =
         sortedCands.find(

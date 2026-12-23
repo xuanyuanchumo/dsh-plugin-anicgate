@@ -32,7 +32,7 @@ export interface PatchValidation {
     patch?: WorkspacePatch;
 }
 /** 校验 WorkspacePatch 白名单与边界（错误信息仅含字段路径，不回显值）。 */
-export declare function validatePatch(input: unknown, cfg: Config): PatchValidation;
+export declare function validatePatch(input: unknown, cfg: Config, poolSize?: number): PatchValidation;
 export interface ApplyPatchContext {
     key: string;
     roots: string[];

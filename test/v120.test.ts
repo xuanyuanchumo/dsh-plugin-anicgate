@@ -415,7 +415,7 @@ describe('v1.20 progressive core behavior', () => {
     expect(
       core.handleGatewayTools(id, { action: 'activate', tools: Array(2001).fill('readFile') }).error
         ?.code,
-    ).toBe('INVALID_ARGS')
+    ).not.toBe('INVALID_ARGS')
     expect(
       core.handleGatewayTools(undefined, { action: 'activate', tools: ['webSearch'] }).error?.code,
     ).toBe('SESSION_UNAVAILABLE')
@@ -509,21 +509,22 @@ describe('v1.20 progressive core behavior', () => {
     expect(res.results?.[0]?.code).toBe('UNMANAGED')
   })
 
-  it('fail-closes overflow tools in progressive mode (hidden, restricted, not discoverable)', async () => {
+  it('keeps tools beyond configured soft capacity discoverable without overflow (v1.25)', async () => {
     const { core, agent } = setup({ maxPoolTools: 4 })
     await core.onPreStep(agent, msg('', 's1'))
     const snap = core.pool.current()
-    expect(snap.overflow).toBeGreaterThan(0)
-    const overflowName = snap.overflowNames[0]!
-    const deny = new Set(agent.deny.at(-1) ?? [])
-    expect(deny.has(overflowName)).toBe(true)
+    expect(snap.overflow).toBe(0)
+    expect(snap.overflowNames).toEqual([])
+    expect(snap.all.length).toBeGreaterThan(4)
+    expect(snap.capacity).toBe(snap.all.length)
+    expect(snap.capacityExpanded).toBe(true)
+    const extraName = snap.names[snap.names.length - 1]!
     const search = core.handleGatewayTools(agent.sessionId, {
       action: 'search',
-      query: overflowName,
+      query: extraName,
     })
-    expect(search.items?.some((i) => i.name === overflowName)).toBe(false)
-    const verdict = agent.guards.at(-1)!({ name: overflowName, agent }) as { reason?: string }
-    expect(verdict?.reason).toContain('NOT_REGISTERED')
+    expect(search.ok).toBe(true)
+    expect(search.items?.some((i) => i.name === extraName)).toBe(true)
   })
 
   it('returns a structured error when disabled, and never exposes a broken tool render', async () => {

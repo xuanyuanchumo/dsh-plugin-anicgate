@@ -30,6 +30,7 @@ import type {
 } from './types.js'
 import { hashKey, WorkspaceUsageTracker } from './usage.js'
 import { TOOL_NAME_RE } from '../shared/tool-name.js'
+import { effectivePinnedLimit } from '../shared/limits.js'
 import {
   applyWorkspacePatch,
   composeWorkspaceView,
@@ -523,7 +524,7 @@ export class WorkspaceManager {
   ): { ok: boolean; message?: string; preview?: WorkspacePreview } {
     this.syncHostFacts()
     const cfg = this.opts.getConfig()
-    const validation = validatePatch(patchInput, cfg)
+    const validation = validatePatch(patchInput, cfg, this.opts.getPool().names.length)
     if (!validation.ok || !validation.patch)
       return { ok: false, message: validation.message ?? 'patch: invalid' }
     const entry = this.entryByIndex(index)
@@ -589,7 +590,8 @@ export class WorkspaceManager {
       this.syncHostFacts()
       const cfg = this.opts.getConfig()
       const now = this.opts.now()
-      const validation = validatePatch(patchInput, cfg)
+      const poolSize = this.opts.getPool().names.length
+      const validation = validatePatch(patchInput, cfg, poolSize)
       if (!validation.ok || !validation.patch) return { ok: false, code: 'GW-E-610' }
       const entry = this.entryByIndex(index)
       if (!entry) return { ok: false, code: 'GW-E-612' }
@@ -704,7 +706,8 @@ export class WorkspaceManager {
       if (!prof.suggestions.some((s) => s.tool === toolName)) return { ok: false, code: 'GW-E-610' }
       if (
         action === 'accept' &&
-        prof.pinned.length >= cfg.workspace.maxPinnedTools &&
+        prof.pinned.length >=
+          effectivePinnedLimit(cfg.workspace.maxPinnedTools, this.opts.getPool().names.length) &&
         !prof.pinned.some((p) => p.tool === toolName)
       ) {
         return { ok: false, code: 'GW-E-309' }
@@ -864,7 +867,8 @@ export class WorkspaceManager {
       if (outcome.promote && suggestionCommitOk) {
         const tool = outcome.promote
         if (
-          current.pinned.length < cfg.workspace.maxPinnedTools &&
+          current.pinned.length <
+            effectivePinnedLimit(cfg.workspace.maxPinnedTools, pool.names.length) &&
           !current.pinned.some((p) => p.tool === tool)
         ) {
           const next: WorkspaceProfile = {

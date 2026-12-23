@@ -16,11 +16,12 @@ import type { PoolSnapshot, ToolRecord } from '../model/types.js'
 import { canonicalize } from '../util/canonical.js'
 import { sha256Hex } from '../cache/sha256.js'
 import {
-  PROFILE_MAX_DENIED,
-  PROFILE_MAX_PINNED,
   SCOPE_MAX_PLUGINS,
   SCOPE_MAX_TAGS,
-  SCOPE_MAX_TOOLS,
+  effectiveDeniedLimit,
+  effectivePinnedLimit,
+  effectiveProfileTextBytesLimit,
+  effectiveScopeToolsLimit,
 } from '../shared/limits.js'
 import { resolveBase } from '../policy/base.js'
 import { isManualOnly, isProgressive } from '../pool/derive.js'
@@ -40,7 +41,6 @@ const PATCH_KEYS = [
   'autoPull',
   'clearSuppressed',
 ]
-const PROFILE_MAX_BYTES = 65_536
 
 export function cloneScope(scope: WorkspaceScope): WorkspaceScope {
   return {
@@ -415,7 +415,7 @@ function validateStringList(
 }
 
 /** 校验 WorkspacePatch 白名单与边界（错误信息仅含字段路径，不回显值）。 */
-export function validatePatch(input: unknown, cfg: Config): PatchValidation {
+export function validatePatch(input: unknown, cfg: Config, poolSize = 0): PatchValidation {
   if (!isRecord(input)) return { ok: false, message: 'patch: expected object' }
   for (const key of Object.keys(input)) {
     if (key === '__proto__' || key === 'constructor' || key === 'prototype')
@@ -457,7 +457,7 @@ export function validatePatch(input: unknown, cfg: Config): PatchValidation {
     const tools = validateStringList(
       input.scope.allowTools ?? [],
       'patch.scope.allowTools',
-      SCOPE_MAX_TOOLS,
+      effectiveScopeToolsLimit(poolSize),
       64,
       TOOL_NAME_RE,
       'patch.scope.allowTools: invalid tool name',
@@ -493,8 +493,8 @@ export function validatePatch(input: unknown, cfg: Config): PatchValidation {
       input[field],
       `patch.${field}`,
       field === 'pinned'
-        ? Math.min(cfg.workspace.maxPinnedTools, PROFILE_MAX_PINNED)
-        : Math.min(cfg.workspace.maxDeniedTools, PROFILE_MAX_DENIED),
+        ? effectivePinnedLimit(cfg.workspace.maxPinnedTools, poolSize)
+        : effectiveDeniedLimit(cfg.workspace.maxDeniedTools, poolSize),
       64,
       TOOL_NAME_RE,
       `patch.${field}: invalid tool name`,
@@ -592,7 +592,7 @@ export function applyWorkspacePatch(
 }
 
 export function isProfileTooLarge(profile: WorkspaceProfile): boolean {
-  return canonicalize(profile).length > PROFILE_MAX_BYTES
+  return canonicalize(profile).length > effectiveProfileTextBytesLimit()
 }
 
 /** 收紧判定：新增 denied ∪ scope 缩小 ∪ 删除（相对该 profile 上一版本）；仅此需下一步对账移除。 */

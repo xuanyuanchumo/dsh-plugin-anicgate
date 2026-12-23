@@ -150,22 +150,25 @@ describe('PoolRegistry', () => {
     expect(s5.all).toHaveLength(3)
   })
 
-  it('caps pool size and reports overflow', () => {
+  it('never truncates tools and dynamically expands pool capacity (v1.25)', () => {
     const { pool } = setup({ maxPoolTools: 2 })
     const s = pool.rebuild(defs)
-    expect(s.all).toHaveLength(2)
-    expect(s.overflow).toBe(1)
-    // v1.8：溢出工具名可供 pass-through 可见性一致性判定
-    expect(s.overflowNames).toEqual(['shell'])
+    expect(s.all).toHaveLength(3)
+    expect(s.overflow).toBe(0)
+    expect(s.overflowNames).toEqual([])
+    expect(s.names).toEqual(['file_read', 'file_write', 'shell'])
+    expect(s.capacity).toBe(3)
+    expect(s.capacityExpanded).toBe(true)
   })
 
-  it('tracks guidance / deferLoading in digest and tokens, and rebuilds overflow on config change', () => {
+  it('tracks guidance / deferLoading in digest and tokens, and updates dynamic capacity on config change', () => {
     const { pool, cfg } = setup({ maxPoolTools: 2 })
     const guided = defs.map((d, i) =>
       i === 0 ? { ...d, guidance: 'read carefully', deferLoading: true } : d,
     )
     let s = pool.rebuild(guided)
-    expect(s.overflowNames).toEqual(['shell'])
+    expect(s.overflowNames).toEqual([])
+    expect(s.all).toHaveLength(3)
     const rec = s.byName.get('file_read')!
     expect(rec.guidance).toBe('read carefully')
     expect(rec.deferLoading).toBe(true)
@@ -178,6 +181,8 @@ describe('PoolRegistry', () => {
     expect(s.all).toHaveLength(3)
     expect(s.overflow).toBe(0)
     expect(s.overflowNames).toEqual([])
+    expect(s.capacity).toBe(5)
+    expect(s.capacityExpanded).toBe(false)
   })
 
   it('declares before or after registration, binds and rolls back', () => {
@@ -364,17 +369,20 @@ describe('PoolRegistry', () => {
     expect(s.names).toEqual(['a1', 'c1', 'b1'])
   })
 
-  it('keeps overflow names bounded when maxPoolTools trims new tools', () => {
+  it('keeps newly registered tools without truncation and expands capacity (v1.25)', () => {
     const { pool } = setup({ maxPoolTools: 2 })
     const d = (name: string) => ({ name, description: name, parameters: {} })
     let s = pool.rebuild([d('a1'), d('b1')])
     expect(s.names).toEqual(['a1', 'b1'])
     expect(s.overflow).toBe(0)
     expect(s.overflowNames).toEqual([])
+    expect(s.capacity).toBe(2)
     s = pool.rebuild([d('a1'), d('b1'), d('c1'), d('d1')])
-    expect(s.names).toEqual(['a1', 'b1'])
-    expect(s.overflow).toBe(2)
-    expect(s.overflowNames).toEqual(['c1', 'd1'])
+    expect(s.names).toEqual(['a1', 'b1', 'c1', 'd1'])
+    expect(s.overflow).toBe(0)
+    expect(s.overflowNames).toEqual([])
+    expect(s.capacity).toBe(4)
+    expect(s.capacityExpanded).toBe(true)
   })
 
   it('freezes snapshots, syncs host tag clearing and reclaims tool high-water buckets (v1.10)', () => {
@@ -458,27 +466,33 @@ describe('PoolRegistry', () => {
 })
 
 describe('v1.12 pool cap shrink and core manual/overflow fixes', () => {
-  it('evicts excess records when maxPoolTools shrinks and re-admits overflow when raised', () => {
+  it('never evicts records when maxPoolTools shrinks and tracks dynamic capacity (v1.25)', () => {
     const { pool, cfg } = setup({ maxPoolTools: 4 })
     const d = (name: string) => ({ name, description: name, parameters: {} })
     let s = pool.rebuild([d('t1'), d('t2'), d('t3'), d('t4')])
     expect(s.names).toEqual(['t1', 't2', 't3', 't4'])
     expect(s.overflow).toBe(0)
+    expect(s.capacity).toBe(4)
     pool.setConfig(normalizeConfig({ maxPoolTools: 2 }, cfg).config)
     s = pool.current()
-    expect(s.names).toEqual(['t1', 't2'])
-    expect(s.all).toHaveLength(2)
-    expect(s.overflow).toBe(2)
-    expect(s.overflowNames).toEqual(['t3', 't4'])
-    // 提高上限：按原宿主顺序重新补入，既有登记序保持不变
+    expect(s.names).toEqual(['t1', 't2', 't3', 't4'])
+    expect(s.all).toHaveLength(4)
+    expect(s.overflow).toBe(0)
+    expect(s.overflowNames).toEqual([])
+    expect(s.capacity).toBe(4)
+    expect(s.capacityExpanded).toBe(true)
+    // 提高软容量：保持原登记序，仅刷新容量元数据
     pool.setConfig(normalizeConfig({ maxPoolTools: 4 }, cfg).config)
     s = pool.current()
     expect(s.names).toEqual(['t1', 't2', 't3', 't4'])
     expect(s.overflow).toBe(0)
     expect(s.overflowNames).toEqual([])
+    expect(s.capacity).toBe(4)
+    expect(s.capacityExpanded).toBe(false)
     s = pool.rebuild([d('t4'), d('t3'), d('t1'), d('t2'), d('t5')])
-    expect(s.names).toEqual(['t1', 't2', 't3', 't4'])
-    expect(s.overflow).toBe(1)
-    expect(s.overflowNames).toEqual(['t5'])
+    expect(s.names).toEqual(['t1', 't2', 't3', 't4', 't5'])
+    expect(s.overflow).toBe(0)
+    expect(s.capacity).toBe(5)
+    expect(s.capacityExpanded).toBe(true)
   })
 })

@@ -46,9 +46,23 @@ export interface PoolSnapshot {
     readonly managedCount: number;
     readonly unmanagedCount: number;
     readonly pendingCount: number;
-    readonly overflow: number;
-    /** 因 maxPoolTools 溢出而被忽略的宿主工具名（已排序；仅用于 pass-through 一致性）。 */
-    readonly overflowNames: readonly string[];
+    /** v1.25：历史字段保留；不再截断工具，恒为 0。 */
+    overflow: number;
+    /** v1.25：历史字段保留；恒为空数组（无硬容量溢出）。 */
+    overflowNames: readonly string[];
+    /** v1.25：有效池容量；null 表示不设上限（默认 maxPoolTools=0）；正数为动态扩容后的软容量。 */
+    capacity?: number | null;
+    /** v1.25：当前工具数超过配置软容量后是否已自动扩容。 */
+    capacityExpanded?: boolean;
+    /** v1.25：池元数据缓存统计（LRU+TTL）。 */
+    cache?: {
+        hits: number;
+        misses: number;
+        expired: number;
+        evictions: number;
+        size: number;
+        capacity: number;
+    };
     /** v1.20：网关自身注册的内部工具名（gateway_tools / gateway_status；始终优先常驻）。 */
     readonly internalNames: readonly string[];
     /** v1.20：宿主定义中声明 deferLoading === true 的工具数（观测值）。 */

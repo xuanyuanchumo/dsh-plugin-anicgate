@@ -1,23 +1,25 @@
 /**
- * 配置范围与实体上限的单一事实来源（v1.8，纯常量、零依赖）。
+ * 配置范围与实体上限的单一事实来源（v1.25，纯常量、零依赖）。
  * - 服务端 `src/config.ts` 校验与客户端 `src/client/pages/Config.ts` 表单 min/max 共用本表，杜绝两端漂移；
- * - `PROFILE_MAX_PINNED` / `PROFILE_MAX_DENIED` 为工作空间档案列表的硬上限（与 `maxPinnedTools` / `maxDeniedTools` 配置上限取 min）。
+ * - v1.25：工具相关列表上限改为「动态扩容 + 高安全护栏」：运行期按当前池规模自动扩容（见动态极限函数），
+ *   常量仅作为存储/内存保护的最终护栏，避免 310+ 工具宿主被 64/128/256 等旧固定上限截断；
+ * - `PROFILE_MAX_PINNED` / `PROFILE_MAX_DENIED` 仅作为持久化校验的最终护栏，不再直接等于生效上限。
  */
-export const PROFILE_MAX_PINNED = 64
-export const PROFILE_MAX_DENIED = 256
-/** v1.10：档案内部数组与 scope 列表硬上限（服务端校验、存储校验、客户端草稿限制共用）。 */
-export const PROFILE_MAX_SUPPRESSED = 128
-export const PROFILE_MAX_SUGGESTIONS = 32
+export const PROFILE_MAX_PINNED = 4096
+export const PROFILE_MAX_DENIED = 4096
+export const PROFILE_MAX_SUPPRESSED = 512
+export const PROFILE_MAX_SUGGESTIONS = 128
 export const PROFILE_MAX_STRIKES = 8
-export const SCOPE_MAX_PLUGINS = 64
-export const SCOPE_MAX_TOOLS = 128
-export const SCOPE_MAX_TAGS = 64
-/** v1.10：手动禁用集合硬上限（与会话状态及 docs 04 一致）。 */
-export const SESSION_MAX_DENIED = 64
+export const SCOPE_MAX_PLUGINS = 512
+export const SCOPE_MAX_TOOLS = 4096
+export const SCOPE_MAX_TAGS = 256
+/** 手动禁用集合最终护栏；运行期按当前工具池规模自动扩容。 */
+export const SESSION_MAX_DENIED = 4096
 
 export const CONFIG_LIMITS = {
   baseToolsMax: 100,
-  maxPoolTools: { min: 1, max: 2000 },
+  /** 0 = 不设上限（默认）；正数 = 软容量下限，实际容量自动扩容到当前工具数，永不截断。 */
+  maxPoolTools: { min: 0, max: 100000 },
   maxBaseTools: { min: 0, max: 100 },
   maxActiveTools: { min: 1, max: 200 },
   maxActiveTokens: { min: 500, max: 100000 },
@@ -30,7 +32,7 @@ export const CONFIG_LIMITS = {
   autoUnlockThreshold: { min: 0.5, max: 1 },
   unlockCooldownSteps: { min: 0, max: 10 },
   debounceMs: { min: 50, max: 2000 },
-  maxSessions: { min: 8, max: 256 },
+  maxSessions: { min: 8, max: 1024 },
   audit: {
     retentionDays: { min: 1, max: 90 },
     maxEntries: { min: 100, max: 10000 },
@@ -40,9 +42,9 @@ export const CONFIG_LIMITS = {
     churnWarnPer20Steps: { min: 1, max: 20 },
   },
   workspace: {
-    maxWorkspaces: { min: 1, max: 128 },
-    maxPinnedTools: { min: 1, max: 64 },
-    maxDeniedTools: { min: 16, max: 512 },
+    maxWorkspaces: { min: 1, max: 256 },
+    maxPinnedTools: { min: 1, max: 1024 },
+    maxDeniedTools: { min: 16, max: 4096 },
     autoPull: {
       minCalls: { min: 1, max: 50 },
       minSessions: { min: 2, max: 20 },
@@ -64,3 +66,34 @@ export const DYNAMIC_BUDGET_MIN_EXTRA_TOKENS = 1200
 export const SESSION_MAX_PROMOTED = 16
 /** v1.22：会话内工具调用计数表容量上限（LRU 淘汰最旧项）。 */
 export const SESSION_MAX_CALL_COUNTS = 128
+
+/**
+ * v1.25 动态容量模型（数学定义见 docs 研究文档）：
+ *   C(cfg, N) = min(HARD, max(cfg, N))
+ * 其中 N 为当前已登记工具池规模；配置值仅作为软下限，工具增加时容量单调扩展、永不截断。
+ */
+export function effectivePinnedLimit(configured: number, poolSize: number): number {
+  return Math.min(PROFILE_MAX_PINNED, Math.max(1, configured, poolSize))
+}
+
+export function effectiveDeniedLimit(configured: number, poolSize: number): number {
+  return Math.min(PROFILE_MAX_DENIED, Math.max(16, configured, poolSize))
+}
+
+export function effectiveProfileTextBytesLimit(): number {
+  return 262_144
+}
+
+export function effectiveScopeToolsLimit(poolSize: number): number {
+  return Math.max(SCOPE_MAX_TOOLS, poolSize)
+}
+
+export function effectiveSessionDeniedLimit(poolSize: number): number {
+  return Math.max(SESSION_MAX_DENIED, poolSize)
+}
+
+/** 工具池有效容量：0=不限；正数=软下限，按观测工具数自动扩容；overflow 恒为 0。 */
+export function effectivePoolCapacity(configured: number, observed: number): number | null {
+  if (configured <= 0) return null
+  return Math.max(configured, observed)
+}

@@ -47,6 +47,8 @@ export interface GatewayCoreOptions {
     hostWorkspaces?: HostWorkspaceSource;
     /** v1.22：解析活跃 Agent 的 Agent Preset id（index.ts 注入 composedPreset/presetForSession）。 */
     resolvePresetId?: (agent: AgentLike) => string | null;
+    /** v1.25：本地状态持久化目录（缺省不启用持久化；index.ts 传入 <DSH_HOME>/tool-gateway 或配置目录）。 */
+    stateDir?: string;
 }
 declare function agentKeyOf(agent: AgentLike | undefined): string;
 /** v1.13：从 session/event 的 session 对象提取稳定 id（session.id 为 branded string）。 */
@@ -63,7 +65,7 @@ export declare function extractMessageText(messages: unknown): {
  * 不依赖 Cordis 运行时（index.ts 负责事件接入），可脱离宿主在测试中驱动。
  */
 export declare class GatewayCore implements ToolGatewayService {
-    readonly apiVersion = "1.24.0";
+    readonly apiVersion = "1.25.0";
     private cfg;
     readonly auditLog: AuditLog;
     readonly metrics: Metrics;
@@ -104,8 +106,20 @@ export declare class GatewayCore implements ToolGatewayService {
     private disposed;
     private disposePromise;
     private readonly pendingTasks;
+    /** v1.25：状态持久化存储（stateDir 缺省时为 null，所有写盘路径自动降级为纯内存）。 */
+    private readonly stateStore;
+    private stateLoaded;
+    private stateStoreDegraded;
     constructor(opts?: GatewayCoreOptions);
     init(): Promise<void>;
+    private initPersistence;
+    /** v1.25：审计/会话状态变化 → 防抖落盘（未加载完成前不写，避免覆盖磁盘旧状态）。 */
+    private scheduleStatePersist;
+    /** v1.25：池元数据/token 缓存变化 → 更新状态存储并防抖落盘。 */
+    private schedulePoolCachePersist;
+    private persistSessionEntry;
+    /** v1.25：会话首次创建时尝试从持久化快照恢复状态（内存淘汰/热重载/重启续跑闭环）。 */
+    private restoreSessionIfPossible;
     /** v1.10：冷启动预热/面板桥等待存储加载完成（幂等，不抛错）。 */
     ready(): Promise<void>;
     private track;

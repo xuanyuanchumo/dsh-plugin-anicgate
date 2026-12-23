@@ -1,24 +1,26 @@
 /**
- * 配置范围与实体上限的单一事实来源（v1.8，纯常量、零依赖）。
+ * 配置范围与实体上限的单一事实来源（v1.25，纯常量、零依赖）。
  * - 服务端 `src/config.ts` 校验与客户端 `src/client/pages/Config.ts` 表单 min/max 共用本表，杜绝两端漂移；
- * - `PROFILE_MAX_PINNED` / `PROFILE_MAX_DENIED` 为工作空间档案列表的硬上限（与 `maxPinnedTools` / `maxDeniedTools` 配置上限取 min）。
+ * - v1.25：工具相关列表上限改为「动态扩容 + 高安全护栏」：运行期按当前池规模自动扩容（见动态极限函数），
+ *   常量仅作为存储/内存保护的最终护栏，避免 310+ 工具宿主被 64/128/256 等旧固定上限截断；
+ * - `PROFILE_MAX_PINNED` / `PROFILE_MAX_DENIED` 仅作为持久化校验的最终护栏，不再直接等于生效上限。
  */
-export declare const PROFILE_MAX_PINNED = 64;
-export declare const PROFILE_MAX_DENIED = 256;
-/** v1.10：档案内部数组与 scope 列表硬上限（服务端校验、存储校验、客户端草稿限制共用）。 */
-export declare const PROFILE_MAX_SUPPRESSED = 128;
-export declare const PROFILE_MAX_SUGGESTIONS = 32;
+export declare const PROFILE_MAX_PINNED = 4096;
+export declare const PROFILE_MAX_DENIED = 4096;
+export declare const PROFILE_MAX_SUPPRESSED = 512;
+export declare const PROFILE_MAX_SUGGESTIONS = 128;
 export declare const PROFILE_MAX_STRIKES = 8;
-export declare const SCOPE_MAX_PLUGINS = 64;
-export declare const SCOPE_MAX_TOOLS = 128;
-export declare const SCOPE_MAX_TAGS = 64;
-/** v1.10：手动禁用集合硬上限（与会话状态及 docs 04 一致）。 */
-export declare const SESSION_MAX_DENIED = 64;
+export declare const SCOPE_MAX_PLUGINS = 512;
+export declare const SCOPE_MAX_TOOLS = 4096;
+export declare const SCOPE_MAX_TAGS = 256;
+/** 手动禁用集合最终护栏；运行期按当前工具池规模自动扩容。 */
+export declare const SESSION_MAX_DENIED = 4096;
 export declare const CONFIG_LIMITS: {
     readonly baseToolsMax: 100;
+    /** 0 = 不设上限（默认）；正数 = 软容量下限，实际容量自动扩容到当前工具数，永不截断。 */
     readonly maxPoolTools: {
-        readonly min: 1;
-        readonly max: 2000;
+        readonly min: 0;
+        readonly max: 100000;
     };
     readonly maxBaseTools: {
         readonly min: 0;
@@ -64,7 +66,7 @@ export declare const CONFIG_LIMITS: {
     };
     readonly maxSessions: {
         readonly min: 8;
-        readonly max: 256;
+        readonly max: 1024;
     };
     readonly audit: {
         readonly retentionDays: {
@@ -89,15 +91,15 @@ export declare const CONFIG_LIMITS: {
     readonly workspace: {
         readonly maxWorkspaces: {
             readonly min: 1;
-            readonly max: 128;
+            readonly max: 256;
         };
         readonly maxPinnedTools: {
             readonly min: 1;
-            readonly max: 64;
+            readonly max: 1024;
         };
         readonly maxDeniedTools: {
             readonly min: 16;
-            readonly max: 512;
+            readonly max: 4096;
         };
         readonly autoPull: {
             readonly minCalls: {
@@ -140,3 +142,15 @@ export declare const DYNAMIC_BUDGET_MIN_EXTRA_TOKENS = 1200;
 export declare const SESSION_MAX_PROMOTED = 16;
 /** v1.22：会话内工具调用计数表容量上限（LRU 淘汰最旧项）。 */
 export declare const SESSION_MAX_CALL_COUNTS = 128;
+/**
+ * v1.25 动态容量模型（数学定义见 docs 研究文档）：
+ *   C(cfg, N) = min(HARD, max(cfg, N))
+ * 其中 N 为当前已登记工具池规模；配置值仅作为软下限，工具增加时容量单调扩展、永不截断。
+ */
+export declare function effectivePinnedLimit(configured: number, poolSize: number): number;
+export declare function effectiveDeniedLimit(configured: number, poolSize: number): number;
+export declare function effectiveProfileTextBytesLimit(): number;
+export declare function effectiveScopeToolsLimit(poolSize: number): number;
+export declare function effectiveSessionDeniedLimit(poolSize: number): number;
+/** 工具池有效容量：0=不限；正数=软下限，按观测工具数自动扩容；overflow 恒为 0。 */
+export declare function effectivePoolCapacity(configured: number, observed: number): number | null;

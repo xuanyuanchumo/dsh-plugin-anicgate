@@ -2,9 +2,16 @@
 
 > Single-package DeepSeek Harness (DSH) plugin: workspace-scoped minimal tool sets, progressive disclosure, dynamic filtering and cache-first visibility control, with a bundled React operations panel and host-side HTTP bridge.
 >
-> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.4 through v1.24 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
+> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.4 through v1.25 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
 
 [中文 README](./README.md) · [Documentation set](./docs/README.md) · [Changelog](./CHANGELOG.md)
+
+## v1.25 dynamic capacity and persistent cache
+
+- **No hard pool cap**: `maxPoolTools` defaults to `0` (unlimited); a positive value is a soft floor that auto-expands with the host tool count, and valid tools are never truncated (`overflow` is always 0). Session deny lists, feedback queue, `gateway_tools.tools`, workspace pinned/denied/scope lists, live-agent tracking and profile/store limits grow with pool size and keep high safety guardrails.
+- **TTL-LRU cache**: O(1) amortized `Map` LRU with TTL for derived pool metadata and token estimates, sized dynamically from pool size, serializable across restarts, with hit/eviction/expiry stats in status.
+- **Persistent state & cold restore**: `<DSH_HOME>/tool-gateway/gateway-state.json` (+ `.bak`, SHA-256 checksum, atomic write, 8 MiB guard) stores session snapshots, pool cache and audit events. Active/denied/manual/feedback/queue/workspace state is restored by `agentId` after dispose, hot reload or restart; a corrupt main file falls back to the backup.
+- **Configurable**: `persistence: { enabled, cacheEnabled, auditEnabled, sessionTtlHours, maxSessionSnapshots, flushDebounceMs }` (defaults `true,true,true,168,512,400`); `enabled=false` keeps everything in memory. The overview shows pool capacity (`∞` or expanded capacity) and persistence state.
 
 ## Features
 

@@ -251,17 +251,7 @@ function OverviewPageImpl(props: {
           'div',
           { className: 'tg-kv' },
           h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.overflow')),
-          h(
-            'span',
-            {
-              className: 'tg-kv-v',
-              title:
-                pool.overflowNames && pool.overflowNames.length > 0
-                  ? pool.overflowNames.join(', ')
-                  : undefined,
-            },
-            String(pool.overflow),
-          ),
+          h('span', { className: 'tg-kv-v' }, String(pool.capacity ?? '∞')),
         ),
         h(
           'div',

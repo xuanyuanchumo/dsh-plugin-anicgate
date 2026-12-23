@@ -18,6 +18,18 @@ export interface WorkspaceConfig {
         idleDemoteDays: number;
     };
 }
+/** v1.25：本地持久化与缓存策略（统一落在 workspace.storeDir / <DSH_HOME>/tool-gateway）。 */
+export interface PersistenceConfig {
+    enabled: boolean;
+    cacheEnabled: boolean;
+    auditEnabled: boolean;
+    /** 会话快照保留时长（小时）；超时快照在加载/保存时清理。 */
+    sessionTtlHours: number;
+    /** 磁盘保留的会话快照最大条数（按最近活动时间裁剪，不影响当前活跃会话）。 */
+    maxSessionSnapshots: number;
+    /** 状态聚合写盘防抖（毫秒）；dispose 时强制 flush。 */
+    flushDebounceMs: number;
+}
 export interface Config {
     enabled: boolean;
     mode: AdapterMode;
@@ -68,6 +80,8 @@ export interface Config {
     };
     statusToolEnabled: boolean;
     workspace: WorkspaceConfig;
+    /** v1.25：持久化与缓存（会话快照 / 工具池元数据缓存 / 审计落盘）。 */
+    persistence: PersistenceConfig;
     /** 单包内置面板桥配置（仅宿主提供 webServer 时生效）。 */
     bridge: BridgeConfig;
 }

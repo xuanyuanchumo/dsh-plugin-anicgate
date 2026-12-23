@@ -22,6 +22,19 @@ export interface WorkspaceConfig {
   }
 }
 
+/** v1.25：本地持久化与缓存策略（统一落在 workspace.storeDir / <DSH_HOME>/tool-gateway）。 */
+export interface PersistenceConfig {
+  enabled: boolean
+  cacheEnabled: boolean
+  auditEnabled: boolean
+  /** 会话快照保留时长（小时）；超时快照在加载/保存时清理。 */
+  sessionTtlHours: number
+  /** 磁盘保留的会话快照最大条数（按最近活动时间裁剪，不影响当前活跃会话）。 */
+  maxSessionSnapshots: number
+  /** 状态聚合写盘防抖（毫秒）；dispose 时强制 flush。 */
+  flushDebounceMs: number
+}
+
 export interface Config {
   enabled: boolean
   mode: AdapterMode
@@ -65,6 +78,8 @@ export interface Config {
   metrics: { stepBufferSize: number; churnWarnPer20Steps: number }
   statusToolEnabled: boolean
   workspace: WorkspaceConfig
+  /** v1.25：持久化与缓存（会话快照 / 工具池元数据缓存 / 审计落盘）。 */
+  persistence: PersistenceConfig
   /** 单包内置面板桥配置（仅宿主提供 webServer 时生效）。 */
   bridge: BridgeConfig
 }
@@ -325,6 +340,22 @@ const DEFAULT_WORKSPACE: WorkspaceConfig = {
   },
 }
 
+/** v1.25：持久化配置范围（仅服务端校验使用，避免增大客户端 bundle）。 */
+const PERSISTENCE_LIMITS = {
+  sessionTtlHours: { min: 1, max: 720 },
+  maxSessionSnapshots: { min: 16, max: 4096 },
+  flushDebounceMs: { min: 50, max: 5000 },
+} as const
+
+const DEFAULT_PERSISTENCE: PersistenceConfig = {
+  enabled: true,
+  cacheEnabled: true,
+  auditEnabled: true,
+  sessionTtlHours: 168,
+  maxSessionSnapshots: 512,
+  flushDebounceMs: 400,
+}
+
 export const DEFAULT_CONFIG: Config = {
   enabled: true,
   mode: 'scope-restrict',
@@ -338,7 +369,7 @@ export const DEFAULT_CONFIG: Config = {
   promoteAfterCalls: 3,
   dynamicBudgetEnabled: true,
   dynamicBudgetReserveRatio: 0.5,
-  maxPoolTools: 500,
+  maxPoolTools: 0,
   baseTools: [],
   maxBaseTools: 24,
   allowEmptyBase: true,
@@ -362,6 +393,7 @@ export const DEFAULT_CONFIG: Config = {
   metrics: { stepBufferSize: 1000, churnWarnPer20Steps: 6 },
   statusToolEnabled: false,
   workspace: DEFAULT_WORKSPACE,
+  persistence: DEFAULT_PERSISTENCE,
   bridge: DEFAULT_BRIDGE_CONFIG,
 }
 
@@ -814,6 +846,7 @@ export function normalizeConfig(input: unknown, fallback: Config = DEFAULT_CONFI
       'metrics',
       'statusToolEnabled',
       'workspace',
+      'persistence',
       'bridge',
     ],
     'config',
@@ -853,6 +886,64 @@ export function normalizeConfig(input: unknown, fallback: Config = DEFAULT_CONFI
   if (metricsRaw !== undefined && !isRecord(metricsRaw))
     errors.push('config.metrics: expected object')
   checkKeys(metricsIn, ['stepBufferSize', 'churnWarnPer20Steps'], 'config.metrics', errors)
+
+  const persistenceRaw = input.persistence
+  const persistenceIn = isRecord(persistenceRaw) ? persistenceRaw : {}
+  if (persistenceRaw !== undefined && !isRecord(persistenceRaw))
+    errors.push('config.persistence: expected object')
+  checkKeys(
+    persistenceIn,
+    [
+      'enabled',
+      'cacheEnabled',
+      'auditEnabled',
+      'sessionTtlHours',
+      'maxSessionSnapshots',
+      'flushDebounceMs',
+    ],
+    'config.persistence',
+    errors,
+  )
+  const pfb = fallback.persistence ?? DEFAULT_PERSISTENCE
+  const persistence: PersistenceConfig = {
+    enabled: pickBool(persistenceIn.enabled, pfb.enabled, 'config.persistence.enabled', errors),
+    cacheEnabled: pickBool(
+      persistenceIn.cacheEnabled,
+      pfb.cacheEnabled,
+      'config.persistence.cacheEnabled',
+      errors,
+    ),
+    auditEnabled: pickBool(
+      persistenceIn.auditEnabled,
+      pfb.auditEnabled,
+      'config.persistence.auditEnabled',
+      errors,
+    ),
+    sessionTtlHours: pickInt(
+      persistenceIn.sessionTtlHours,
+      pfb.sessionTtlHours,
+      PERSISTENCE_LIMITS.sessionTtlHours.min,
+      PERSISTENCE_LIMITS.sessionTtlHours.max,
+      'config.persistence.sessionTtlHours',
+      errors,
+    ),
+    maxSessionSnapshots: pickInt(
+      persistenceIn.maxSessionSnapshots,
+      pfb.maxSessionSnapshots,
+      PERSISTENCE_LIMITS.maxSessionSnapshots.min,
+      PERSISTENCE_LIMITS.maxSessionSnapshots.max,
+      'config.persistence.maxSessionSnapshots',
+      errors,
+    ),
+    flushDebounceMs: pickInt(
+      persistenceIn.flushDebounceMs,
+      pfb.flushDebounceMs,
+      PERSISTENCE_LIMITS.flushDebounceMs.min,
+      PERSISTENCE_LIMITS.flushDebounceMs.max,
+      'config.persistence.flushDebounceMs',
+      errors,
+    ),
+  }
 
   const baseTools = pickStringArray(
     input.baseTools,
@@ -1090,6 +1181,7 @@ export function normalizeConfig(input: unknown, fallback: Config = DEFAULT_CONFI
       errors,
     ),
     workspace: pickWorkspace(input.workspace, fallback.workspace, 'config.workspace', errors),
+    persistence,
     bridge: pickBridge(input.bridge, fallback.bridge, 'config.bridge', errors),
   }
 

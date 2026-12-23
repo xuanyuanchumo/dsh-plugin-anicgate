@@ -276,15 +276,18 @@ describe('workspace view / patch', () => {
     expect(validatePatch({ denied: Array.from({ length: 17 }, (_, i) => `t${i}`) }, cfg).ok).toBe(
       false,
     )
-    // v1.8：denied 有效上限 = min(config.maxDeniedTools, 256)，不再被旧的 200 硬编码截断
+    // v1.25：denied 有效上限 = min(max(config.maxDeniedTools, poolSize), 4096) 动态扩容
     const wide = normalizeConfig({ workspace: { maxDeniedTools: 512 } }).config
     const many = (n: number): string[] => Array.from({ length: n }, (_, i) => `t${i}`)
     expect(validatePatch({ denied: many(220) }, wide).ok).toBe(true)
-    expect(validatePatch({ denied: many(256) }, wide).ok).toBe(true)
-    expect(validatePatch({ denied: many(257) }, wide).ok).toBe(false)
+    expect(validatePatch({ denied: many(512) }, wide).ok).toBe(true)
+    expect(validatePatch({ denied: many(513) }, wide).ok).toBe(false)
+    // 池规模超过配置值时按池规模动态扩容
+    expect(validatePatch({ denied: many(300) }, wide, 300).ok).toBe(true)
     const narrow = normalizeConfig({ workspace: { maxDeniedTools: 32 } }).config
     expect(validatePatch({ denied: many(32) }, narrow).ok).toBe(true)
     expect(validatePatch({ denied: many(33) }, narrow).ok).toBe(false)
+    expect(validatePatch({ denied: many(80) }, narrow, 80).ok).toBe(true)
   })
 
   it('applies patches preserving item sources and schedules tightening semantics', () => {
@@ -1269,18 +1272,18 @@ describe('workspace v1.9 hardening', () => {
         checksum: profileChecksum({ schemaVersion: 1, updatedAt: 1, profiles: [good] }),
       }
       await fs.writeFile(join(dir, BACKUP_FILE), JSON.stringify(bakPayload), 'utf8')
-      // 主文件超 1 MiB：视为损坏候选并回退 .bak
-      await fs.writeFile(join(dir, STORE_FILE), 'x'.repeat(1024 * 1024 + 16), 'utf8')
+      // 主文件超 4 MiB：视为损坏候选并回退 .bak
+      await fs.writeFile(join(dir, STORE_FILE), 'x'.repeat(4 * 1024 * 1024 + 16), 'utf8')
       const loaded = await loadWorkspaceStore(dir)
       expect(loaded.degraded).toBe('backup')
       expect(loaded.profiles.map((p) => p.key)).toEqual([good.key])
 
-      const tooMany = Array.from({ length: 129 }, (_, i) => mkProf(`L:c:/p${i}`))
+      const tooMany = Array.from({ length: 257 }, (_, i) => mkProf(`L:c:/p${i}`))
       expect(await persistWorkspaceStore(dir, tooMany, 2)).toEqual({
         ok: false,
         reason: 'too-many-profiles',
       })
-      const hugeRoot = 'a'.repeat(4096)
+      const hugeRoot = 'a'.repeat(20000)
       const huge = (i: number): WorkspaceProfile => ({
         ...mkProf(`L:c:/h${i}`),
         roots: Array.from({ length: 16 }, () => hugeRoot),
@@ -1303,7 +1306,7 @@ describe('workspace v1.9 hardening', () => {
       expect(
         isValidProfile({
           ...good,
-          pinned: Array.from({ length: 65 }, (_, i) => ({
+          pinned: Array.from({ length: 4097 }, (_, i) => ({
             tool: `t${i}`,
             source: 'manual',
             since: 1,
@@ -1313,7 +1316,7 @@ describe('workspace v1.9 hardening', () => {
       expect(
         isValidProfile({
           ...good,
-          denied: Array.from({ length: 257 }, (_, i) => ({ tool: `t${i}`, source: 'manual' })),
+          denied: Array.from({ length: 4097 }, (_, i) => ({ tool: `t${i}`, source: 'manual' })),
         }),
       ).toBe(false)
       expect(isValidProfile({ ...good, suppressed: [{ tool: 'a1', until: 9, strikes: 9 }] })).toBe(
@@ -1322,7 +1325,7 @@ describe('workspace v1.9 hardening', () => {
       expect(
         isValidProfile({
           ...good,
-          suggestions: Array.from({ length: 33 }, (_, i) => ({ tool: `t${i}` })),
+          suggestions: Array.from({ length: 129 }, (_, i) => ({ tool: `t${i}` })),
         }),
       ).toBe(false)
       expect(
@@ -1475,7 +1478,7 @@ describe('v1.10 suggestion lifecycle and store hardening', () => {
     expect(dismissed.suppressed).toHaveLength(1)
     expect(dismissed.suppressed[0]).toMatchObject({ tool: 'c1', strikes: 2 })
     expect(dismissed.suggestions).toEqual([])
-    const active = Array.from({ length: 140 }, (_, i) => ({
+    const active = Array.from({ length: 520 }, (_, i) => ({
       tool: `a${i}`,
       until: now + 1000,
       strikes: 1,
@@ -1486,7 +1489,7 @@ describe('v1.10 suggestion lifecycle and store hardening', () => {
       now,
       7,
     )
-    expect(capped.suppressed.length).toBe(128)
+    expect(capped.suppressed.length).toBe(512)
     expect(capped.suppressed.at(-1)?.tool).toBe('zz')
   })
 

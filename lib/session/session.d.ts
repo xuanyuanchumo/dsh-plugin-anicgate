@@ -48,6 +48,10 @@ export interface SessionRuntime {
     ptcBypass: boolean;
     /** v1.22：会话内工具调用次数表（用于频率晋升，容量受限）。 */
     callCounts: Map<string, number>;
+    /** v1.25：是否已尝试从持久化快照恢复（避免重复恢复覆盖新状态）。 */
+    restoreChecked: boolean;
+    /** v1.25：本次运行是否由磁盘快照恢复（用于首步预置与状态诊断）。 */
+    restoredFromDisk: boolean;
 }
 export interface SessionEntry {
     agentId: string;

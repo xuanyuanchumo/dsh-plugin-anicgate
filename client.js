@@ -110,7 +110,7 @@
         'gateway.overview.pool.managed': '已纳管',
         'gateway.overview.pool.unmanaged': '未纳管',
         'gateway.overview.pool.pending': '声明挂起',
-        'gateway.overview.pool.overflow': '超限',
+        'gateway.overview.pool.overflow': '池容量',
         'gateway.overview.pool.plugins': '插件分组',
         'gateway.overview.pool.tokens': '全量 token 估算',
         'gateway.overview.pool.baseTokens': '常驻 token 估算',
@@ -513,7 +513,7 @@
         'gateway.overview.pool.managed': 'Managed',
         'gateway.overview.pool.unmanaged': 'Unmanaged',
         'gateway.overview.pool.pending': 'Pending',
-        'gateway.overview.pool.overflow': 'Overflow',
+        'gateway.overview.pool.overflow': 'Capacity',
         'gateway.overview.pool.plugins': 'Plugin groups',
         'gateway.overview.pool.tokens': 'All-tools token estimate',
         'gateway.overview.pool.baseTokens': 'Base-set token estimate',
@@ -2175,17 +2175,7 @@
               'div',
               { className: 'tg-kv' },
               h('span', { className: 'tg-kv-k' }, t('gateway.overview.pool.overflow')),
-              h(
-                'span',
-                {
-                  className: 'tg-kv-v',
-                  title:
-                    pool.overflowNames && pool.overflowNames.length > 0
-                      ? pool.overflowNames.join(', ')
-                      : void 0,
-                },
-                String(pool.overflow),
-              ),
+              h('span', { className: 'tg-kv-v' }, String(pool.capacity ?? '∞')),
             ),
             h(
               'div',
@@ -2913,11 +2903,22 @@
       return `${getLocale() === 'en' ? label.en : label.zh}（${code}）`
     }
     // src/shared/limits.ts
+    /**
+     * 配置范围与实体上限的单一事实来源（v1.25，纯常量、零依赖）。
+     * - 服务端 `src/config.ts` 校验与客户端 `src/client/pages/Config.ts` 表单 min/max 共用本表，杜绝两端漂移；
+     * - v1.25：工具相关列表上限改为「动态扩容 + 高安全护栏」：运行期按当前池规模自动扩容（见动态极限函数），
+     *   常量仅作为存储/内存保护的最终护栏，避免 310+ 工具宿主被 64/128/256 等旧固定上限截断；
+     * - `PROFILE_MAX_PINNED` / `PROFILE_MAX_DENIED` 仅作为持久化校验的最终护栏，不再直接等于生效上限。
+     */
+    var PROFILE_MAX_PINNED = 4096
+    var PROFILE_MAX_DENIED = 4096
+    var SCOPE_MAX_TOOLS = 4096
     var CONFIG_LIMITS = {
       baseToolsMax: 100,
+      /** 0 = 不设上限（默认）；正数 = 软容量下限，实际容量自动扩容到当前工具数，永不截断。 */
       maxPoolTools: {
-        min: 1,
-        max: 2e3,
+        min: 0,
+        max: 1e5,
       },
       maxBaseTools: {
         min: 0,
@@ -2963,7 +2964,7 @@
       },
       maxSessions: {
         min: 8,
-        max: 256,
+        max: 1024,
       },
       audit: {
         retentionDays: {
@@ -2988,15 +2989,15 @@
       workspace: {
         maxWorkspaces: {
           min: 1,
-          max: 128,
+          max: 256,
         },
         maxPinnedTools: {
           min: 1,
-          max: 64,
+          max: 1024,
         },
         maxDeniedTools: {
           min: 16,
-          max: 512,
+          max: 4096,
         },
         autoPull: {
           minCalls: {
@@ -3035,7 +3036,7 @@
      */
     var DEFAULT_LIMITS = {
       maxPinned: 32,
-      maxDenied: 256,
+      maxDenied: PROFILE_MAX_DENIED,
       maxActiveTools: 60,
       maxActiveTokens: 12e3,
       maxBaseTools: 24,
@@ -3326,8 +3327,14 @@
             const w = typeof c.workspace === 'object' && c.workspace !== null ? c.workspace : {}
             const n = (v, fb) => (typeof v === 'number' && Number.isFinite(v) ? v : fb)
             setLimits({
-              maxPinned: Math.min(n(w.maxPinnedTools, DEFAULT_LIMITS.maxPinned), 64),
-              maxDenied: Math.min(n(w.maxDeniedTools, DEFAULT_LIMITS.maxDenied), 256),
+              maxPinned: Math.min(
+                n(w.maxPinnedTools, DEFAULT_LIMITS.maxPinned),
+                PROFILE_MAX_PINNED,
+              ),
+              maxDenied: Math.min(
+                n(w.maxDeniedTools, DEFAULT_LIMITS.maxDenied),
+                PROFILE_MAX_DENIED,
+              ),
               maxActiveTools: n(c.maxActiveTools, DEFAULT_LIMITS.maxActiveTools),
               maxActiveTokens: n(c.maxActiveTokens, DEFAULT_LIMITS.maxActiveTokens),
               maxBaseTools: n(c.maxBaseTools, DEFAULT_LIMITS.maxBaseTools),
@@ -3684,9 +3691,9 @@
         })
       }
       const SCOPE_CAPS = {
-        allowPlugins: 64,
-        allowTools: 128,
-        allowTags: 64,
+        allowPlugins: 512,
+        allowTools: SCOPE_MAX_TOOLS,
+        allowTags: 256,
       }
       const SCOPE_KINDS = {
         allowPlugins: 'plugins',
@@ -7746,7 +7753,7 @@
                 L.workspace.maxPinnedTools.max,
               ),
               numField(
-                `workspace.maxDeniedTools（生效 ≤256）`,
+                `workspace.maxDeniedTools（生效 ≤${PROFILE_MAX_DENIED}）`,
                 'workspace.maxDeniedTools',
                 L.workspace.maxDeniedTools.min,
                 L.workspace.maxDeniedTools.max,
