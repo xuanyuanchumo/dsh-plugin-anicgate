@@ -6,6 +6,7 @@ import type {
   AuditQueryResult,
   AuditQueryStats,
 } from '../contracts.js'
+import { redactText } from '../shared/redact.js'
 
 export interface AuditOptions {
   now: () => number
@@ -42,7 +43,8 @@ function sanitize(
     if (count >= MAX_DETAIL_KEYS) break
     if (k.length === 0 || k.length > 64 || SENSITIVE_KEYS.has(k)) continue
     if (typeof v === 'string') {
-      out[k] = v.slice(0, 80)
+      // v1.27：自由文本值（如 error/detail/reason）统一脱敏绝对路径与凭据片段后再截断。
+      out[k] = redactText(v, 80)
       count += 1
     } else if (typeof v === 'number' || typeof v === 'boolean') {
       out[k] = v
@@ -53,6 +55,7 @@ function sanitize(
 }
 
 function cloneEvent(e: AuditEvent): AuditEvent {
+  const detail = sanitize(e.detail as Record<string, unknown> | undefined)
   return {
     ts: e.ts,
     kind: e.kind,
@@ -60,7 +63,7 @@ function cloneEvent(e: AuditEvent): AuditEvent {
     ...(e.tool !== undefined ? { tool: e.tool } : {}),
     ...(e.reasonCode !== undefined ? { reasonCode: e.reasonCode } : {}),
     ...(e.workspace !== undefined ? { workspace: e.workspace } : {}),
-    ...(e.detail !== undefined ? { detail: { ...e.detail } } : {}),
+    ...(detail !== undefined ? { detail } : {}),
   }
 }
 

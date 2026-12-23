@@ -201,12 +201,13 @@ describe('engineering conventions (static)', () => {
     }
   })
 
-  it('keeps shared/ limits as a dependency-free constant module', async () => {
+  it('keeps shared/ modules free of external or cross-layer imports', async () => {
     const files = await walk(join(SRC_ROOT, 'shared'))
     expect(files.length).toBeGreaterThan(0)
     for (const file of files) {
       const text = stripComments(await fs.readFile(file, 'utf8'))
-      expect(text, relative(SRC_ROOT, file)).not.toMatch(/\bimport\b[^;]*from\s+['"]/)
+      // 允许 shared/ 内部同层相对引用；禁止外部包或跨层依赖。
+      expect(text, relative(SRC_ROOT, file)).not.toMatch(/\bimport\b[^;]*from\s+['"](?!\.\/)/)
     }
   })
 })

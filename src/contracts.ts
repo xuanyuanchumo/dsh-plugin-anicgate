@@ -316,6 +316,8 @@ export interface GatewayStatus {
       lastWriteMs?: number
       bytes?: number
     }
+    /** v1.27：最近错误摘要（最多 5 条，跨会话聚合；完整诊断见 GET /diagnostics）。 */
+    errors?: DiagnosticsError[]
     capabilities: {
       restrict: boolean
       guard: boolean
@@ -644,8 +646,77 @@ export interface ConfigUpdateResult {
 }
 
 /** C2：插件可见的网关服务（与 04 §3 一致）。 */
+/** v1.27：错误聚合摘要（按 scope + code 聚合，summary 已脱敏，不含 agentId/路径）。 */
+export interface DiagnosticsError {
+  scope: string
+  code?: string
+  count: number
+  lastAt: number
+  summary: string
+}
+
+/** v1.27：步骤摘要（GW-FR-011 / GW-T-301；不含消息原文与工具参数）。 */
+export interface StepSummary {
+  step: number
+  at: number
+  changed: boolean
+  visible: number
+  tokens: number
+  fingerprint: string
+  added: number
+  removed: number
+  blocked: number
+  candidates: number
+  workspace?: string
+}
+
+/** v1.27：诊断快照（GET /api/tool-gateway/diagnostics 与 toolGateway.diagnostics() 返回）。 */
+export interface DiagnosticsSnapshot {
+  version: string
+  apiVersion: string
+  now: number
+  metrics: Record<string, number>
+  errors: DiagnosticsError[]
+  steps: {
+    stats: {
+      recorded: number
+      changes: number
+      churnWarnings: number
+      buffered: number
+      max: number
+      threshold: number
+      windowChanges: number
+    }
+    recent: StepSummary[]
+  }
+  logs: Array<{
+    at: number
+    level: 'debug' | 'info' | 'warn' | 'error'
+    event: string
+    fields?: Record<string, string | number | boolean>
+    suppressed?: number
+  }>
+  logStats: {
+    emitted: number
+    suppressed: number
+    dropped: number
+    byLevel: Record<'debug' | 'info' | 'warn' | 'error', number>
+  }
+  persistence?: {
+    writes: number
+    writeFailures: number
+    coalesced: number
+    lastWriteMs: number
+    bytes: number
+  }
+}
+
 export interface ToolGatewayService {
   readonly apiVersion: string
+  /** v1.27：诊断快照（指标、错误摘要、步骤摘要、最近日志）；可选方法便于旧实现降级。 */
+  diagnostics?(): DiagnosticsSnapshot
+  /** v1.27：登记一次运行时错误（指标 + 日志 + 最近错误摘要；可选方法）。 */
+  recordError?(scope: string, err: unknown, code?: string): void
   declare(manifest: ToolManifest): () => void
   reportAvailability(report: ToolAvailability): () => void
   reportAvailabilityBatch(reports: ToolAvailability[]): () => void
@@ -687,5 +758,5 @@ export interface ToolGatewayService {
   updateConfig?(patch: unknown, opts: { ifMatch: number }): ConfigUpdateResult
 }
 
-export const API_VERSION = '1.26.0'
+export const API_VERSION = '1.27.0'
 export const CONTRACTS_SCHEMA_VERSION = 1 as const

@@ -8,6 +8,7 @@ import type {
   AuditExportResult,
   AuditQuery,
   AuditQueryResult,
+  DiagnosticsSnapshot,
   HostWorkspaceMeta,
   HostWorkspaceSyncInfo,
   PoolPluginsEnvelope,
@@ -102,6 +103,10 @@ export interface GatewayStatusLike {
 /** 桥实际调用的最小服务面（全部方法按鸭子类型探测）。 */
 export interface GatewayServiceFace {
   readonly apiVersion?: string
+  /** v1.27：诊断快照（指标/错误/步骤/日志）；缺失时 GET /diagnostics 返回 503 GW-E-604。 */
+  diagnostics?(): DiagnosticsSnapshot
+  /** v1.27：桥未知异常统一登记（指标 + 日志 + 最近错误摘要）。 */
+  recordError?(scope: string, err: unknown, code?: string): void
   /** v1.10：桥在分发前等待存储/工作空间初始化完成（缺失时按已就绪处理）。 */
   ready?(): Promise<void>
   status(agentId?: string): GatewayStatusLike

@@ -2,6 +2,39 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.27.0] - 2026-12-24
+
+v1.27 统一日志与错误观测体系迭代（`feature/v1.27-logging-observability`）：补齐“错误契约完善但日志/观测链路不完善”的缺口，实现统一结构化日志、统一脱敏、错误聚合与诊断快照、步骤摘要与抖动告警、HTTP 请求 ID 与桥错误回调，并接通此前未使用的指标配置。`engines.dsh` 保持 `>=0.2.3-alpha.2` 不设上界，零运行时依赖、不依赖宿主新 API。
+
+### Added
+
+- **共享脱敏** `src/shared/redact.ts`：`redactText(input, maxLen)` 去除控制字符、压缩空白、脱敏 Bearer/Basic 令牌、token/secret/password/api_key/authorization/cookie 键值、Windows/UNC/POSIX 绝对路径（`<path>` / `<redacted>`）并按上限截断；`safeToken` 限定 `[A-Za-z0-9_.:-]`。
+- **统一日志** `src/shared/logger.ts`：`GatewayLogger` 支持 debug/info/warn/error、字段上限 12 与值上限 120、固定窗口限流（默认 60s/20 条，跨窗口保留 `suppressed` 计数）、10..2000 可配环形缓冲（默认 200）、宿主 `LogSink` 按级别转发与逐级回退、`recent/stats/levelSummary/sinked`。
+- **步骤摘要** `src/metrics/steps.ts`：`StepBuffer` 记录每步摘要，滚动 20 步统计 `changed`，超过 `churnWarnPer20Steps` 且满足 20 步冷却时回调 `onChurn`；`recent/stats` 输出缓冲与窗口统计。
+- **诊断契约** `src/contracts.ts`：新增 `DiagnosticsError`、`StepSummary`、`DiagnosticsSnapshot`；`GatewayStatus.gateway.errors?`；`ToolGatewayService` 新增可选 `diagnostics?()` 与 `recordError?(scope, err, code?)`。
+- **HTTP 诊断与请求 ID**：新增 `GET /api/tool-gateway/diagnostics`（缺失诊断能力返回 503 `GW-E-604`）；所有响应携带 `x-request-id`；`BridgeDeps.onHttpError`、`MountBridgeOptions.onHttpError/onRouteError` 可选回调。
+- **测试与文档**：新增 `test/v127.test.ts` 9 条；新增研究文档 `docs/网关端规范/23-统一日志与错误观测体系研究.md`，文档集 32 篇同步至 v1.27。
+
+### Changed
+
+- **核心观测**：`GatewayCore` 持有 `log` 与 `stepBuffer`，构造时绑定 `audit.logToHost`、`metrics.stepBufferSize`、`metrics.churnWarnPer20Steps`（接通死配置）；`onPreStep` 记录步骤摘要并在抖动时写 `churn_warning_total` 指标、审计 `churn_warning` 与告警日志；`recordError` 聚合最多 32 组错误并输出 `errors_total{scope}` 与限流日志；`status().gateway.errors` 返回最近 5 组；`diagnostics()` 汇总指标/错误/步骤/日志/持久化统计；`dispose` 超时与完成输出结构化日志。
+- **入口与桥接线**：`src/index.ts` 将宿主 `ctx.logger` 作为 `logSink` 注入，启动记录 `gateway_started`、结束记录 `gateway_stopped`，各事件 `catch` 统一调用 `recordError`，桥错误回调接为 `http_errors_total` 与 warn/error 日志；`registerBridge` 失败回调 `onRouteError`。
+- **审计脱敏**：`AuditLog.sanitize` 与 `cloneEvent` 对自由文本统一 `redactText(v, 80)`，查询/导出/恢复均经过脱敏；保持 32 键上限与原型/敏感键过滤。
+- **持久化失败观测**：`StateStore` 新增 `onWriteFailed(failures)` 回调，写失败重排程后触发核心错误登记。
+- **版本与清单**：`package.json`、`dsh-plugin.json`、`API_VERSION`、`GatewayCore.VERSION` 统一 `1.27.0`；`dsh-plugin.json` 增加 diagnostics 路由声明；`scripts/verify-real.mjs` 期望版本同步；桥路由注册 14 条（13 exact + 1 prefix）、逻辑路由 20 条。
+
+### Fixed
+
+- **死配置未接通**：`metrics.stepBufferSize` 与 `metrics.churnWarnPer20Steps` 此前仅为配置字段无实际行为，现分别驱动 `StepBuffer` 缓冲上限与抖动阈值。
+- **日志限流静默丢弃**：跨窗口时保留上一窗口被抑制条数并在下一条输出附带 `suppressed=N`，不再静默丢失计数。
+- **未知桥异常可追踪**：非 `BridgeError` 异常记录 `http_bridge` 作用域错误与请求 ID，不再只返回通用 500。
+
+### Security
+
+- 日志、错误摘要、诊断快照与审计 detail 全链路脱敏本机绝对路径、Bearer/Basic 令牌及敏感键值；事件名/字段键白名单并去除控制字符，防日志注入。
+- 诊断端点仅输出脱敏摘要与计数，不含原始错误对象、堆栈、工具 schema、配置原文或 `agentId` 原文；未知桥异常只返回固定 500 文案 `GW-E-604`。
+- 日志限流 + 环形缓冲 + 错误表 32 组上限 + 字段/长度上限，防止日志风暴与内存滥用；宿主 logger 抛错被隔离，不影响主流程。
+
 ## [1.26.0] - 2026-12-23
 
 v1.26 性能、安全与优雅退出加固迭代（`feature/v1.26-performance-security`）：解决 v1.25 `dispose()` 无上限等待在慢盘/挂起任务时可能拖过宿主 10s 桌面更新优雅退出窗口的问题，并系统优化持久化写放大、批量可用性刷新、缓存与审计热路径、HTTP 序列化与安全响应头。`engines.dsh` 保持 `>=0.2.3-alpha.2` 不设上界，零运行时依赖、不依赖宿主新 API。

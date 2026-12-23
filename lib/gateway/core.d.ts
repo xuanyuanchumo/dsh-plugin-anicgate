@@ -1,4 +1,4 @@
-import type { AuditEvent, AuditExportResult, AuditQuery, AuditQueryResult, GatewayStatus, GatewayToolsResult, HostWorkspaceSyncInfo, ManualResult, PoolEntry, PoolPluginsEnvelope, ToolExplain, ToolGatewayService, ToolManifest, WorkspaceDetail, WorkspacePatch, WorkspaceResolved, WorkspaceResult, WorkspaceSummary } from '../contracts.js';
+import type { AuditEvent, AuditExportResult, AuditQuery, AuditQueryResult, DiagnosticsError, DiagnosticsSnapshot, GatewayStatus, GatewayToolsResult, HostWorkspaceSyncInfo, ManualResult, PoolEntry, PoolPluginsEnvelope, ToolExplain, ToolGatewayService, ToolManifest, WorkspaceDetail, WorkspacePatch, WorkspaceResolved, WorkspaceResult, WorkspaceSummary } from '../contracts.js';
 import { type Config } from '../config.js';
 import type { HostCapabilities, HostAdapter, ToolsScopeFace } from '../host/adapter.js';
 import type { EventSubscribe } from '../host/adapter.js';
@@ -6,6 +6,8 @@ import type { HostWorkspaceSource } from '../host/workspace-source.js';
 import { type HostPluginCatalog } from '../host/plugin-catalog.js';
 import { AuditLog } from '../metrics/audit.js';
 import { Metrics } from '../metrics/metrics.js';
+import { StepBuffer } from '../metrics/steps.js';
+import { GatewayLogger, type LogSink } from '../shared/logger.js';
 import type { Decision, PoolSnapshot, SessionState } from '../model/types.js';
 import { buildKeywords, PoolRegistry, type HostToolDef } from '../pool/pool.js';
 import { SessionStore } from '../session/session.js';
@@ -51,6 +53,10 @@ export interface GatewayCoreOptions {
     stateDir?: string;
     /** v1.26：dispose 总预算（默认 4000ms，低于宿主 10s 优雅退出窗口；超时后停止等待并继续/放行）。 */
     disposeBudgetMs?: number;
+    /** v1.27：宿主日志 sink（info/warn/error/debug 可选，缺失时仅内部环形缓冲可见）。 */
+    logSink?: LogSink;
+    /** v1.27：外部注入的 GatewayLogger（测试或宿主复用同一 logger）。 */
+    logger?: GatewayLogger;
 }
 declare function agentKeyOf(agent: AgentLike | undefined): string;
 /** v1.13：从 session/event 的 session 对象提取稳定 id（session.id 为 branded string）。 */
@@ -67,10 +73,15 @@ export declare function extractMessageText(messages: unknown): {
  * 不依赖 Cordis 运行时（index.ts 负责事件接入），可脱离宿主在测试中驱动。
  */
 export declare class GatewayCore implements ToolGatewayService {
-    readonly apiVersion = "1.26.0";
+    readonly apiVersion = "1.27.0";
     private cfg;
     readonly auditLog: AuditLog;
     readonly metrics: Metrics;
+    /** v1.27：统一结构化日志（级别/脱敏/限流/环形缓冲）。 */
+    readonly log: GatewayLogger;
+    /** v1.27：步骤摘要环形缓冲与 churn 告警（GW-FR-011）。 */
+    readonly stepBuffer: StepBuffer;
+    private readonly errors;
     readonly pool: PoolRegistry;
     readonly sessions: SessionStore;
     readonly workspace: WorkspaceManager;
@@ -336,6 +347,14 @@ export declare class GatewayCore implements ToolGatewayService {
         warnings?: string[];
     };
     sessionIndexes(): string[];
+    /**
+     * v1.27：统一错误登记 —— 指标（errors_total{scope}）+ 脱敏日志（限流）+ 最近错误摘要（有界 32 组）。
+     * 不保存 agentId、工作区路径或原始错误堆栈；调用方负责将业务审计事件另行写入 auditLog。
+     */
+    recordError(scope: string, err: unknown, code?: string): void;
+    errorSummary(limit?: number): DiagnosticsError[];
+    /** v1.27：完整诊断快照（GET /api/tool-gateway/diagnostics）。 */
+    diagnostics(): DiagnosticsSnapshot;
     /** 持久化使用统计（dispose 时）。 */
     flushUsage(): Promise<void>;
     dispose(): Promise<void>;

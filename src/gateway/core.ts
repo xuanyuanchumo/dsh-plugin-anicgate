@@ -4,6 +4,8 @@ import type {
   AuditQuery,
   AuditQueryResult,
   BlockCode,
+  DiagnosticsError,
+  DiagnosticsSnapshot,
   GatewayStatus,
   GatewayToolsResult,
   GatewayToolActivationItem,
@@ -41,6 +43,9 @@ import {
 } from '../host/plugin-catalog.js'
 import { AuditLog } from '../metrics/audit.js'
 import { Metrics } from '../metrics/metrics.js'
+import { StepBuffer } from '../metrics/steps.js'
+import { GatewayLogger, type LogSink } from '../shared/logger.js'
+import { redactText, safeToken } from '../shared/redact.js'
 import type {
   Decision,
   PoolSnapshot,
@@ -74,7 +79,7 @@ import { hashKey, sessionHash } from '../workspace/usage.js'
 import { mergeDeferredWorkspaceView } from '../workspace/view.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.26.0'
+const VERSION = '1.27.0'
 const HINT_CAP = 16
 const PROBE_BASE_MS = 60_000
 const PROBE_MAX_MS = 600_000
@@ -112,6 +117,10 @@ export interface GatewayCoreOptions {
   stateDir?: string
   /** v1.26：dispose 总预算（默认 4000ms，低于宿主 10s 优雅退出窗口；超时后停止等待并继续/放行）。 */
   disposeBudgetMs?: number
+  /** v1.27：宿主日志 sink（info/warn/error/debug 可选，缺失时仅内部环形缓冲可见）。 */
+  logSink?: LogSink
+  /** v1.27：外部注入的 GatewayLogger（测试或宿主复用同一 logger）。 */
+  logger?: GatewayLogger
 }
 
 /** v1.26：在限定时间内等待 promise 收敛；超时返回 timeout，不抛错且清理定时器。 */
@@ -242,6 +251,11 @@ export class GatewayCore implements ToolGatewayService {
   private cfg: Config
   readonly auditLog: AuditLog
   readonly metrics = new Metrics()
+  /** v1.27：统一结构化日志（级别/脱敏/限流/环形缓冲）。 */
+  readonly log: GatewayLogger
+  /** v1.27：步骤摘要环形缓冲与 churn 告警（GW-FR-011）。 */
+  readonly stepBuffer: StepBuffer
+  private readonly errors = new Map<string, DiagnosticsError>()
   readonly pool: PoolRegistry
   readonly sessions: SessionStore
   readonly workspace: WorkspaceManager
@@ -295,6 +309,18 @@ export class GatewayCore implements ToolGatewayService {
     this.adapter = opts.adapter ?? new DefaultAdapter()
     const normalized = normalizeConfig(opts.config ?? {})
     this.cfg = normalized.config
+    this.log =
+      opts.logger ??
+      new GatewayLogger({
+        ...(opts.logSink ? { sink: opts.logSink } : {}),
+        now: this.now,
+        infoEnabled: () => this.cfg.audit.logToHost,
+      })
+    this.stepBuffer = new StepBuffer(
+      () => this.cfg.metrics.stepBufferSize,
+      () => this.cfg.metrics.churnWarnPer20Steps,
+      this.now,
+    )
     const initErrors = normalized.errors
     if (
       typeof opts.initialConfigRevision === 'number' &&
@@ -309,7 +335,17 @@ export class GatewayCore implements ToolGatewayService {
       maxEntries: () => this.cfg.audit.maxEntries,
       retentionDays: () => this.cfg.audit.retentionDays,
       onEvent: (ev) => {
-        if (this.cfg.audit.logToHost) opts.onAudit?.(ev)
+        if (!this.cfg.audit.logToHost) return
+        // v1.27：统一日志取代直接宿主 logger 调用；仅输出结构化字段（kind/tool/reason/workspace 索引）。
+        if (ev.kind !== 'active_set_changed') {
+          this.log.info('audit', {
+            kind: ev.kind,
+            ...(ev.tool ? { tool: ev.tool } : {}),
+            ...(ev.reasonCode ? { reason: ev.reasonCode } : {}),
+            ...(ev.workspace ? { workspace: ev.workspace } : {}),
+          })
+        }
+        opts.onAudit?.(ev)
       },
       onChange: () => this.scheduleStatePersist(),
     })
@@ -325,6 +361,10 @@ export class GatewayCore implements ToolGatewayService {
           debounceMs: () => this.cfg.persistence.flushDebounceMs,
           ttlMs: () => this.cfg.persistence.sessionTtlHours * 3_600_000,
           maxSnapshots: () => this.cfg.persistence.maxSessionSnapshots,
+          onWriteFailed: (failures) => {
+            this.recordError('state_store_write', new Error('state_persist_failed'), undefined)
+            this.log.warn('state_write_failed', { failures }, { throttleKey: 'state_write_failed' })
+          },
         })
       : null
     for (const e of initErrors) {
@@ -360,10 +400,11 @@ export class GatewayCore implements ToolGatewayService {
         await this.workspace.init()
       })().catch((err: unknown) => {
         this.metrics.inc('workspace_init_failed_total')
+        this.recordError('workspace_init', err)
         this.auditLog.push({
           kind: 'workspace_init_failed',
           actor: 'system',
-          detail: { error: String((err as Error)?.message ?? err).slice(0, 60) },
+          detail: { error: redactText(err, 60) },
         })
         // v1.11：初始化失败后清空缓存，后续 ready/onPreStep 可重试（与 WorkspaceManager.init 语义一致）
         this.inited = null
@@ -405,10 +446,11 @@ export class GatewayCore implements ToolGatewayService {
           : [],
       )
       if (res.loaded) this.metrics.inc('state_store_loaded_total', undefined, res.sessions)
-    } catch {
+    } catch (err) {
       this.stateLoaded = true
       this.stateStoreDegraded = 'reset'
       this.metrics.inc('state_store_load_failed_total')
+      this.recordError('state_store_load', err)
     }
   }
 
@@ -430,8 +472,9 @@ export class GatewayCore implements ToolGatewayService {
       if (!this.cfg.persistence.cacheEnabled) return
       try {
         this.stateStore.setPoolCache(this.pool.exportCache())
-      } catch {
+      } catch (err) {
         this.metrics.inc('pool_cache_persist_failed_total')
+        this.recordError('pool_cache_persist', err)
       }
     }, 50)
     if (typeof (this.poolCacheTimer as { unref?: () => void }).unref === 'function')
@@ -443,8 +486,9 @@ export class GatewayCore implements ToolGatewayService {
     try {
       const snap = sessionToSnapshot(entry.state, entry.runtime.callCounts, this.now())
       this.stateStore.putSession(snap)
-    } catch {
+    } catch (err) {
       this.metrics.inc('session_persist_failed_total')
+      this.recordError('session_persist', err)
     }
   }
 
@@ -658,11 +702,12 @@ export class GatewayCore implements ToolGatewayService {
         this.observeHostDefs(defs)
       } catch (err) {
         this.metrics.inc('pool_rebuild_failed_total')
+        this.recordError('pool_rebuild', err, 'GW-E-201')
         this.auditLog.push({
           kind: 'pool_rebuild_failed',
           actor: 'system',
           reasonCode: 'GW-E-201',
-          detail: { error: String((err as Error)?.message ?? err).slice(0, 60) },
+          detail: { error: redactText(err, 60) },
         })
       }
     }
@@ -682,11 +727,12 @@ export class GatewayCore implements ToolGatewayService {
       this.observeHostDefs(defs)
     } catch (err) {
       this.metrics.inc('pool_rebuild_failed_total')
+      this.recordError('pool_rebuild', err, 'GW-E-201')
       this.auditLog.push({
         kind: 'pool_rebuild_failed',
         actor: 'system',
         reasonCode: 'GW-E-201',
-        detail: { error: String((err as Error)?.message ?? err).slice(0, 60) },
+        detail: { error: redactText(err, 60) },
       })
     }
     this.sweepPending()
@@ -1256,6 +1302,32 @@ export class GatewayCore implements ToolGatewayService {
         workspace: ws.index ?? undefined,
         detail: { reason: 'step' },
       })
+    const stepVisible = this.visibleSetOf(merged, effectiveView, pool)
+    let stepTokens = 0
+    for (const n of stepVisible) stepTokens += pool.byName.get(n)?.tokens ?? 0
+    this.stepBuffer.record(
+      {
+        changed: effectiveChanged,
+        visible: stepVisible.size,
+        tokens: stepTokens,
+        fingerprint: merged.appliedFingerprint ?? '',
+        added: decision.diff.added.length,
+        removed: decision.diff.removed.length,
+        blocked: decision.blocked.length,
+        candidates: decision.candidates.length,
+        ...(ws.index ? { workspace: ws.index } : {}),
+      },
+      (info) => {
+        this.metrics.inc('churn_warning_total')
+        this.auditLog.push({
+          kind: 'churn_warning',
+          actor: 'policy',
+          workspace: ws.index ?? undefined,
+          detail: { changes: info.changes, threshold: info.threshold, window: info.window },
+        })
+        this.log.warn('churn_warning', { ...info }, { throttleKey: 'churn_warning' })
+      },
+    )
     this.persistSessionEntry(entry)
   }
 
@@ -1539,7 +1611,7 @@ export class GatewayCore implements ToolGatewayService {
         kind: 'adapter_degraded',
         actor: 'system',
         reasonCode: code,
-        detail: { reason: reason.slice(0, 40), detail: detail.slice(0, 60) },
+        detail: { reason: redactText(reason, 40), detail: redactText(detail, 60) },
       })
     }
   }
@@ -3078,6 +3150,7 @@ export class GatewayCore implements ToolGatewayService {
               })()
             : {}),
         },
+        errors: this.errorSummary(5),
       },
       pool: {
         total: pool.all.length,
@@ -3438,6 +3511,85 @@ export class GatewayCore implements ToolGatewayService {
     return this.sessions.list().map((e) => e.index)
   }
 
+  /**
+   * v1.27：统一错误登记 —— 指标（errors_total{scope}）+ 脱敏日志（限流）+ 最近错误摘要（有界 32 组）。
+   * 不保存 agentId、工作区路径或原始错误堆栈；调用方负责将业务审计事件另行写入 auditLog。
+   */
+  recordError(scope: string, err: unknown, code?: string): void {
+    try {
+      const scopeKey = safeToken(scope, 32) || 'unknown'
+      const codeKey = code ? safeToken(code, 24) : undefined
+      const key = `${scopeKey}|${codeKey ?? ''}`
+      const summary = redactText(err, 140)
+      const at = this.now()
+      const prev = this.errors.get(key)
+      const rec: DiagnosticsError = {
+        scope: scopeKey,
+        ...(codeKey ? { code: codeKey } : {}),
+        count: (prev?.count ?? 0) + 1,
+        lastAt: at,
+        summary,
+      }
+      this.errors.set(key, rec)
+      if (this.errors.size > 32) {
+        let oldestKey: string | null = null
+        let oldestAt = Number.POSITIVE_INFINITY
+        for (const [k, v] of this.errors) {
+          if (v.lastAt < oldestAt) {
+            oldestAt = v.lastAt
+            oldestKey = k
+          }
+        }
+        if (oldestKey !== null) this.errors.delete(oldestKey)
+      }
+      this.metrics.inc('errors_total', { scope: scopeKey })
+      this.log.warn(
+        'error_recorded',
+        { scope: scopeKey, ...(codeKey ? { code: codeKey } : {}), summary, count: rec.count },
+        { throttleKey: `error:${key}` },
+      )
+    } catch {
+      // 错误登记自身绝不外抛
+    }
+  }
+
+  errorSummary(limit = 8): DiagnosticsError[] {
+    const n = Math.max(1, Math.min(32, Math.floor(limit)))
+    return [...this.errors.values()]
+      .sort((a, b) => b.lastAt - a.lastAt || b.count - a.count)
+      .slice(0, n)
+      .map((e) => ({ ...e }))
+  }
+
+  /** v1.27：完整诊断快照（GET /api/tool-gateway/diagnostics）。 */
+  diagnostics(): DiagnosticsSnapshot {
+    const p = this.stateStore?.stats()
+    return {
+      version: VERSION,
+      apiVersion: API_VERSION,
+      now: this.now(),
+      metrics: this.metrics.snapshot(),
+      errors: this.errorSummary(32),
+      steps: {
+        stats: this.stepBuffer.stats(),
+        recent: this.stepBuffer.recent(50),
+      },
+      logs: this.log.recent(100),
+      logStats: this.log.stats(),
+      ...(p
+        ? {
+            persistence: {
+              writes: p.writes,
+              writeFailures: p.writeFailures,
+              coalesced: p.coalesced,
+              lastWriteMs: p.lastWriteMs,
+              bytes: p.bytes,
+            },
+          }
+        : {}),
+    }
+  }
+
   /** 持久化使用统计（dispose 时）。 */
   flushUsage(): Promise<void> {
     return this.workspace.usage.flush(this.now(), this.cfg.workspace.autoPull.windowDays + 2)
@@ -3490,8 +3642,9 @@ export class GatewayCore implements ToolGatewayService {
     }
     // 阶段二：使用统计与状态落盘并行执行，受总预算剩余时间约束
     const flushes: Array<Promise<unknown>> = [
-      this.flushUsage().catch(() => {
+      this.flushUsage().catch((err) => {
         this.metrics.inc('usage_flush_failed_total')
+        this.recordError('usage_flush', err)
       }),
     ]
     if (this.stateStore && this.stateLoaded && this.cfg.persistence.enabled) {
@@ -3501,8 +3654,9 @@ export class GatewayCore implements ToolGatewayService {
             if (this.cfg.persistence.cacheEnabled)
               this.stateStore!.setPoolCache(this.pool.exportCache())
             await this.stateStore!.flush()
-          } catch {
+          } catch (err) {
             this.metrics.inc('state_flush_failed_total')
+            this.recordError('state_flush', err)
           }
         })(),
       )
@@ -3513,8 +3667,21 @@ export class GatewayCore implements ToolGatewayService {
       timedOut = true
       this.metrics.inc('dispose_flush_timeout_total')
     }
-    if (timedOut) this.metrics.inc('dispose_timeout_total')
-    this.metrics.observe('dispose_ms', performance.now() - started)
+    if (drainTimedOut) {
+      this.log.warn('dispose_pending_timeout', { budget_ms: budget })
+    }
+    if (timedOut) {
+      this.metrics.inc('dispose_timeout_total')
+      this.log.warn('dispose_flush_timeout', { budget_ms: budget })
+    }
+    const elapsed = performance.now() - started
+    this.metrics.observe('dispose_ms', elapsed)
+    this.log.info('dispose_complete', {
+      ms: elapsed,
+      budget_ms: budget,
+      timed_out: timedOut,
+      pending: this.pendingTasks.size,
+    })
   }
 
   /** 测试辅助：当前会话内部状态（只读）。 */

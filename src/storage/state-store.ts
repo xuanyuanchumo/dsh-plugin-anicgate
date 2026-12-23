@@ -437,6 +437,8 @@ export class StateStore {
       debounceMs: () => number
       ttlMs: () => number
       maxSnapshots: () => number
+      /** v1.27：写盘失败通知（错误观测接线；回调抛错不影响重试）。 */
+      onWriteFailed?: (failures: number) => void
     },
   ) {}
 
@@ -658,6 +660,11 @@ export class StateStore {
         this.dirty = true
         this.schedule()
         failed = new Error('state_persist_failed')
+        try {
+          this.opts.onWriteFailed?.(this.statsData.writeFailures)
+        } catch {
+          // ignore callback failure
+        }
         break
       }
       this.statsData.writes += 1
