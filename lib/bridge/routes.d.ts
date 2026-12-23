@@ -1,5 +1,5 @@
 /**
- * 面板 HTTP 桥：19 条逻辑路由（12 条 exact 注册 + 1 条 workspaces 前缀分发；config 的 GET/PUT 共用 exact）。
+ * 面板 HTTP 桥：20 条逻辑路由（13 条 exact 注册 + 1 条 workspaces 前缀分发；config 的 GET/PUT 共用 exact）。
  * 路由注册强制单对象签名 `webServer.register({ kind, path, handler })`；仅当宿主提供 webServer 时注册。
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -40,8 +40,17 @@ export interface BridgeDeps {
     /** 可选官方配置持久化能力；缺失时 PUT /config 仅运行时生效并明确回报。 */
     persistence?: BridgePersistence;
     now?: () => number;
+    /** v1.27：所有错误响应回调（用于指标/日志；回调异常被吞掉，不影响响应）。 */
+    onHttpError?: (info: {
+        rid: string;
+        method: string;
+        path: string;
+        status: number;
+        code: string;
+        err?: unknown;
+    }) => void;
 }
-/** v1.19：全部对外路由注册清单：12 条 exact 注册 + 1 条 workspaces 前缀（共 19 条逻辑路由）。 */
+/** v1.27：全部对外路由注册清单：13 条 exact 注册 + 1 条 workspaces 前缀（共 20 条逻辑路由）。 */
 export declare function bridgeRoutes(handle: (req: IncomingMessage, res: ServerResponse) => Promise<void>): WebRoute[];
 export interface Bridge {
     config: BridgeConfig;
@@ -53,5 +62,5 @@ export interface Bridge {
 /** 创建 HTTP 桥（纯函数式装配，不依赖 Cordis，便于单测）。 */
 export declare function createBridge(deps: BridgeDeps): Bridge;
 /** 把路由挂到宿主 webServer：单对象签名；单条失败不影响其余；返回统一 disposer。 */
-export declare function registerBridge(webServer: WebServerFace, bridge: Bridge): () => void;
+export declare function registerBridge(webServer: WebServerFace, bridge: Bridge, onRouteError?: (err: unknown, path: string) => void): () => void;
 export { DESKTOP_MARKER };

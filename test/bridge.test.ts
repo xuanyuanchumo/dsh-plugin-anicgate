@@ -339,17 +339,17 @@ describe('bridge helpers & config', () => {
     expect(parseIfMatch(req as never)).toBeNull()
   })
 
-  it('exposes 13 registrations (12 exact + 1 workspaces prefix) covering 19 logical routes', () => {
+  it('exposes 14 registrations (13 exact + 1 workspaces prefix) covering 20 logical routes', () => {
     const bridge = bridgeFor(makeService().svc)
-    expect(bridge.routes).toHaveLength(13)
-    expect(bridge.routes.filter((r) => r.kind === 'exact')).toHaveLength(12)
+    expect(bridge.routes).toHaveLength(14)
+    expect(bridge.routes.filter((r) => r.kind === 'exact')).toHaveLength(13)
     const prefix = bridge.routes.filter((r) => r.kind === 'prefix')
     expect(prefix).toHaveLength(1)
     expect(prefix[0]?.path).toBe(WORKSPACES_BASE)
     expect(
       bridge.routes.every((r) => r.auth === 'anonymous' && typeof r.handler === 'function'),
     ).toBe(true)
-    expect(bridgeRoutes(bridge.handle)).toHaveLength(13)
+    expect(bridgeRoutes(bridge.handle)).toHaveLength(14)
   })
 
   it('registerBridge uses single-object routes and isolates per-route failures', () => {
@@ -364,10 +364,10 @@ describe('bridge helpers & config', () => {
       },
     }
     const dispose = registerBridge(web, bridge)
-    expect(seen).toHaveLength(12)
+    expect(seen).toHaveLength(13)
     expect(seen.some((r) => r.path === `${API_BASE}/status`)).toBe(false)
     dispose()
-    expect(disposed).toHaveLength(12)
+    expect(disposed).toHaveLength(13)
     expect(registerBridge({}, bridge)).toBeTypeOf('function')
   })
 })
@@ -1212,11 +1212,11 @@ describe('bridge mount helper and HMR cleanup', () => {
       config: normalizeBridgeConfig({ enabled: true, maxBodyBytes: 4096 }),
       getService: () => svc,
     })
-    expect(registered).toHaveLength(13)
+    expect(registered).toHaveLength(14)
     expect(registered.every((r) => r.kind === 'exact' || r.kind === 'prefix')).toBe(true)
     expect(typeof dispose).toBe('function')
     dispose!()
-    expect(unregistered).toHaveLength(13)
+    expect(unregistered).toHaveLength(14)
 
     // disabled 时不注册
     const disableCtx = {
@@ -1233,7 +1233,7 @@ describe('bridge mount helper and HMR cleanup', () => {
         getService: () => svc,
       }),
     ).toBeNull()
-    expect(registered).toHaveLength(13)
+    expect(registered).toHaveLength(14)
   })
 
   it('syncs timeout / rate / body limits from dynamic getConfig without remounting routes', async () => {

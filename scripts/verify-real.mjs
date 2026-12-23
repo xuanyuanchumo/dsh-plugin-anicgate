@@ -225,7 +225,25 @@ async function main() {
     const gw = status.json?.data?.gateway
     const caps = gw?.capabilities ?? {}
     check('GET /status served by real host', status.status === 200 && status.json?.ok === true)
-    const EXPECTED_VERSION = '1.26.0'
+    const diagnostics = await http(base, 'GET', '/api/tool-gateway/diagnostics')
+    const diagData = diagnostics.json?.data
+    check(
+      'GET /diagnostics returns observability snapshot on real host',
+      diagnostics.status === 200 &&
+        diagnostics.json?.ok === true &&
+        diagData?.version === '1.27.0' &&
+        Array.isArray(diagData?.errors) &&
+        Array.isArray(diagData?.logs) &&
+        Array.isArray(diagData?.steps?.recent) &&
+        typeof diagData?.metrics === 'object',
+      `status=${diagnostics.status} errors=${diagData?.errors?.length} logs=${diagData?.logs?.length}`,
+    )
+    check(
+      'responses carry x-request-id',
+      /^[0-9a-f]{8}$/u.test(diagnostics.headers.get('x-request-id') ?? ''),
+      diagnostics.headers.get('x-request-id') ?? 'missing',
+    )
+    const EXPECTED_VERSION = '1.27.0'
     check(
       `gateway version/apiVersion = ${EXPECTED_VERSION}`,
       gw?.version === EXPECTED_VERSION && gw?.apiVersion === EXPECTED_VERSION,

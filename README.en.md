@@ -2,9 +2,18 @@
 
 > Single-package DeepSeek Harness (DSH) plugin: workspace-scoped minimal tool sets, progressive disclosure, dynamic filtering and cache-first visibility control, with a bundled React operations panel and host-side HTTP bridge.
 >
-> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.4 through v1.26 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
+> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.4 through v1.27 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
 
 [中文 README](./README.md) · [Documentation set](./docs/README.md) · [Changelog](./CHANGELOG.md)
+
+## v1.27 unified logging and error observability
+
+- **Structured logging**: `src/shared/logger.ts` provides debug/info/warn/error levels, sanitized bounded fields, fixed-window throttling (60s / 20 entries by default) with cross-window suppressed counts, and a 200-entry ring buffer. info/debug forward to the host logger only when `audit.logToHost` is enabled; warn/error always attempt forwarding with fallbacks; sink failures never break gateway flows.
+- **Unified redaction**: `src/shared/redact.ts` masks Bearer/Basic tokens, token/secret/password/api_key/authorization/cookie pairs and Windows/UNC/POSIX absolute paths as `<redacted>`/`<path>`; audit free text is redacted on write, query, export and restore while preserving the 80-char truncation contract.
+- **Error registry & diagnostics**: `GatewayCore.recordError(scope, err, code?)` aggregates up to 32 sanitized summaries with `errors_total{scope}` metrics and throttled logs; `status.gateway.errors` returns the latest 5; new `GET /api/tool-gateway/diagnostics` exposes metrics, errors, step summaries, logs and persistence stats (503 `GW-E-604` when unavailable); all HTTP responses carry `x-request-id`; unexpected bridge errors return fixed 500 `GW-E-604` and are recorded.
+- **Step summaries & churn**: `src/metrics/steps.ts` tracks changes over a rolling 20-step window and emits metric/audit/log warnings when `churnWarnPer20Steps` is exceeded with a 20-step cooldown; `stepBufferSize` and `churnWarnPer20Steps` are now wired.
+- **Lifecycle & bridge**: startup logs `gateway_started`, shutdown timeouts log `dispose_pending_timeout/dispose_flush_timeout`, completion logs `dispose_complete/gateway_stopped`; entry catches call `recordError`; bridge `onHttpError/onRouteError` feed metrics and logs; 14 route registrations (13 exact + 1 prefix) / 20 logical routes.
+- **Tests & docs**: new `test/v127.test.ts` (9 tests); new research doc `23-统一日志与错误观测体系研究.md`; 32 docs updated to v1.27.
 
 ## v1.26 performance, security and graceful-shutdown hardening
 

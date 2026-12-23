@@ -77,6 +77,8 @@ export declare class StateStore {
         debounceMs: () => number;
         ttlMs: () => number;
         maxSnapshots: () => number;
+        /** v1.27：写盘失败通知（错误观测接线；回调抛错不影响重试）。 */
+        onWriteFailed?: (failures: number) => void;
     });
     get enabledDir(): string;
     load(): Promise<StateLoadResult>;

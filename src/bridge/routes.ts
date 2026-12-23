@@ -1,8 +1,9 @@
 /**
- * 面板 HTTP 桥：19 条逻辑路由（12 条 exact 注册 + 1 条 workspaces 前缀分发；config 的 GET/PUT 共用 exact）。
+ * 面板 HTTP 桥：20 条逻辑路由（13 条 exact 注册 + 1 条 workspaces 前缀分发；config 的 GET/PUT 共用 exact）。
  * 路由注册强制单对象签名 `webServer.register({ kind, path, handler })`；仅当宿主提供 webServer 时注册。
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { randomBytes } from 'node:crypto'
 import type { AuditQuery } from '../contracts.js'
 import type {
   GatewayServiceFace,
@@ -72,6 +73,15 @@ export interface BridgeDeps {
   /** 可选官方配置持久化能力；缺失时 PUT /config 仅运行时生效并明确回报。 */
   persistence?: BridgePersistence
   now?: () => number
+  /** v1.27：所有错误响应回调（用于指标/日志；回调异常被吞掉，不影响响应）。 */
+  onHttpError?: (info: {
+    rid: string
+    method: string
+    path: string
+    status: number
+    code: string
+    err?: unknown
+  }) => void
 }
 
 class BridgeError extends Error {
@@ -356,6 +366,18 @@ function buildExactGroups(): ExactGroup[] {
       },
     },
     {
+      path: p('/diagnostics'),
+      methods: {
+        GET: {
+          write: false,
+          handle: ({ service }) => {
+            if (typeof service.diagnostics !== 'function') throw new BridgeError('GW-E-604', 503)
+            return { data: service.diagnostics() }
+          },
+        },
+      },
+    },
+    {
       path: p('/sessions'),
       methods: {
         GET: {
@@ -549,7 +571,7 @@ function buildExactGroups(): ExactGroup[] {
 const EXACT_GROUPS: readonly ExactGroup[] = buildExactGroups()
 const EXACT_BY_PATH = new Map<string, ExactGroup>(EXACT_GROUPS.map((g) => [g.path, g]))
 
-/** v1.19：全部对外路由注册清单：12 条 exact 注册 + 1 条 workspaces 前缀（共 19 条逻辑路由）。 */
+/** v1.27：全部对外路由注册清单：13 条 exact 注册 + 1 条 workspaces 前缀（共 20 条逻辑路由）。 */
 export function bridgeRoutes(
   handle: (req: IncomingMessage, res: ServerResponse) => Promise<void>,
 ): WebRoute[] {
@@ -618,11 +640,42 @@ export function createBridge(deps: BridgeDeps): Bridge {
     }
     const methodRaw = (req.method ?? 'GET').toUpperCase() as Method
     const pathname = url.pathname
+    const rid = randomBytes(4).toString('hex')
+    try {
+      res.setHeader('x-request-id', rid)
+    } catch {
+      // 某些响应实现不支持 setHeader 时忽略
+    }
+    const fail = (
+      code: string,
+      status?: number,
+      headers?: Record<string, string>,
+      errors?: string[],
+      err?: unknown,
+    ): void => {
+      const st = status ?? httpStatusOfCode(code, 500)
+      try {
+        deps.onHttpError?.({
+          rid,
+          method: methodRaw,
+          path: pathname.slice(0, 96),
+          status: st,
+          code,
+          ...(err !== undefined ? { err } : {}),
+        })
+      } catch {
+        // 观测回调不得影响响应
+      }
+      sendError(res, code, st, headers, errors)
+    }
 
-    if (!securityLoopback(req, res)) return
+    if (!isLoopback(req) || !isAllowedHost(req)) {
+      fail('GW-E-606', 403)
+      return
+    }
     // v1.8：面板桥热禁用 —— PUT /config 将 bridge.enabled 置 false 后立即停止服务
     if (!cfg.enabled) {
-      sendError(res, 'GW-E-604', 503)
+      fail('GW-E-604', 503)
       return
     }
 
@@ -635,18 +688,18 @@ export function createBridge(deps: BridgeDeps): Bridge {
       ws = classifyWorkspaces(pathname)
     }
     if (!exact && !isWorkspaces) {
-      sendError(res, 'GW-E-604', 404)
+      fail('GW-E-604', 404)
       return
     }
     if (isWorkspaces && !ws) {
-      sendError(res, 'GW-E-612', 404)
+      fail('GW-E-612', 404)
       return
     }
     const allowed: Method[] = exact
       ? (Object.keys(exact.methods) as Method[])
       : (ws as WorkspaceClass).allowed
     if (!allowed.includes(methodRaw)) {
-      sendError(res, 'GW-E-603', 405, allowHeader(allowed))
+      fail('GW-E-603', 405, allowHeader(allowed))
       return
     }
     const endpoint: EndpointDef | undefined = exact ? exact.methods[methodRaw] : undefined
@@ -659,31 +712,33 @@ export function createBridge(deps: BridgeDeps): Bridge {
           (ws.kind === 'detail' && methodRaw !== 'GET')
         : false
     if (!isSameOrigin(req, write)) {
-      sendError(res, 'GW-E-606', 403)
+      fail('GW-E-606', 403)
       return
     }
     if (write && (methodRaw === 'POST' || methodRaw === 'PUT')) {
       const contentType = (headerOf(req, 'content-type') ?? '').toLowerCase()
       if (!/^application\/json(?:\s*;|$)/.test(contentType)) {
-        sendError(res, 'GW-E-608', 415)
+        fail('GW-E-608', 415)
         return
       }
     }
     // 写路由用 write limiter，读路由用 read limiter（独立令牌桶；429 均返回 GW-E-607 + Retry-After）
     const bucket = (write ? limiter : readLimiter).take()
     if (!bucket.ok) {
-      sendError(res, 'GW-E-607', 429, { 'retry-after': String(bucket.retryAfterSec) })
+      fail('GW-E-607', 429, { 'retry-after': String(bucket.retryAfterSec) })
       return
     }
 
     let service: GatewayServiceFace | null | undefined
     try {
       service = deps.getService()
-    } catch {
+    } catch (err) {
       service = null
+      fail('GW-E-604', 503, undefined, undefined, err)
+      return
     }
     if (!service || typeof service !== 'object') {
-      sendError(res, 'GW-E-604', 503)
+      fail('GW-E-604', 503)
       return
     }
 
@@ -746,15 +801,14 @@ export function createBridge(deps: BridgeDeps): Bridge {
     } catch (err) {
       if (res.headersSent || res.writableEnded) return
       if (err instanceof BridgeError) {
-        sendError(
-          res,
-          err.code,
-          err.status ?? httpStatusOfCode(err.code, 500),
-          err.headers,
-          err.errors,
-        )
+        fail(err.code, err.status ?? httpStatusOfCode(err.code, 500), err.headers, err.errors)
       } else {
-        sendError(res, 'GW-E-604', 500)
+        try {
+          service.recordError?.('http_bridge', err, 'GW-E-604')
+        } catch {
+          // ignore
+        }
+        fail('GW-E-604', 500, undefined, undefined, err)
       }
     }
   }
@@ -774,16 +828,12 @@ export function createBridge(deps: BridgeDeps): Bridge {
   }
 }
 
-function securityLoopback(req: IncomingMessage, res: ServerResponse): boolean {
-  if (!isLoopback(req) || !isAllowedHost(req)) {
-    sendError(res, 'GW-E-606', 403)
-    return false
-  }
-  return true
-}
-
 /** 把路由挂到宿主 webServer：单对象签名；单条失败不影响其余；返回统一 disposer。 */
-export function registerBridge(webServer: WebServerFace, bridge: Bridge): () => void {
+export function registerBridge(
+  webServer: WebServerFace,
+  bridge: Bridge,
+  onRouteError?: (err: unknown, path: string) => void,
+): () => void {
   const register = webServer.register
   if (typeof register !== 'function') return () => undefined
   const disposers: Array<() => void> = []
@@ -791,8 +841,13 @@ export function registerBridge(webServer: WebServerFace, bridge: Bridge): () => 
     try {
       const d = register.call(webServer, route)
       if (typeof d === 'function') disposers.push(d)
-    } catch {
+    } catch (err) {
       // 重复路由或宿主校验失败：跳过该条，不影响其它路由
+      try {
+        onRouteError?.(err, route.path)
+      } catch {
+        // ignore
+      }
     }
   }
   return () => {

@@ -232,6 +232,24 @@ async function main() {
       headers: { 'if-none-match': status.headers.get('etag') ?? '' },
     })
     check('GET /status If-None-Match → 304', status304.status === 304)
+    const diagnostics = await http(base, 'GET', '/api/tool-gateway/diagnostics')
+    const diagData = diagnostics.json?.data
+    check(
+      'GET /diagnostics returns observability snapshot',
+      diagnostics.status === 200 &&
+        diagnostics.json?.ok === true &&
+        typeof diagData?.version === 'string' &&
+        Array.isArray(diagData?.errors) &&
+        Array.isArray(diagData?.logs) &&
+        Array.isArray(diagData?.steps?.recent) &&
+        typeof diagData?.metrics === 'object',
+      `status=${diagnostics.status} errors=${diagData?.errors?.length} logs=${diagData?.logs?.length} steps=${diagData?.steps?.recent?.length}`,
+    )
+    check(
+      'responses carry x-request-id',
+      /^[0-9a-f]{8}$/u.test(diagnostics.headers.get('x-request-id') ?? ''),
+      diagnostics.headers.get('x-request-id') ?? 'missing',
+    )
 
     const sessions = await http(base, 'GET', '/api/tool-gateway/sessions')
     check(

@@ -116,7 +116,12 @@ interface GatewayHostContext {
   webServer?: unknown
   workspaceRegistry?: unknown
   agentPresets?: unknown
-  logger?: { info?: (msg: string) => void; warn?: (msg: string) => void }
+  logger?: {
+    debug?: (msg: string) => void
+    info?: (msg: string) => void
+    warn?: (msg: string) => void
+    error?: (msg: string) => void
+  }
   [key: string]: unknown
 }
 
@@ -176,16 +181,7 @@ export function apply(ctx: Context, config: Config): void {
     hostWorkspaces: workspaceSource,
     resolvePresetId: (agent) => resolveAgentPresetId(getAgentPresets(), agent),
     stateDir: resolveStoreDir(normalized.config.workspace.storeDir, process.env),
-    onAudit: (event) => {
-      try {
-        if (host.logger?.info && event.kind !== 'active_set_changed')
-          host.logger.info(
-            `[dsh-plugin-anicgate] ${event.kind}${event.tool ? ` ${event.tool}` : ''}`,
-          )
-      } catch {
-        // 日志失败忽略
-      }
-    },
+    ...(host.logger ? { logSink: host.logger } : {}),
   }
   const core = new GatewayCore(opts)
 
@@ -256,8 +252,9 @@ export function apply(ctx: Context, config: Config): void {
         // v1.20：作用域新工具入池后，立即对已施加 restrict 的会话重施约束（封堵未入 deny 名单窗口）
         core.onHostToolsChanged()
       }
-    } catch {
+    } catch (err) {
       core.metrics.inc('pool_scope_collect_failed_total')
+      core.recordError('pool_collect', err)
     }
   }
 
@@ -283,11 +280,18 @@ export function apply(ctx: Context, config: Config): void {
       if (disposed) return
       try {
         core.refreshPoolFromTools()
-      } catch {
+      } catch (err) {
         // 池初始化失败不阻塞加载：事件到达时会重试
+        core.recordError('pool_bootstrap', err)
       }
     }
     void core.ready().then(bootstrap, bootstrap)
+    core.log.info('gateway_started', {
+      version: core.apiVersion,
+      policy: normalized.config.unmanagedPolicy,
+      mode: normalized.config.mode,
+      bridge: capabilities.webServer === true,
+    })
     // v1.17：异步采集预设/活跃 Agent 作用域工具，补齐根作用域不可见的宿主工具（保持启动时序不等待磁盘）
     scheduleCollect(0)
     // v1.19：pluginInventory / pluginManager 可能晚于网关加载；服务就绪或替换时再采集一次
@@ -325,15 +329,17 @@ export function apply(ctx: Context, config: Config): void {
               core.refreshPoolFromTools()
               core.onHostToolsChanged()
               core.metrics.inc('tools_change_rebuilt_total')
-            } catch {
+            } catch (err) {
               core.metrics.inc('pool_rebuild_failed_total')
+              core.recordError('tools_change_rebuild', err)
             }
             void collectTools()
           }, wait)
           if (typeof (debounce as { unref?: () => void }).unref === 'function')
             (debounce as unknown as { unref: () => void }).unref()
-        } catch {
+        } catch (err) {
           core.metrics.inc('tools_change_error_total')
+          core.recordError('tools_change_event', err)
         }
       }) as never)
       // v1.19：宿主插件安装/卸载/启停后刷新动态插件目录与工具归属。
@@ -351,8 +357,9 @@ export function apply(ctx: Context, config: Config): void {
         try {
           if (typeof sessionId === 'string' && typeof presetId === 'string')
             core.onAgentPresetSelected(sessionId, presetId)
-        } catch {
+        } catch (err) {
           core.metrics.inc('preset_selected_error_total')
+          core.recordError('preset_selected', err)
         }
       }) as never)
       onSafe('agent/created', ((payload: unknown) => {
@@ -362,8 +369,9 @@ export function apply(ctx: Context, config: Config): void {
           const added = rememberAgent(agent)
           core.onAgentCreated(agent)
           if (added) scheduleCollect(0)
-        } catch {
+        } catch (err) {
           core.metrics.inc('agent_created_error_total')
+          core.recordError('agent_created', err)
         }
       }) as never)
       onSafe('agent/disposed', ((payload: unknown) => {
@@ -371,18 +379,23 @@ export function apply(ctx: Context, config: Config): void {
         if (!agent) return
         try {
           liveAgents.delete(agentKeyOf(agent))
-          void core.onAgentDisposed(agent).catch(() => core.metrics.inc('dispose_error_total'))
+          void core.onAgentDisposed(agent).catch((err) => {
+            core.metrics.inc('dispose_error_total')
+            core.recordError('agent_disposed', err)
+          })
           scheduleCollect(0)
-        } catch {
+        } catch (err) {
           core.metrics.inc('dispose_error_total')
+          core.recordError('agent_disposed', err)
         }
       }) as never)
       // v1.13：会话工作目录切换事件（GW-FR-023）；回调不抛错，避免宿主事件派发回滚
       onSafe('session/event', ((session: unknown, event: unknown) => {
         try {
           core.onSessionEvent(session, event)
-        } catch {
+        } catch (err) {
           core.metrics.inc('session_event_error_total')
+          core.recordError('session_event', err)
         }
       }) as never)
       onSafe('agent/pre-step', (async (
@@ -404,6 +417,11 @@ export function apply(ctx: Context, config: Config): void {
             )
           } catch (err) {
             core.metrics.inc('pre_step_error_total')
+            core.recordError(
+              'pre_step',
+              err,
+              core.config().failMode === 'closed' ? 'GW-E-501' : undefined,
+            )
             if (core.config().failMode === 'closed') throw err
           }
         }
@@ -416,8 +434,9 @@ export function apply(ctx: Context, config: Config): void {
         const d = host.provide('toolGateway', core)
         if (typeof d === 'function') disposers.push(d)
       }
-    } catch {
+    } catch (err) {
       // 服务名冲突：不阻塞策略运行
+      core.recordError('provide_service', err)
     }
     // 可选状态工具（默认关闭）与 progressive 发现入口工具（v1.20，默认开启）——支持热切换注册/注销
     let statusToolDisposer: (() => void) | null = null
@@ -426,8 +445,9 @@ export function apply(ctx: Context, config: Config): void {
       if (!d) return null
       try {
         d()
-      } catch {
+      } catch (err) {
         // 注销失败不阻塞
+        core.recordError('dispose_tool', err)
       }
       return null
     }
@@ -466,8 +486,9 @@ export function apply(ctx: Context, config: Config): void {
           })
           statusToolDisposer = typeof d === 'function' ? d : () => undefined
           changed = true
-        } catch {
+        } catch (err) {
           core.metrics.inc('status_tool_register_failed_total')
+          core.recordError('register_status_tool', err)
         }
       }
       const wantDiscovery =
@@ -530,8 +551,9 @@ export function apply(ctx: Context, config: Config): void {
           })
           discoveryToolDisposer = typeof d === 'function' ? d : () => undefined
           changed = true
-        } catch {
+        } catch (err) {
           core.metrics.inc('discovery_tool_register_failed_total')
+          core.recordError('register_discovery_tool', err)
         }
       }
       const names: string[] = []
@@ -541,8 +563,9 @@ export function apply(ctx: Context, config: Config): void {
       if (changed) {
         try {
           core.refreshPoolFromTools()
-        } catch {
+        } catch (err) {
           // 池刷新失败由 tools/change 或异步采集重试
+          core.recordError('pool_refresh', err)
         }
         scheduleCollect(0)
       }
@@ -561,16 +584,37 @@ export function apply(ctx: Context, config: Config): void {
         getConfig: () => core.config().bridge,
         getService: () => core as unknown as GatewayServiceFace,
         persistence,
+        onHttpError: (info) => {
+          core.metrics.inc('http_errors_total', {
+            code: info.code,
+            status: String(info.status),
+          })
+          if (info.status >= 500) {
+            const fields = {
+              rid: info.rid,
+              method: info.method,
+              path: info.path,
+              code: info.code,
+              status: info.status,
+              ...(info.err !== undefined ? { error: info.err } : {}),
+            }
+            if (info.err !== undefined)
+              core.log.error('http_request_failed', fields, { throttleKey: 'http_500' })
+            else core.log.warn('http_request_failed', fields, { throttleKey: `http:${info.code}` })
+          }
+        },
+        onRouteError: (err, path) => {
+          core.recordError('bridge_route_register', err, 'GW-E-604')
+          core.log.warn(
+            'bridge_route_register_failed',
+            { path },
+            { throttleKey: 'bridge_route_register' },
+          )
+        },
       })
       if (typeof disposeBridge === 'function') disposers.push(disposeBridge)
     } catch (err) {
-      try {
-        host.logger?.warn?.(
-          `[dsh-plugin-anicgate] bridge mount skipped: ${String((err as Error)?.message ?? err).slice(0, 120)}`,
-        )
-      } catch {
-        // 日志失败忽略
-      }
+      core.recordError('bridge_mount', err, 'GW-E-604')
     }
     return async () => {
       disposed = true
@@ -588,6 +632,7 @@ export function apply(ctx: Context, config: Config): void {
       }
       // v1.10：等待核心在途任务与使用统计落盘收敛（Cordis effect 支持 awaitable disposer）
       await core.dispose()
+      core.log.info('gateway_stopped')
     }
   }
 
