@@ -2,6 +2,44 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.23.0] - 2026-12-23
+
+v1.23 预设作用域闭环迭代（`feature/DSH-33-preset-scope-closure`）：复核 v1.22 预设感知工作集全链路，修复作用域外工具经活跃集对账/反馈队列/关键词自动解锁旁路、真实 PTC 投影因根工具误判且 `run_code` 被全局基础集隐藏、首步前预设切换残留晋升与计数、`agentPresets` 服务晚就绪与 Symbol ScopeKey 兼容、总览预算口径仍静态五类缺口，并同步配置页/会话页/总览页与文档集。`engines.dsh` 保持 `>=0.2.3-alpha.2` 且不设上界，新增宿主调用全部可选、只读、fail-soft。
+
+### Added
+
+- **预设作用域全链路约束**：`src/policy/decide.ts` 新增 `inUniverse`，seed 合并前过滤；活跃集对账移除作用域外工具并记录 `preset_reconcile`；`feedbackQueue` 作用域外返回 `PRESET_SCOPE_BLOCKED` 终态且不保留；`scoreCandidates` 传入 `presetUniverse`，`src/policy/keywords.ts` 新增 `ScoreOptions.presetUniverse` 跳过作用域外工具，阻断关键词自动解锁。
+- **PTC 投影直通模式**：`GatewayCore.isPtcProjection(entry)` 仅看预设专属工具（排除内部入口、根作用域 `team_task_*`、宿主豁免），优先使用 `hostPresetTools` 映射、映射为空回退快照；`markPtcBypass` 记录 `preset_ptc_bypass_total` 与 `preset_ptc_bypass` 审计；`runPreStep` 每步只读记录 `activeSet=宿主可见已注册工具`、清空 base/promoted/queue/有效预算并记 `ptc_bypass_steps_total`；`primeSessionRestriction`/`runPreStep`/`applyVisibility` 跳过或撤销 restrict；guard 放行程序内原生绑定但保留 `USER_DENIED`/`WORKSPACE_DENIED`/`WORKSPACE_SCOPE_BLOCKED`；`isDiscoverableInSession` 仅允许 `activeSet`，`gateway_tools activate` 返回 `PTC_BYPASS`；`status.session.ptcBypass` 与总览/会话徽标同步。
+- **宿主服务动态探测与健壮性**：`src/index.ts` 改为 `getAgentPresets()` 每次动态重探测并监听 `host.inject(['agentPresets'], ...)` 触发重新采集；`src/host/tool-scopes.ts` `acquireScope` 键放宽为任意非空 ScopeKey（对象/Symbol），预设 id 安全字符集 ≤64、采集上限 64，仅 `composedPreset`/`presetForSession` 的形态也可解析。
+- **配置/契约/UI**：`ReasonType` 新增 `preset_reconcile`、`GatewayStatus['session']`/客户端 `SessionView` 新增 `ptcBypass`、客户端原因标签新增 `preset_reconcile` 与 `PTC_BYPASS`；总览预算改用有效动态预算并新增动态/固定徽标、有效上限与静态硬上限说明、动态常驻数与功能开关徽标；会话页预设徽标显示作用域工具数与 PTC 直通态；配置页新增三项内联说明；中英文 i18n 同步。
+- **测试与文档**：新增 `test/v123.test.ts` 6 条；新增 `docs/网关端规范/19-预设作用域闭环与PTC直通.md`（共 28 篇），同步 01/03/04/08/11/12/13/14/15/16/17/18 号文档、`doc-manifest.json`、`docs/README.md` 与根 README。
+
+### Changed
+
+- `onAgentPresetSelected` 首步前切换时清空 `ptcBypass`、`callCounts`、`promotedTools`、有效预算与 `overBudget`；关闭 `presetAwareEnabled` 时已直通 PTC 会话保持直通避免热切误裁剪；首步后忽略切换。
+- `AgentPresetsFace.acquireScope` 键类型改为 `unknown`；`resolveAgentPresets` 可用条件改为 `(list ∧ acquireScope) ∨ composedPreset ∨ presetForSession`。
+- 版本统一升至 `1.23.0`（`package.json`/`dsh-plugin.json`/`API_VERSION`/`VERSION`/`EXPECTED_VERSION`/`test/core.test.ts`）；文档清单版本升至 `1.23`。
+
+### Fixed
+
+- **作用域外旁路（G-1）**：活跃集对账、反馈队列、候选打分、关键词自动解锁全链路受 `presetUniverse` 约束，避免作用域外工具被关键词解锁或残留 active 后走 guard 快速放行。
+- **PTC 投影误判与 `run_code` 隐藏（G-2）**：真实宿主 PTC 会话含 `team_task_*` 根工具时仍能识别；识别后不再因 `U=null` 回退全局自动基础集而隐藏 `run_code`。
+- **预设切换状态残留（G-3）**：旧预设的晋升集、调用计数与有效预算不再跨预设残留。
+- **宿主服务生命周期与兼容（G-4）**：仅提供 `composedPreset`/`presetForSession` 的宿主可解析预设；晚就绪/热替换的 `agentPresets` 服务自动重探测采集；Symbol ScopeKey 不再被丢弃。
+- **总览预算口径（G-5）**：总览预算仪表优先采用 `session.budgetTools/budgetTokens`，展示动态有效上限与静态硬上限差异。
+
+### Security
+
+- 全链路作用域封锁堵住作用域外工具经关键词/活跃集残留旁路；PTC 直通保留用户/工作空间显式禁止与 custom 范围限制，discovery 仅返回当前可见工具，activate 拒绝修改状态。
+- 宿主预设接口继续只读、可选、try/catch fail-soft；采集上限 64 预设、预设 id 安全字符集校验；预设映射缺失回退快照，两者皆无保守不过滤；不写宿主预设文件，不提高宿主版本下界。
+
+### Verification
+
+- 单测：20 个测试文件 239 条全部通过（含 `test/v123.test.ts` 6 条）；覆盖率 Stmts 90.41% / Branch 83.76% / Funcs 92.97% / Lines 94.38%；`pnpm run gate` 全绿（135 文件格式、88 文件 lint 0 warning、compat `>=0.2.3-alpha.2` 无上界、selfcheck 22 项、双 tsconfig typecheck、build、pack:check 6 组、docs:check 28 篇 0 warning、release:check 52 个闭包文件并重算 `SHA256SUMS`）；`lib/index.js` 375.75 KB（gzip 103.22 KB）、`lib/contracts.js` 0.14 KB、`client.js` 310.9 KB（≤320 KB）。
+- 先沙箱后真机：沙箱 `pnpm run e2e:sandbox` **35/35**（默认 progressive、`baseTokens=1296`、`saved=11103`、动态目录 18 插件/1 已安装、`agentPresets`/`workspaceRegistry` 就绪）；真机 `pnpm run verify:real` **34/34**（DSH 0.3.0-rc.4、`1.23.0/1.23.0`、`degraded=false`、`baseTokens=1119`、`saved=11342`、工具池 38、`/pool/plugins total=244 installed=1`、`/workspaces {supported:true,synced:0}`）。
+- 真实宿主预设 A/B 冒烟（`--sets=minimal --arms=baseline,progressive --runs=1`）：`ANIC_EVAL_PRESET=standard` 首请求 35/8 工具（`cl100k` 7926/1820，-77.04%）、请求总 token 31071/13899（-55.27%），21/21 通过；`ANIC_EVAL_PRESET=minimal` 首请求 5/3 工具（`cl100k` 1273/1174，-7.78%），21/21 通过；`ANIC_EVAL_PRESET=ptc` 两臂均只暴露 `run_code`（1/1 工具、`cl100k` 889/889、请求 token 27987/28131、稳态指纹一致、无 `gateway_tools` 注入、合成工具不可见），17/17 通过，证明 PTC 直通不裁剪 `run_code` 且不越权注入。
+- `docs/check-docs.mjs`：28 篇 0 warning。
+
 ## [1.22.0] - 2026-12-23
 
 v1.22 预设感知迭代（`feature/DSH-32-preset-aware-dynamic-budget`）：基于 DSH 官方 `agentPresets` API 实测结果，让网关继承会话 Agent Preset 的真实工具作用域来配置最小工具集、发现候选与守卫边界；支持会话内工具按调用频率阈值动态晋升常驻；以当前基础集体量计算动态有效预算并保持静态上限；同步契约、配置页/会话页 UI、文档集与评估探针。`engines.dsh` 保持 `>=0.2.3-alpha.2` 且不设上界，新增宿主 API 全部可选只读、fail-soft。

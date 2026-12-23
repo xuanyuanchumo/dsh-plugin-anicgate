@@ -73,7 +73,7 @@ import { hashKey, sessionHash } from '../workspace/usage.js'
 import { mergeDeferredWorkspaceView } from '../workspace/view.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.22.0'
+const VERSION = '1.23.0'
 const HINT_CAP = 16
 const PROBE_BASE_MS = 60_000
 const PROBE_MAX_MS = 600_000
@@ -598,6 +598,18 @@ export class GatewayCore implements ToolGatewayService {
     return true
   }
 
+  /** v1.23：进入 PTC 直通状态（只记一次指标与审计，幂等）。 */
+  private markPtcBypass(entry: SessionEntry): void {
+    if (entry.runtime.ptcBypass) return
+    entry.runtime.ptcBypass = true
+    this.metrics.inc('preset_ptc_bypass_total')
+    this.auditLog.push({
+      kind: 'preset_ptc_bypass',
+      actor: 'policy',
+      detail: { preset: entry.runtime.presetId ?? '' },
+    })
+  }
+
   /** v1.22：记录首次 restrict 前 Agent 真实可见工具（预设感知工作集锚点）。 */
   private captureSessionUniverse(entry: SessionEntry, names: readonly string[]): void {
     if (!this.presetAwareActive()) return
@@ -605,33 +617,59 @@ export class GatewayCore implements ToolGatewayService {
     if (!rt.universeKnown || rt.presetScopeNames === null) {
       rt.presetScopeNames = new Set(names)
       rt.universeKnown = true
+      // 首次捕获后再判定一次 PTC 投影（agent/created 在无 restrict 预置场景下也能及时标记直通）。
+      if (this.isPtcProjection(entry)) this.markPtcBypass(entry)
     } else {
       for (const n of names) rt.presetScopeNames.add(n)
     }
   }
 
   /**
+   * v1.23：判定会话是否为 PTC 投影（预设专属工具仅 `run_code` 程序入口）。
+   * 只统计预设专属工具（排除内部入口、根作用域与宿主豁免工具），避免真实宿主同时存在的
+   * `team_task_*` 根工具导致投影误判；优先使用宿主采集的预设映射，缺失时回退到预快照。
+   */
+  private isPtcProjection(entry: SessionEntry): boolean {
+    // 关闭预设感知但会话已进入 PTC 直通时保持直通，避免热切配置误裁剪 run_code。
+    if (!this.presetAwareActive()) return entry.runtime.ptcBypass
+    const rt = entry.runtime
+    const pool = this.pool.current()
+    const internal = new Set(pool.internalNames)
+    const excluded = (n: string): boolean => internal.has(n) || this.hostRootTools.has(n)
+    const mapped = rt.presetId ? this.hostPresetTools[rt.presetId] : undefined
+    let candidates: string[]
+    if (mapped !== undefined && mapped.length > 0) {
+      candidates = mapped.filter((n) => !excluded(n))
+    } else if (rt.universeKnown && rt.presetScopeNames !== null) {
+      candidates = [...rt.presetScopeNames].filter(
+        (n) => !excluded(n) && !rt.hostExemptNames.has(n),
+      )
+    } else {
+      return rt.ptcBypass
+    }
+    return candidates.length > 0 && candidates.every((n) => n === 'run_code')
+  }
+
+  /**
    * v1.22：计算会话预设真实作用域（供 resolveBase / 发现过滤 / 状态投影）。
    * 返回 null 表示不做预设过滤：
    * - 功能未启用或宿主未提供预设信息；
-   * - PTC root 投影（作用域仅暴露程序入口 `run_code`，底层原生工具经程序绑定，沿用池全集以免误隐藏）。
+   * - PTC 投影（见 isPtcProjection；v1.23 起同时进入直通模式，不施加 restrict/guard）。
    * 返回空集合表示预设确实没有任何用户工具（如未配置搜索的 chat），内部入口仍由 resolveBase 保留。
    */
   private sessionUniverseFor(entry: SessionEntry): ReadonlySet<string> | null {
     if (!this.presetAwareActive()) return null
     const rt = entry.runtime
-    if (!rt.universeKnown || rt.presetScopeNames === null) return null
+    const presetNames = rt.presetId ? this.hostPresetTools[rt.presetId] : undefined
+    if ((!rt.universeKnown || rt.presetScopeNames === null) && !presetNames) return null
+    if (this.isPtcProjection(entry)) return null
     const pool = this.pool.current()
     const internal = new Set(pool.internalNames)
-    const set = new Set<string>(rt.presetScopeNames)
-    const presetNames = rt.presetId ? this.hostPresetTools[rt.presetId] : undefined
+    const set = new Set<string>(rt.presetScopeNames ?? [])
     if (presetNames) for (const n of presetNames) set.add(n)
     for (const n of this.hostRootTools) set.add(n)
     for (const n of rt.hostExemptNames) set.add(n)
     for (const n of internal) set.add(n)
-    const nonInternal = [...set].filter((n) => !internal.has(n))
-    // PTC root：getAll(agent.ctx) 仅返回 run_code，不可据此裁剪程序内绑定工具。
-    if (nonInternal.length > 0 && nonInternal.every((n) => n === 'run_code')) return null
     return set
   }
 
@@ -671,9 +709,15 @@ export class GatewayCore implements ToolGatewayService {
       rt.seenHostNames.clear()
       rt.presetScopeNames = null
       rt.universeKnown = false
+      rt.ptcBypass = false
+      rt.callCounts.clear()
       rt.verifyPending = null
       entry.state.baseSet = []
       entry.state.activeSet = new Set()
+      entry.state.promotedTools = new Set()
+      entry.state.effectiveToolBudget = 0
+      entry.state.effectiveTokenBudget = 0
+      entry.state.overBudget = false
       entry.state.needBaseResolve = true
       entry.state.basePoolVersion = -1
       if (agent) {
@@ -700,7 +744,7 @@ export class GatewayCore implements ToolGatewayService {
     if (this.effectiveMode() === 'observe-only' || this.adapterDegraded) return
     for (const entry of this.sessions.list()) {
       const rt = entry.runtime
-      if (!rt.restrictionActive) continue
+      if (!rt.restrictionActive || rt.ptcBypass) continue
       const agent = this.agentRefs.get(entry.agentId)
       if (!agent) continue
       const key = this.hostUniverseKey(agent, rt.hostExemptNames, rt.seenHostNames)
@@ -780,6 +824,21 @@ export class GatewayCore implements ToolGatewayService {
     } else {
       if (this.pool.pendingCount() > 0) this.sweepPending()
       if (!this.capabilities.toolsChange || !this.toolsChangeSeen) this.pollPoolIfDue()
+    }
+
+    // —— v1.23：PTC 投影直通判定（在 verify/apply 之前处理，避免误裁剪 run_code 或阻断程序内绑定工具） ——
+    const ptcBypass = entry.runtime.ptcBypass || this.isPtcProjection(entry)
+    const wasPtcBypass = entry.runtime.ptcBypass
+    if (ptcBypass) {
+      if (entry.runtime.restrictionActive || entry.runtime.adapterDisposer)
+        this.disposeAdapter(entry.runtime)
+      this.markPtcBypass(entry)
+      entry.runtime.adapterMode = null
+      entry.state.adapterMode = null
+      entry.runtime.mismatchRetries = 0
+    } else if (wasPtcBypass) {
+      entry.runtime.ptcBypass = false
+      entry.state.needBaseResolve = true
     }
 
     // E-03：校验上一步 restrict 是否与宿主可见集一致（保守：仅在宿主返回非全量视图时比对）
@@ -905,14 +964,43 @@ export class GatewayCore implements ToolGatewayService {
     this.metrics.observe('step_ms', performance.now() - started)
 
     const merged: SessionState = { ...prepared, ...decision.nextState }
+    if (ptcBypass) {
+      // 直通模式不裁剪宿主预设自身可见工具（run_code + 根工具等），仅维护只读观测集合供状态投影。
+      const visibleNow = this.readHostVisibleNames(agent) ?? []
+      const hostVisible = new Set<string>()
+      for (const n of [...(rt.presetScopeNames ?? []), ...visibleNow]) {
+        if (pool.byName.get(n)?.registered) hostVisible.add(n)
+      }
+      for (const n of pool.internalNames) {
+        if (pool.byName.get(n)?.registered) hostVisible.add(n)
+      }
+      merged.baseSet = []
+      merged.activeSet = hostVisible
+      merged.suspended = new Set()
+      merged.feedbackQueue = []
+      merged.promotedTools = new Set()
+      merged.effectiveToolBudget = 0
+      merged.effectiveTokenBudget = 0
+      merged.overBudget = false
+      merged.cooldownRemaining = 0
+      merged.needBaseResolve = false
+      merged.lastChange = { step: merged.steps, reasons: [], blocked: [], at: this.now() }
+      merged.appliedNames = null
+      merged.appliedFingerprint = null
+      merged.fingerprintChanges = state.fingerprintChanges
+      merged.cacheHitStreak = 0
+      this.metrics.inc('ptc_bypass_steps_total')
+    }
+    const effectiveChanged = !ptcBypass && decision.changed
     entry.state = merged
     this.lastDecisions.set(key, decision)
 
     // —— 适配层：可见集变化时重施 restrict；降级中仅由半开探测恢复 ——
     // v1.9：半开探测成功即视为已应用当前状态（修复恢复后 appliedFingerprint 永久滞留旧值）
     const needsApply =
+      !ptcBypass &&
       !this.adapterDegraded &&
-      (decision.changed ||
+      (effectiveChanged ||
         firstStep ||
         switched ||
         !rt.restrictionActive ||
@@ -939,7 +1027,7 @@ export class GatewayCore implements ToolGatewayService {
 
     // —— 审计与指标 ——
     this.metrics.inc('steps_total')
-    if (decision.changed) {
+    if (effectiveChanged) {
       this.metrics.inc('active_set_changed_total')
       this.metrics.inc('unlock_total', undefined, decision.diff.added.length)
       this.metrics.inc('lock_total', undefined, decision.diff.removed.length)
@@ -1038,6 +1126,11 @@ export class GatewayCore implements ToolGatewayService {
     )
       return
     const rt = entry.runtime
+    // v1.23：PTC 投影会话直通，不预置 restrict（保留宿主预设暴露的 run_code 及程序内绑定工具）。
+    if (this.isPtcProjection(entry)) {
+      this.markPtcBypass(entry)
+      return
+    }
     if (entry.state.steps > 0 || rt.restrictionActive) return
     try {
       let pool = this.pool.current()
@@ -1292,6 +1385,28 @@ export class GatewayCore implements ToolGatewayService {
     const rec = pool.byName.get(name)
     const passThrough = this.cfg.unmanagedPolicy === 'pass-through'
 
+    // v1.23：PTC 投影会话直通，但显式用户禁用与工作空间策略仍需尊重。
+    if (entry.runtime.ptcBypass) {
+      let bypassCode: BlockCode | null = null
+      if (state.denied.has(name)) bypassCode = 'USER_DENIED'
+      else if (custom && view && view.denied.has(name)) bypassCode = 'WORKSPACE_DENIED'
+      else if (custom && view && !view.allowed.has(name)) bypassCode = 'WORKSPACE_SCOPE_BLOCKED'
+      if (bypassCode === null) return { allow: true }
+      this.metrics.inc('hidden_calls_blocked_total', { code: bypassCode })
+      this.auditLog.push({
+        kind: 'hidden_call_blocked',
+        actor: 'guard',
+        tool: name,
+        reasonCode: bypassCode,
+        workspace: view?.index ?? undefined,
+      })
+      return {
+        allow: false,
+        code: bypassCode,
+        reason: `工具「${name}」被用户或工作空间策略禁止（${bypassCode}）。`,
+      }
+    }
+
     // 放行：活跃；observe-only（内部入口工具需先尊重用户/工作空间禁止与可用性）
     if (state.activeSet.has(name)) return { allow: true }
     if (this.effectiveMode() === 'observe-only') return { allow: true }
@@ -1388,6 +1503,7 @@ export class GatewayCore implements ToolGatewayService {
    * - 晋升后仍受用户/工作空间禁止、可用性与工作空间 scope 约束；只影响本会话，不写回配置。
    */
   private recordCallFrequency(entry: SessionEntry, name: string): void {
+    if (entry.runtime.ptcBypass) return
     if (!this.cfg.dynamicBaseEnabled || !isProgressive(this.cfg)) return
     const pool = this.pool.current()
     if (pool.internalNames.includes(name)) return
@@ -1702,6 +1818,12 @@ export class GatewayCore implements ToolGatewayService {
     view: WorkspaceView | null,
   ): boolean {
     const rt = entry.runtime
+    if (rt.ptcBypass) {
+      this.disposeAdapter(rt)
+      rt.adapterMode = null
+      entry.state.adapterMode = null
+      return true
+    }
     if (!this.cfg.enabled || this.effectiveMode() === 'observe-only') {
       this.disposeAdapter(rt)
       rt.adapterMode = 'observe-only'
@@ -2157,6 +2279,8 @@ export class GatewayCore implements ToolGatewayService {
       (view.denied.has(rec.name) || !view.allowed.has(rec.name))
     )
       return false
+    // v1.23：PTC 直通会话的发现结果仅限宿主当前真实可见工具，避免暴露程序绑定池。
+    if (entry.runtime.ptcBypass) return entry.state.activeSet.has(rec.name)
     if (!this.isInSessionUniverse(entry, rec.name)) return false
     return true
   }
@@ -2269,6 +2393,24 @@ export class GatewayCore implements ToolGatewayService {
       return invalid('action must be one of search, activate, list, status')
     const entry = agentId ? this.sessions.get(agentId) : undefined
     const pool = this.pool.current()
+    if (
+      entry?.runtime.ptcBypass &&
+      rawArgs &&
+      typeof rawArgs === 'object' &&
+      !Array.isArray(rawArgs)
+    ) {
+      if ((rawArgs as { action?: unknown }).action === 'activate') {
+        return {
+          ok: false,
+          action: 'activate',
+          error: {
+            code: 'PTC_BYPASS',
+            message:
+              'PTC projection session is passed through by the host; activation is not required.',
+          },
+        }
+      }
+    }
 
     const parseLimit = (raw: unknown, fallback: number, max: number): number | null => {
       if (raw === undefined) return fallback
@@ -2594,12 +2736,14 @@ export class GatewayCore implements ToolGatewayService {
         (sum, n) => sum + (pool.byName.get(n)?.tokens ?? 0),
         0,
       )
-      const hint = decision
-        ? decision.candidates
-            .filter((c) => c.eligible && c.score >= this.cfg.autoUnlockThreshold)
-            .slice(0, HINT_CAP)
-            .map((c) => c.name)
-        : []
+      const ptcBypass = sessionEntry.runtime.ptcBypass
+      const hint =
+        ptcBypass || !decision
+          ? []
+          : decision.candidates
+              .filter((c) => c.eligible && c.score >= this.cfg.autoUnlockThreshold)
+              .slice(0, HINT_CAP)
+              .map((c) => c.name)
       const visibleSet = this.visibleSetOf(st, sessionView ?? null, pool)
       let visibleTokens = 0
       for (const n of visibleSet) visibleTokens += pool.byName.get(n)?.tokens ?? 0
@@ -2616,8 +2760,9 @@ export class GatewayCore implements ToolGatewayService {
         universe === null
           ? undefined
           : [...universe].filter((n) => !pool.internalNames.includes(n)).length
-      const budget =
-        st.effectiveToolBudget > 0 && st.effectiveTokenBudget > 0
+      const budget = ptcBypass
+        ? { tools: 0, tokens: 0 }
+        : st.effectiveToolBudget > 0 && st.effectiveTokenBudget > 0
           ? { tools: st.effectiveToolBudget, tokens: st.effectiveTokenBudget }
           : computeEffectiveBudget({ cfg: this.cfg, pool, baseSet: st.baseSet, ptc: false })
       const session: NonNullable<GatewayStatus['session']> = {
@@ -2629,9 +2774,10 @@ export class GatewayCore implements ToolGatewayService {
         promotedTools: [...st.promotedTools].sort(),
         budgetTools: budget.tools,
         budgetTokens: budget.tokens,
-        budgetDynamic: this.cfg.dynamicBudgetEnabled,
+        budgetDynamic: !ptcBypass && this.cfg.dynamicBudgetEnabled,
         ...(sessionEntry.runtime.presetId ? { presetId: sessionEntry.runtime.presetId } : {}),
         ...(presetToolCount !== undefined ? { presetToolCount } : {}),
+        ...(ptcBypass ? { ptcBypass: true } : {}),
         // v1.11：以最近一步按有效预算（含 PTC 放宽）算出的结果为准，避免视图名义预算造成状态口径冲突
         overBudget: st.overBudget,
         fingerprint: st.appliedFingerprint ?? '',
@@ -2687,10 +2833,12 @@ export class GatewayCore implements ToolGatewayService {
     const wsDenied = (name: string): boolean =>
       view !== null && view.mode === 'custom' && view.denied.has(name)
     const baseSet = new Set(
-      resolveBase(pool, this.cfg, {
-        universe: entry ? this.sessionUniverseFor(entry) : null,
-        promoted: entry ? [...entry.state.promotedTools] : [],
-      }).baseSet,
+      entry?.runtime.ptcBypass
+        ? []
+        : resolveBase(pool, this.cfg, {
+            universe: entry ? this.sessionUniverseFor(entry) : null,
+            promoted: entry ? [...entry.state.promotedTools] : [],
+          }).baseSet,
     )
     const progressive = isProgressive(this.cfg)
     return pool.all.map((rec) => {

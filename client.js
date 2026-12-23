@@ -127,6 +127,16 @@
         'gateway.overview.budget.used': '当前会话估算 {used} / 上限 {max} tokens',
         'gateway.overview.budget.over': '已超出预算',
         'gateway.overview.budget.noData': '当前未选中会话，无法计算预算占用',
+        'gateway.overview.budget.dynamic': '动态预算',
+        'gateway.overview.budget.static': '固定预算',
+        'gateway.overview.budget.caps':
+          '有效上限 {tools} 工具 / {tokens} tokens（静态上限 {maxTools} / {maxTokens}）',
+        'gateway.overview.budget.promoted': '动态常驻 {count} 项',
+        'gateway.overview.budget.ptcBypass':
+          'PTC 投影直通：保留宿主 run_code 与程序内原生工具绑定，不施加 restrict/guard 裁剪。',
+        'gateway.overview.feature.presetAware': '预设感知',
+        'gateway.overview.feature.dynamicBase': '频率晋升',
+        'gateway.overview.feature.dynamicBudget': '动态预算',
         'gateway.overview.stability.fingerprint': '指纹（前 12 位）',
         'gateway.overview.stability.streak': '连续缓存命中',
         'gateway.overview.stability.changes': '近 20 步指纹变更',
@@ -301,7 +311,11 @@
         'gateway.session.inherit': '继承默认',
         'gateway.session.baseSet': '基础集（baseSet）',
         'gateway.session.promotedTools': '动态常驻（调用频率晋升）',
-        'gateway.session.preset': '预设 {preset} · {count} 工具',
+        'gateway.session.preset': '预设 {preset} · 作用域 {count} 工具',
+        'gateway.session.presetBypass': '预设 {preset} · PTC 直通',
+        'gateway.session.ptcBypass': 'PTC 投影直通（不裁剪）',
+        'gateway.session.ptcBypassNote':
+          '当前会话的预设仅暴露程序入口 run_code；网关按 PTC 投影直通，不施加 restrict/guard，保留程序内原生工具绑定与用户/工作空间显式禁用约束。',
         'gateway.session.dynamicBudget': '动态预算 {tools} 工具 / {tokens} tokens',
         'gateway.session.staticBudget': '固定预算 {tools} 工具 / {tokens} tokens',
         'gateway.session.pinnedSnapshot': '常驻快照（pinnedSnapshot）',
@@ -393,6 +407,12 @@
           'dispatch-proxy 为 v2.0 预留，当前按 scope-restrict 执行',
         'gateway.config.unmanagedPolicy.progressiveNote':
           'progressive：未纳管工具也按需披露——自动常驻只读发现核心 + gateway_tools 搜索/激活 + 消息命中推断标签自动解锁。',
+        'gateway.config.presetAware.note':
+          '预设感知：继承会话 Agent Preset 的真实工具作用域，限制基础集、发现候选与守卫边界；PTC 投影会话自动直通。',
+        'gateway.config.dynamicBase.note':
+          '频率晋升：会话内工具调用达到阈值后在本会话内并入基础集（上限 16 项，仅内存，不写配置）。',
+        'gateway.config.dynamicBudget.note':
+          '动态预算：按当前基础集的工具数与 token 估算保留动态余量，静态 maxActiveTools / maxActiveTokens 始终为硬上限。',
         'gateway.config.warning.restartRequired': '已保存；工作空间存储目录变更需重启宿主后生效',
         'gateway.config.runtimeOnly':
           '当前宿主未提供配置持久化能力：保存仅本次运行生效，重启后将恢复 profile 配置。',
@@ -499,6 +519,16 @@
         'gateway.overview.budget.used': 'Session estimate {used} / limit {max} tokens',
         'gateway.overview.budget.over': 'Over budget',
         'gateway.overview.budget.noData': 'No session selected; budget usage unavailable',
+        'gateway.overview.budget.dynamic': 'Dynamic budget',
+        'gateway.overview.budget.static': 'Static budget',
+        'gateway.overview.budget.caps':
+          'Effective limit {tools} tools / {tokens} tokens (static ceiling {maxTools} / {maxTokens})',
+        'gateway.overview.budget.promoted': '{count} dynamic residents',
+        'gateway.overview.budget.ptcBypass':
+          'PTC projection bypass: keeps host run_code and programmatic native tool bindings intact without restrict/guard pruning.',
+        'gateway.overview.feature.presetAware': 'Preset aware',
+        'gateway.overview.feature.dynamicBase': 'Frequency promotion',
+        'gateway.overview.feature.dynamicBudget': 'Dynamic budget',
         'gateway.overview.stability.fingerprint': 'Fingerprint (first 12)',
         'gateway.overview.stability.streak': 'Cache hit streak',
         'gateway.overview.stability.changes': 'Fingerprint changes (last 20 steps)',
@@ -679,7 +709,11 @@
         'gateway.session.inherit': 'Inherit default',
         'gateway.session.baseSet': 'Base set',
         'gateway.session.promotedTools': 'Dynamic residents (frequency promoted)',
-        'gateway.session.preset': 'Preset {preset} · {count} tools',
+        'gateway.session.preset': 'Preset {preset} · {count} scope tools',
+        'gateway.session.presetBypass': 'Preset {preset} · PTC bypass',
+        'gateway.session.ptcBypass': 'PTC projection bypass',
+        'gateway.session.ptcBypassNote':
+          'This session preset exposes only the run_code programmatic entry; the gateway bypasses restrict/guard pruning to keep native tool bindings while still honoring explicit user and workspace denials.',
         'gateway.session.dynamicBudget': 'Dynamic budget {tools} tools / {tokens} tokens',
         'gateway.session.staticBudget': 'Static budget {tools} tools / {tokens} tokens',
         'gateway.session.pinnedSnapshot': 'Pinned snapshot',
@@ -773,6 +807,12 @@
           'dispatch-proxy is reserved for v2.0 and currently executes as scope-restrict',
         'gateway.config.unmanagedPolicy.progressiveNote':
           'progressive: unmanaged host tools are disclosed on demand — auto core base for read-only discovery + gateway_tools search/activate + inferred-tag auto unlock.',
+        'gateway.config.presetAware.note':
+          'Preset aware: inherits the session Agent Preset tool scope for base set, discovery candidates and guard boundaries; PTC projection sessions bypass automatically.',
+        'gateway.config.dynamicBase.note':
+          'Frequency promotion: frequently called in-scope tools join this session base set after the threshold (up to 16, in-memory only, not written to config).',
+        'gateway.config.dynamicBudget.note':
+          'Dynamic budget: reserves headroom from the current base set tool count and token estimate; static maxActiveTools / maxActiveTokens remain hard ceilings.',
         'gateway.config.warning.restartRequired':
           'Saved; restart the host to apply the workspace store directory change',
         'gateway.config.runtimeOnly':
@@ -1911,7 +1951,19 @@
       const maxActiveTools = num(rawCfg.maxActiveTools, 60)
       const tokenWarnRatio = num(rawCfg.tokenWarnRatio, 0.8)
       const tokenUsed = session?.tokenEstimate ?? 0
-      const tokenWarn = tokenUsed >= maxActiveTokens * tokenWarnRatio
+      const ptcBypass = Boolean(session?.ptcBypass)
+      const effectiveTokens =
+        session && !ptcBypass ? (session.budgetTokens ?? maxActiveTokens) : maxActiveTokens
+      const effectiveTools =
+        session && !ptcBypass ? (session.budgetTools ?? maxActiveTools) : maxActiveTools
+      const budgetDynamic = Boolean(session?.budgetDynamic)
+      const tokenWarn =
+        !ptcBypass && effectiveTokens > 0 && tokenUsed >= effectiveTokens * tokenWarnRatio
+      const featureBadges = [
+        ['presetAware', rawCfg.presetAwareEnabled !== false],
+        ['dynamicBase', rawCfg.dynamicBaseEnabled !== false],
+        ['dynamicBudget', rawCfg.dynamicBudgetEnabled !== false],
+      ]
       const capItems = CAP_KEYS.map((key) =>
         h(
           'span',
@@ -2020,6 +2072,24 @@
                 style: { marginTop: '8px' },
               },
               capItems,
+            ),
+            h(
+              'div',
+              {
+                className: 'tg-chips',
+                style: { marginTop: '6px' },
+                'data-v123-features': 'true',
+              },
+              featureBadges.map(([key, on]) =>
+                h(
+                  Badge,
+                  {
+                    key,
+                    kind: on ? 'info' : 'muted',
+                  },
+                  `${t(`gateway.overview.feature.${key}`)} · ${on ? t('gateway.state.enabled') : t('gateway.state.disabled')}`,
+                ),
+              ),
             ),
           ),
           h(
@@ -2205,45 +2275,111 @@
             session
               ? [
                   h(
-                    'p',
-                    { key: 'line' },
-                    t('gateway.overview.budget.used', {
-                      used: tokenUsed,
-                      max: maxActiveTokens,
-                    }),
-                  ),
-                  h(ProgressBar, {
-                    key: 'bar',
-                    value: tokenUsed,
-                    max: maxActiveTokens,
-                    warn: tokenWarn,
-                    label: 'tokens',
-                  }),
-                  h(
                     'div',
                     {
-                      key: 'meta',
-                      className: 'tg-kv',
-                      style: { marginTop: '6px' },
+                      key: 'badges',
+                      className: 'tg-row-actions',
+                      style: { marginBottom: '6px' },
                     },
-                    h('span', { className: 'tg-kv-k' }, 'activeSet'),
                     h(
-                      'span',
-                      { className: 'tg-kv-v' },
-                      `${session.activeSet.length} / ${maxActiveTools}`,
+                      Badge,
+                      {
+                        key: 'kind',
+                        kind: budgetDynamic ? 'info' : 'muted',
+                      },
+                      budgetDynamic
+                        ? t('gateway.overview.budget.dynamic')
+                        : t('gateway.overview.budget.static'),
                     ),
+                    ptcBypass
+                      ? h(
+                          Badge,
+                          {
+                            key: 'ptc',
+                            kind: 'warning',
+                          },
+                          t('gateway.session.ptcBypass'),
+                        )
+                      : null,
+                    !ptcBypass && session.promotedTools && session.promotedTools.length > 0
+                      ? h(
+                          Badge,
+                          {
+                            key: 'promoted',
+                            kind: 'muted',
+                          },
+                          t('gateway.overview.budget.promoted', {
+                            count: session.promotedTools.length,
+                          }),
+                        )
+                      : null,
                   ),
-                  session.overBudget
+                  ptcBypass
                     ? h(
-                        'div',
+                        'p',
                         {
-                          key: 'over',
-                          className: 'tg-banner tg-banner--danger',
-                          role: 'status',
+                          key: 'ptcNote',
+                          className: 'tg-muted',
                         },
-                        t('gateway.overview.budget.over'),
+                        t('gateway.overview.budget.ptcBypass'),
                       )
-                    : null,
+                    : h(
+                        'div',
+                        { key: 'body' },
+                        h(
+                          'p',
+                          { key: 'line' },
+                          t('gateway.overview.budget.used', {
+                            used: tokenUsed,
+                            max: effectiveTokens,
+                          }),
+                        ),
+                        h(ProgressBar, {
+                          key: 'bar',
+                          value: tokenUsed,
+                          max: Math.max(1, effectiveTokens),
+                          warn: tokenWarn,
+                          label: 'tokens',
+                        }),
+                        h(
+                          'div',
+                          {
+                            key: 'meta',
+                            className: 'tg-kv',
+                            style: { marginTop: '6px' },
+                          },
+                          h('span', { className: 'tg-kv-k' }, 'activeSet'),
+                          h(
+                            'span',
+                            { className: 'tg-kv-v' },
+                            `${session.activeSet.length} / ${effectiveTools}`,
+                          ),
+                        ),
+                        h(
+                          'p',
+                          {
+                            key: 'caps',
+                            className: 'tg-inline-note',
+                          },
+                          t('gateway.overview.budget.caps', {
+                            tools: effectiveTools,
+                            tokens: effectiveTokens,
+                            maxTools: maxActiveTools,
+                            maxTokens: maxActiveTokens,
+                          }),
+                        ),
+                        session.overBudget
+                          ? h(
+                              'div',
+                              {
+                                key: 'over',
+                                className: 'tg-banner tg-banner--danger',
+                                role: 'status',
+                              },
+                              t('gateway.overview.budget.over'),
+                            )
+                          : null,
+                      ),
                 ]
               : h(
                   'p',
@@ -2383,6 +2519,10 @@
         zh: '不在当前会话预设作用域',
         en: 'Outside current session preset scope',
       },
+      PTC_BYPASS: {
+        zh: 'PTC 投影直通，无需激活',
+        en: 'PTC projection bypass; activation not required',
+      },
       MANUAL_ONLY: {
         zh: '仅允许手动解锁',
         en: 'Manual unlock only',
@@ -2498,6 +2638,10 @@
       unmanaged_reconcile: {
         zh: '未纳管工具收敛',
         en: 'Unmanaged tool reconciled',
+      },
+      preset_reconcile: {
+        zh: '按会话预设作用域收敛',
+        en: 'Reconciled to preset scope',
       },
       'GW-E-301': {
         zh: '工具在当前作用域不可见',
@@ -5619,13 +5763,13 @@
                     kind: 'info',
                     title: s.presetId,
                   },
-                  t('gateway.session.preset', {
+                  t(s.ptcBypass ? 'gateway.session.presetBypass' : 'gateway.session.preset', {
                     preset: s.presetId,
                     count: s.presetToolCount ?? '—',
                   }),
                 )
               : null,
-            typeof s.budgetTools === 'number'
+            !s.ptcBypass && typeof s.budgetTools === 'number'
               ? h(
                   Badge,
                   {
@@ -5641,6 +5785,17 @@
                       tokens: s.budgetTokens ?? 0,
                     },
                   ),
+                )
+              : null,
+            s.ptcBypass
+              ? h(
+                  Badge,
+                  {
+                    key: 'ptcBypass',
+                    kind: 'warning',
+                    title: t('gateway.session.ptcBypassNote'),
+                  },
+                  t('gateway.session.ptcBypass'),
                 )
               : null,
             h(
@@ -5722,7 +5877,9 @@
           h(
             Card,
             { title: t('gateway.session.promotedTools') },
-            h('div', { className: 'tg-chips' }, nameList(promoted)),
+            s.ptcBypass
+              ? h('p', { className: 'tg-muted' }, t('gateway.session.ptcBypassNote'))
+              : h('div', { className: 'tg-chips' }, nameList(promoted)),
           ),
           h(
             Card,
@@ -7198,6 +7355,7 @@
               boolField('discoveryToolEnabled', 'discoveryToolEnabled'),
               boolField('autoBaseEnabled', 'autoBaseEnabled'),
               boolField('presetAwareEnabled', 'presetAwareEnabled'),
+              h('p', { className: 'tg-inline-note' }, t('gateway.config.presetAware.note')),
               numField('maxPoolTools', 'maxPoolTools', L.maxPoolTools.min, L.maxPoolTools.max),
             ),
             h(
@@ -7212,6 +7370,7 @@
                 L.promoteAfterCalls.min,
                 L.promoteAfterCalls.max,
               ),
+              h('p', { className: 'tg-inline-note' }, t('gateway.config.dynamicBase.note')),
               h(
                 'div',
                 {
@@ -7310,6 +7469,7 @@
                 L.dynamicBudgetReserveRatio.max,
                 0.05,
               ),
+              h('p', { className: 'tg-inline-note' }, t('gateway.config.dynamicBudget.note')),
             ),
             h(
               Card,

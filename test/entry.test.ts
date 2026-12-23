@@ -437,7 +437,11 @@ describe('single-package cordis entry surface', () => {
         bridge: { enabled: false },
       } as never,
     )
-    expect(injectCalls.map((c) => c.deps)).toEqual([['pluginInventory'], ['pluginManager']])
+    expect(injectCalls.map((c) => c.deps)).toEqual([
+      ['pluginInventory'],
+      ['pluginManager'],
+      ['agentPresets'],
+    ])
     await new Promise((r) => setTimeout(r, 30))
     expect(service).not.toBeNull()
     const early = service!.poolPlugins().plugins

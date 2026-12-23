@@ -23,6 +23,10 @@ export const REASON_LABELS: Record<string, Label> = {
     zh: '不在当前会话预设作用域',
     en: 'Outside current session preset scope',
   },
+  PTC_BYPASS: {
+    zh: 'PTC 投影直通，无需激活',
+    en: 'PTC projection bypass; activation not required',
+  },
   MANUAL_ONLY: { zh: '仅允许手动解锁', en: 'Manual unlock only' },
   STEP_CAP: { zh: '达到单步解锁上限', en: 'Per-step unlock cap reached' },
   COOLDOWN: { zh: '冷却中', en: 'In cooldown' },
@@ -57,6 +61,7 @@ export const REASON_LABELS: Record<string, Label> = {
   workspace_reconcile: { zh: '按工作空间策略收敛', en: 'Reconciled to workspace policy' },
   workspace_switch: { zh: '切换工作空间', en: 'Workspace switched' },
   unmanaged_reconcile: { zh: '未纳管工具收敛', en: 'Unmanaged tool reconciled' },
+  preset_reconcile: { zh: '按会话预设作用域收敛', en: 'Reconciled to preset scope' },
   // —— GW-E-xxx（面板可见的常见错误） ——
   'GW-E-301': { zh: '工具在当前作用域不可见', en: 'Tool not visible in current scope' },
   'GW-E-302': { zh: '工具暂不可用', en: 'Tool unavailable' },

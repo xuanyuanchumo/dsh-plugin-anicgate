@@ -2,7 +2,7 @@
 
 > 单包 DSH 插件：**工作空间最小工具集 + 渐进披露 + 动态筛选 + 缓存优先**，并内置只读优先的 React 运维面板与宿主侧 HTTP 桥。
 >
-> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查，并以真实 DSH 0.3.0-rc.4 随包官方文档补齐 0.3 API 契约；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7～v1.22 已在真实 DSH 0.3.0-rc.4 桌面宿主完成沙箱与真机验证。
+> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查，并以真实 DSH 0.3.0-rc.4 随包官方文档补齐 0.3 API 契约；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7～v1.23 已在真实 DSH 0.3.0-rc.4 桌面宿主完成沙箱与真机验证。
 
 ## 特性
 
@@ -15,6 +15,16 @@
 - **审计服务端闭环**：`/audit/query` 提供 kind/tool/actor/workspace/reasonCode/q/时间范围过滤、排序、分页、统计与分面；`/audit/export` 支持 JSON/CSV（≤5000 条、truncated 标记、RFC 4180 转义与公式注入防护）；面板提供统计卡、筛选、事件详情与导出下载。
 - **运维面板**：六标签（Overview / Workspaces / Pool / Session / Audit / Config），支持策略矩阵、预览、乐观锁保存（`If-Match`）、审计与只读解释；面板失败仅丢 UI，不影响网关策略。`.tg-root` 为独立纵向滚动容器（适配宿主固定视口高度，长内容不被裁切）；工具池/审计统一客户端分页（默认 20 条/页，可选 20/50/100，页码窗口 + 首末页 + 摘要，搜索/筛选/改页大小自动回第 1 页）；表格最小宽度 720px，窄屏在容器内横向滚动且可聚焦，长详情换行并保留 `title` 全文；总览五卡片快捷入口、工具池↔审计按工具预筛选、会话/工作空间互跳与无会话一键绑定。样式经宿主 `ModuleLoader meta.stylesheets` 安装并只使用官方语义 token（明暗主题自适应、0.5px 中性描边、hover 媒体守卫、减动效与移动端触控尺寸）；语言切换即时重渲染；插件管理页展示 `locale/en.json`、`locale/zh.json` 与 36×36 透明底 `icon.svg`。
 - **安全边界**：HTTP 桥仅本机回环 + 同源 + 桌面标记校验（加密 socket 默认端口感知与严格 JSON Content-Type）；写路由令牌桶限流；请求体上限、超时、统一错误码信封与可选字段路径 `errors`；`bridge.enabled=false` 热禁用即时 503；工作空间存储 1 MiB/128 档案硬上限、`lstat` 拒绝符号链接与非普通文件、POSIX `0700/0600` 权限；GET 304 在途缓存失效时无条件重取（v1.11）；词表超量/非法键/控制字符拒绝（v1.12）；配置/工作空间热更新保留有效视图、`frozenView` 延迟放宽与每步重算超预算（v1.13）；隐藏调用统一返回结构化 `ToolErrorInfo`（`name=GatewayHiddenToolError` + `code`），宿主事件监听器全量防抛（v1.14）。
+
+## v1.23 预设作用域闭环与 PTC 直通摘要
+
+v1.23（`feature/DSH-33-preset-scope-closure`，`API_VERSION` 升至 `1.23.0`）对 v1.22 预设感知工作集做全链路复核并修复五类缺口；`engines.dsh` 仍为 `>=0.2.3-alpha.2` 且不设上界，新增宿主调用全部可选只读、fail-soft：
+
+- **作用域全链路闭环**：`decideStep` 的 seed 过滤、活跃集对账（`preset_reconcile`）、反馈队列（`PRESET_SCOPE_BLOCKED`）与 `scoreCandidates` 候选过滤/关键词自动解锁全部受 `presetUniverse` 约束，堵住作用域外工具旁路解锁。
+- **PTC 投影直通**：投影判定只看预设专属工具（排除根作用域 `team_task_*`、内部入口、宿主豁免），优先使用 `hostPresetTools` 映射、为空回退快照；直通会话不施加 restrict/guard 裁剪并保留 `run_code` 与程序内原生绑定，同时保留用户/工作空间显式禁止、discovery 仅限当前可见工具、`activate` 返回 `PTC_BYPASS`；关闭 `presetAwareEnabled` 时已直通会话保持直通。
+- **切换清理与宿主兼容**：首步前预设切换清空晋升集、调用计数、有效预算与直通标记；`resolveAgentPresets` 接受 `composedPreset`/`presetForSession` 单独形态，`apply` 动态重探测并监听 `agentPresets` 注入，ScopeKey 接受对象/Symbol，预设 id 安全校验且采集上限 64。
+- **界面与文档**：总览页使用有效动态预算并新增动态/固定徽标、静态硬上限与功能开关徽标；会话页显示作用域工具数与 PTC 直通徽标/说明；配置页新增三项内联说明；新增 `19-预设作用域闭环与PTC直通.md`，文档集共 28 篇同步 v1.23。
+- **质量与验证（先沙箱后真机）**：20 个测试文件 239 条单测通过（含 `test/v123.test.ts` 6 条）；覆盖率 Stmts 90.41% / Branch 83.76% / Funcs 92.97% / Lines 94.38%；`pnpm run gate` 全绿（135 文件格式、88 文件 lint 0 warning、compat/selfcheck 22 项、双 tsconfig typecheck、build、pack:check 6 组、docs:check 28 篇 0 warning、52 个发布闭包文件并重算 `SHA256SUMS`）；先沙箱 `e2e:sandbox` **35/35**，后真机 `verify:real` **34/34**（DSH 0.3.0-rc.4、`1.23.0/1.23.0`、`degraded=false`、`baseTokens=1119`、`saved=11342`、工具池 38、`/pool/plugins total=244 installed=1`）；真实宿主预设冒烟：`standard` 35→8 工具（`cl100k` 7926→1820，-77.04%；请求总 token 31071→13899，-55.27%，21/21）、`minimal` 5→3（`cl100k` 1273→1174，-7.78%，21/21）、`ptc` 两臂均只暴露 `run_code`（1/1 工具、`cl100k` 889/889、稳态指纹一致、无 `gateway_tools`/合成工具注入，17/17）；`client.js` 310.9 KB（≤320 KB）。
 
 ## v1.22 预设感知工作集与动态预算摘要
 

@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-anicgate",
-  "version": "1.22.0",
+  "version": "1.23.0",
   "description": "DSH single-package plugin: workspace-scoped minimal tool sets with progressive disclosure, dynamic filtering, cache-first tool visibility control, persistent config hot-reload, host workspace sync, plugin-grouped tool pool, audit query/export, and a bundled operations panel.",
   "keywords": [
     "cache-first",

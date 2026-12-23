@@ -262,13 +262,15 @@ describe('v1.22 preset-aware base and dynamic budget models', () => {
       code: 'PRESET_SCOPE_BLOCKED',
     })
 
-    // PTC root 仅暴露 run_code 时不得裁剪底层绑定工具（沿用池全集自动基础集）
+    // v1.23：PTC 投影会话直通，不裁剪 run_code 也不注入全局自动基础集
     const ptc = setup({}, { visible: ['gateway_tools', 'run_code'], presetId: 'ptc' })
     ptc.core.onAgentCreated(ptc.agent)
     await ptc.core.onPreStep(ptc.agent, msg('', 'p1'))
     const ps = ptc.core.status('A').session!
     expect(ps.presetId).toBe('ptc')
-    expect(ps.baseSet).toContain('readFile')
+    expect(ps.ptcBypass).toBe(true)
+    expect(ps.baseSet).toEqual([])
+    expect(ps.activeSet).toContain('run_code')
     expect(ps.presetToolCount).toBeUndefined()
   })
 })

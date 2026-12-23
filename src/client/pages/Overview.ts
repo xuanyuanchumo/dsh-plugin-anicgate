@@ -83,7 +83,20 @@ function OverviewPageImpl(props: {
   const maxActiveTools = num(rawCfg.maxActiveTools, 60)
   const tokenWarnRatio = num(rawCfg.tokenWarnRatio, 0.8)
   const tokenUsed = session?.tokenEstimate ?? 0
-  const tokenWarn = tokenUsed >= maxActiveTokens * tokenWarnRatio
+  const ptcBypass = Boolean(session?.ptcBypass)
+  // v1.23：预算仪表优先使用会话当步有效动态预算（受静态上限约束），PTC 直通不显示预算占用。
+  const effectiveTokens =
+    session && !ptcBypass ? (session.budgetTokens ?? maxActiveTokens) : maxActiveTokens
+  const effectiveTools =
+    session && !ptcBypass ? (session.budgetTools ?? maxActiveTools) : maxActiveTools
+  const budgetDynamic = Boolean(session?.budgetDynamic)
+  const tokenWarn =
+    !ptcBypass && effectiveTokens > 0 && tokenUsed >= effectiveTokens * tokenWarnRatio
+  const featureBadges: Array<[string, boolean]> = [
+    ['presetAware', rawCfg.presetAwareEnabled !== false],
+    ['dynamicBase', rawCfg.dynamicBaseEnabled !== false],
+    ['dynamicBudget', rawCfg.dynamicBudgetEnabled !== false],
+  ]
   const capItems = CAP_KEYS.map((key) =>
     h(
       'span',
@@ -168,6 +181,17 @@ function OverviewPageImpl(props: {
           ),
         ),
         h('div', { className: 'tg-chips', style: { marginTop: '8px' } }, capItems),
+        h(
+          'div',
+          { className: 'tg-chips', style: { marginTop: '6px' }, 'data-v123-features': 'true' },
+          featureBadges.map(([key, on]) =>
+            h(
+              Badge,
+              { key, kind: on ? 'info' : 'muted' },
+              `${t(`gateway.overview.feature.${key}`)} · ${on ? t('gateway.state.enabled') : t('gateway.state.disabled')}`,
+            ),
+          ),
+        ),
       ),
       h(
         Card,
@@ -345,34 +369,84 @@ function OverviewPageImpl(props: {
         session
           ? [
               h(
-                'p',
-                { key: 'line' },
-                t('gateway.overview.budget.used', { used: tokenUsed, max: maxActiveTokens }),
-              ),
-              h(ProgressBar, {
-                key: 'bar',
-                value: tokenUsed,
-                max: maxActiveTokens,
-                warn: tokenWarn,
-                label: 'tokens',
-              }),
-              h(
                 'div',
-                { key: 'meta', className: 'tg-kv', style: { marginTop: '6px' } },
-                h('span', { className: 'tg-kv-k' }, 'activeSet'),
+                { key: 'badges', className: 'tg-row-actions', style: { marginBottom: '6px' } },
                 h(
-                  'span',
-                  { className: 'tg-kv-v' },
-                  `${session.activeSet.length} / ${maxActiveTools}`,
+                  Badge,
+                  { key: 'kind', kind: budgetDynamic ? 'info' : 'muted' },
+                  budgetDynamic
+                    ? t('gateway.overview.budget.dynamic')
+                    : t('gateway.overview.budget.static'),
                 ),
+                ptcBypass
+                  ? h(Badge, { key: 'ptc', kind: 'warning' }, t('gateway.session.ptcBypass'))
+                  : null,
+                !ptcBypass && session.promotedTools && session.promotedTools.length > 0
+                  ? h(
+                      Badge,
+                      { key: 'promoted', kind: 'muted' },
+                      t('gateway.overview.budget.promoted', {
+                        count: session.promotedTools.length,
+                      }),
+                    )
+                  : null,
               ),
-              session.overBudget
+              ptcBypass
                 ? h(
-                    'div',
-                    { key: 'over', className: 'tg-banner tg-banner--danger', role: 'status' },
-                    t('gateway.overview.budget.over'),
+                    'p',
+                    { key: 'ptcNote', className: 'tg-muted' },
+                    t('gateway.overview.budget.ptcBypass'),
                   )
-                : null,
+                : h(
+                    'div',
+                    { key: 'body' },
+                    h(
+                      'p',
+                      { key: 'line' },
+                      t('gateway.overview.budget.used', {
+                        used: tokenUsed,
+                        max: effectiveTokens,
+                      }),
+                    ),
+                    h(ProgressBar, {
+                      key: 'bar',
+                      value: tokenUsed,
+                      max: Math.max(1, effectiveTokens),
+                      warn: tokenWarn,
+                      label: 'tokens',
+                    }),
+                    h(
+                      'div',
+                      { key: 'meta', className: 'tg-kv', style: { marginTop: '6px' } },
+                      h('span', { className: 'tg-kv-k' }, 'activeSet'),
+                      h(
+                        'span',
+                        { className: 'tg-kv-v' },
+                        `${session.activeSet.length} / ${effectiveTools}`,
+                      ),
+                    ),
+                    h(
+                      'p',
+                      { key: 'caps', className: 'tg-inline-note' },
+                      t('gateway.overview.budget.caps', {
+                        tools: effectiveTools,
+                        tokens: effectiveTokens,
+                        maxTools: maxActiveTools,
+                        maxTokens: maxActiveTokens,
+                      }),
+                    ),
+                    session.overBudget
+                      ? h(
+                          'div',
+                          {
+                            key: 'over',
+                            className: 'tg-banner tg-banner--danger',
+                            role: 'status',
+                          },
+                          t('gateway.overview.budget.over'),
+                        )
+                      : null,
+                  ),
             ]
           : h('p', { key: 'empty', className: 'tg-muted' }, t('gateway.overview.budget.noData')),
         cfgErr

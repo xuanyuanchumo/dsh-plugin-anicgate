@@ -73,6 +73,8 @@ export interface SessionRuntime {
   presetScopeNames: Set<string> | null
   /** v1.22：预设作用域是否已捕获（区分“未知”与“已知但为空”）。 */
   universeKnown: boolean
+  /** v1.23：PTC 投影会话（预设专属工具仅 run_code）直通模式：不施加 restrict/guard，避免误裁剪程序入口。 */
+  ptcBypass: boolean
   /** v1.22：会话内工具调用次数表（用于频率晋升，容量受限）。 */
   callCounts: Map<string, number>
 }
@@ -112,6 +114,7 @@ export function createRuntime(): SessionRuntime {
     presetId: null,
     presetScopeNames: null,
     universeKnown: false,
+    ptcBypass: false,
     callCounts: new Map<string, number>(),
   }
 }

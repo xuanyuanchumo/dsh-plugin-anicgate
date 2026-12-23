@@ -262,6 +262,7 @@ export type ReasonType =
   | 'workspace_reconcile'
   | 'workspace_switch'
   | 'unmanaged_reconcile'
+  | 'preset_reconcile'
 
 export interface Reason {
   type: ReasonType
@@ -381,6 +382,8 @@ export interface GatewayStatus {
     budgetTokens?: number
     /** v1.22：预算是否由动态模型计算（false 表示固定静态上限）。 */
     budgetDynamic?: boolean
+    /** v1.23：PTC 投影会话直通模式（不施加 restrict/guard；状态供面板解释）。 */
+    ptcBypass?: boolean
     steps: number
     lastChange: null | { step: number; reasons: Reason[]; blocked: Blocked[]; at: number }
   }
@@ -632,5 +635,5 @@ export interface ToolGatewayService {
   updateConfig?(patch: unknown, opts: { ifMatch: number }): ConfigUpdateResult
 }
 
-export const API_VERSION = '1.22.0'
+export const API_VERSION = '1.23.0'
 export const CONTRACTS_SCHEMA_VERSION = 1 as const
