@@ -2,6 +2,44 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.22.0] - 2026-12-23
+
+v1.22 预设感知迭代（`feature/DSH-32-preset-aware-dynamic-budget`）：基于 DSH 官方 `agentPresets` API 实测结果，让网关继承会话 Agent Preset 的真实工具作用域来配置最小工具集、发现候选与守卫边界；支持会话内工具按调用频率阈值动态晋升常驻；以当前基础集体量计算动态有效预算并保持静态上限；同步契约、配置页/会话页 UI、文档集与评估探针。`engines.dsh` 保持 `>=0.2.3-alpha.2` 且不设上界，新增宿主 API 全部可选只读、fail-soft。
+
+### Added
+
+- **预设作用域采集与解析**：`src/host/tool-scopes.ts` 采集每个预设作用域工具名与根作用域工具（`presetTools`/`rootTools`），新增 `resolveAgentPresetId`（`composedPreset` → `presetForSession` → 对象字段，64 字符安全集校验）；`src/index.ts` 监听 `agent-preset/selected` 并在首步前切换时重置会话限制。
+- **会话预设作用域算子**：`GatewayCore.setHostPresetTools`、`refreshSessionPreset`、`captureSessionUniverse`、`sessionUniverseFor`、`isInSessionUniverse`、`onAgentPresetSelected`；作用域 `U(s)` 合并预快照、预设映射、根工具、宿主豁免与内部入口；`chat` 无核心时 `pickPresetAutoBase` 回退最多 3 个 search/web/read 只读工具；仅暴露 `run_code` 的 PTC 投影判定为不裁剪；解析缺失时保守不过滤。
+- **调用频率晋升**：`dynamicBaseEnabled`（默认 true）与 `promoteAfterCalls`（默认 3，2–50）；会话内可见调用计数（128 LRU、单计数 ≤1e6），达阈值且作用域内、非 manual-only 的工具进入 `promotedTools`（≤16），下一步合并 `baseSet`（内部 → 显式 → hint → 晋升 → autoBase），审计 `dynamic_promote`、指标 `dynamic_base_promoted_total`。
+- **动态预算模型**：新增 `src/policy/budget.ts`（`computeEffectiveBudget`、`tokensOfNames`）：`N_eff=min(maxActiveTools, max(1,|B|)+max(4,ceil(|B|·r)))`、`T_eff=min(maxActiveTokens, tokens(B)+max(1200,ceil(tokens(B)·r)))`，`r=dynamicBudgetReserveRatio`（默认 0.5）；关闭开关退化静态；PTC `relax` 叠加 `min(200,2N)`/`min(100000,floor(1.5T))`；自动解锁、`activate` 与状态投影共用。
+- **配置/契约/UI**：新增 `presetAwareEnabled`、`dynamicBaseEnabled`、`promoteAfterCalls`、`dynamicBudgetEnabled`、`dynamicBudgetReserveRatio`（配置默认值、allowed keys、normalize 校验、Schemastery、配置页数值项）；`PRESET_SCOPE_BLOCKED` 阻塞/激活码；`status.session` 与客户端 `SessionView` 新增预设/预算/晋升可选字段；会话页新增预设 Badge、预算 Badge 与“动态常驻（调用频率晋升）”卡片；中英文 i18n 同步。
+- **评估探针与测试**：`eval/probe-plugin/index.js` 与 `scripts/eval-ab.mjs` 支持 `ANIC_EVAL_PRESET`；新增 `test/v122.test.ts` 8 条；新增 `docs/网关端规范/18-预设感知工作集与动态预算.md`（共 27 篇）。
+
+### Changed
+
+- `resolveBase` 支持 `{ universe, promoted }`，显式/hint/晋升/autoBase/allowEmptyBase 兜底均受会话作用域约束；合并顺序加入晋升层并排除 manual-only；`decideStep`、`primeSessionRestriction`、`explain`、`poolEntries`、`handleGatewayTools` 全面使用作用域与有效预算。
+- `SessionRuntime` 新增 `presetId`、`presetScopeNames`、`universeKnown`、`callCounts`；`SessionState`/`SessionStatePatch`/`StepContext` 新增晋升与有效预算字段；`computeVisible` 将宿主动态可见工具并入会话作用域。
+- 版本统一升至 `1.22.0`（`package.json`/`dsh-plugin.json`/`API_VERSION`/`VERSION`/`EXPECTED_VERSION`/测试断言）；文档清单同步 27 篇。
+
+### Fixed
+
+- **pre-step 前预设可见性**：`onAgentCreated` 在首步前解析预设并捕获会话作用域，`primeSessionRestriction` 首步即按预设感知基础集设置可见性，避免预设外工具在首请求暴露。
+- **首步前预设切换**：`agent-preset/selected` 在首步前切换到新预设时撤销旧 restrict、清空快照/base/active 并重新预置；首步后预设切换保持锁定，防止中途扩大可见集。
+- **作用域外探测与诱导解锁**：发现 search/list/status、activate、guard 统一过滤作用域外工具并返回 `PRESET_SCOPE_BLOCKED`，避免诱导解锁不可见工具或探测其他预设工具面。
+
+### Security
+
+- 频率晋升仅限 `progressive`、作用域内、已注册、非 `manualOnly`、未被用户/工作空间禁止且非宿主的工具，晋升仅写入会话内存（≤16），不持久化配置。
+- 宿主预设接口全部可选只读并 try/catch；预设映射采集上限 64 预设 × 512 工具，会话作用域为单调合集避免 restrict 后回读缩小导致误删；失败时保守回退全局旧行为。
+- 评估探针继续只在隔离临时 `DSH_HOME`/profile 运行，不写用户真实数据。
+
+### Verification
+
+- 单测：19 个测试文件 233 条全部通过（含 `test/v122.test.ts` 8 条）；覆盖率 Stmts 89.94% / Branch 83.33% / Funcs 92.8% / Lines 93.85%；`pnpm run gate` 全绿（133 文件格式、87 文件 lint 0 warning、compat `>=0.2.3-alpha.2` 无上界、selfcheck 22 项、双 tsconfig typecheck、build、pack:check 6 组、docs:check 27 篇 0 warning、release:check 52 个闭包文件并重算 `SHA256SUMS`）；`lib/index.js` 369.86 KB（gzip 101.98 KB）、`lib/contracts.js` 0.14 KB、`client.js` 302.7 KB（≤320 KB）。
+- 先沙箱后真机：沙箱 `pnpm run e2e:sandbox` 35/35（默认 progressive、`baseTokens=1296`、`saved=11103`、动态目录 18 插件/1 已安装）；真机 `pnpm run verify:real` **34/34**（DSH 0.3.0-rc.4、`1.22.0/1.22.0`、`degraded=false`、`baseTokens=1119`、`saved=11342`、工具池 38、`/pool/plugins total=244 installed=1`、`/workspaces {supported:true,synced:0}`）。
+- 真实宿主预设 A/B 冒烟（`--sets=minimal --arms=baseline,progressive --runs=1`）：`ANIC_EVAL_PRESET=minimal` 首请求 5/3 工具（`cl100k` 1273/1174，-7.8%）、工作流 2/4 请求且全部成功；`ANIC_EVAL_PRESET=standard` 首请求 35/8 工具（`cl100k` 7926/1820，-77.0%）、请求总 token 31071/13899（-55.3%）、稳态 7 工具、工作流全部成功；两组 21/21 检查通过，progressive 搜索命中/激活接受/守卫拦截均生效。
+- `docs/check-docs.mjs`：27 篇 0 warning。
+
 ## [1.21.0] - 2026-12-22
 
 v1.21 评估驱动迭代（`feature/DSH-31-install-ab-eval`）：构建可复现的真实 DSH 宿主 A/B 评估台（未安装基线 / 安装并默认 progressive / 安装并显式 pass-through），量化工具暴露、schema token、发现/激活闭环、隐藏调用拦截与时延；修复评估暴露的三个核心缺口——首请求因 `agent/created` 未预置 restrict 仍暴露全量工具，宿主自有层工具（如 `cua_run_code`）未识别导致守卫/E-03 误判，以及受限回读集合导致的 `tools/change` → 重施 deny → 再采集反馈回环——并消除 `web_fetch` 异步就绪造成的可见性震荡。`engines.dsh` 仍为 `>=0.2.3-alpha.2` 且不设上界。

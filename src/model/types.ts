@@ -81,6 +81,11 @@ export interface SessionState {
   workspaceRevision: number
   pinnedSnapshot: string[]
   workspaceOverBudget: boolean
+  /** v1.22：调用频率晋升的动态常驻工具（与 baseSet 合并，受 denied/workspace/scope/universe 约束）。 */
+  promotedTools: Set<string>
+  /** v1.22：最近一步按动态预算（含 PTC 放宽）计算出的有效预算，用于状态投影与 gateway_tools 准入。 */
+  effectiveToolBudget: number
+  effectiveTokenBudget: number
 }
 
 export interface SessionStatePatch {
@@ -104,6 +109,9 @@ export interface SessionStatePatch {
   workspaceRevision?: number
   pinnedSnapshot?: string[]
   workspaceOverBudget?: boolean
+  promotedTools?: Set<string>
+  effectiveToolBudget?: number
+  effectiveTokenBudget?: number
 }
 
 export interface SignalHit {
@@ -133,6 +141,8 @@ export interface StepContext {
   workspaceView?: WorkspaceView | null
   /** v1.8：本步由非首步目录切换触发（P-08：丢弃旧空间解锁集，仅保留新 seed）。 */
   workspaceSwitched?: boolean
+  /** v1.22：会话 Preset 真实可见工具集合（null/undefined 表示不做预设过滤）。 */
+  presetUniverse?: ReadonlySet<string> | null
 }
 
 export interface Decision {

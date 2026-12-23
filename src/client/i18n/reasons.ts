@@ -19,6 +19,10 @@ export const REASON_LABELS: Record<string, Label> = {
   UNMANAGED: { zh: '未纳管工具', en: 'Unmanaged tool' },
   WORKSPACE_DENIED: { zh: '工作空间策略禁止', en: 'Denied by workspace policy' },
   WORKSPACE_SCOPE_BLOCKED: { zh: '不在工作空间允许范围', en: 'Outside workspace allowed scope' },
+  PRESET_SCOPE_BLOCKED: {
+    zh: '不在当前会话预设作用域',
+    en: 'Outside current session preset scope',
+  },
   MANUAL_ONLY: { zh: '仅允许手动解锁', en: 'Manual unlock only' },
   STEP_CAP: { zh: '达到单步解锁上限', en: 'Per-step unlock cap reached' },
   COOLDOWN: { zh: '冷却中', en: 'In cooldown' },

@@ -63,6 +63,18 @@ const NUM_SPECS: readonly NumSpec[] = [
     integer: true,
   },
   {
+    path: 'promoteAfterCalls',
+    min: L.promoteAfterCalls.min,
+    max: L.promoteAfterCalls.max,
+    integer: true,
+  },
+  {
+    path: 'dynamicBudgetReserveRatio',
+    min: L.dynamicBudgetReserveRatio.min,
+    max: L.dynamicBudgetReserveRatio.max,
+    integer: false,
+  },
+  {
     path: 'tokenWarnRatio',
     min: L.tokenWarnRatio.min,
     max: L.tokenWarnRatio.max,
@@ -583,6 +595,7 @@ function ConfigPageImpl(props: {
             : null,
           boolField('discoveryToolEnabled', 'discoveryToolEnabled'),
           boolField('autoBaseEnabled', 'autoBaseEnabled'),
+          boolField('presetAwareEnabled', 'presetAwareEnabled'),
           numField('maxPoolTools', 'maxPoolTools', L.maxPoolTools.min, L.maxPoolTools.max),
         ),
         h(
@@ -590,6 +603,13 @@ function ConfigPageImpl(props: {
           { title: t('gateway.config.group.base') },
           numField('maxBaseTools', 'maxBaseTools', L.maxBaseTools.min, L.maxBaseTools.max),
           boolField('allowEmptyBase', 'allowEmptyBase'),
+          boolField('dynamicBaseEnabled', 'dynamicBaseEnabled'),
+          numField(
+            'promoteAfterCalls',
+            'promoteAfterCalls',
+            L.promoteAfterCalls.min,
+            L.promoteAfterCalls.max,
+          ),
           h(
             'div',
             { className: 'tg-field', style: { gridColumn: '1 / -1' } },
@@ -663,6 +683,14 @@ function ConfigPageImpl(props: {
             'tokenWarnRatio',
             L.tokenWarnRatio.min,
             L.tokenWarnRatio.max,
+            0.05,
+          ),
+          boolField('dynamicBudgetEnabled', 'dynamicBudgetEnabled'),
+          numField(
+            'dynamicBudgetReserveRatio',
+            'dynamicBudgetReserveRatio',
+            L.dynamicBudgetReserveRatio.min,
+            L.dynamicBudgetReserveRatio.max,
             0.05,
           ),
         ),

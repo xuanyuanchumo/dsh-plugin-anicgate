@@ -38,6 +38,7 @@ function SessionPageImpl(props: {
     )
   }
   const ws = s.workspace
+  const promoted = s.promotedTools ?? []
   return h(
     'div',
     null,
@@ -48,6 +49,29 @@ function SessionPageImpl(props: {
         'div',
         { className: 'tg-row-actions', style: { marginBottom: '8px' } },
         h(Badge, { key: 'idx', kind: 'info' }, s.index),
+        s.presetId
+          ? h(
+              Badge,
+              { key: 'preset', kind: 'info', title: s.presetId },
+              t('gateway.session.preset', {
+                preset: s.presetId,
+                count: s.presetToolCount ?? '—',
+              }),
+            )
+          : null,
+        typeof s.budgetTools === 'number'
+          ? h(
+              Badge,
+              { key: 'budget', kind: 'muted' },
+              t(
+                s.budgetDynamic ? 'gateway.session.dynamicBudget' : 'gateway.session.staticBudget',
+                {
+                  tools: s.budgetTools,
+                  tokens: s.budgetTokens ?? 0,
+                },
+              ),
+            )
+          : null,
         h(
           Badge,
           { key: 'fp', kind: 'muted', title: s.fingerprint },
@@ -109,6 +133,11 @@ function SessionPageImpl(props: {
         Card,
         { title: t('gateway.session.baseSet') },
         h('div', { className: 'tg-chips' }, nameList(s.baseSet)),
+      ),
+      h(
+        Card,
+        { title: t('gateway.session.promotedTools') },
+        h('div', { className: 'tg-chips' }, nameList(promoted)),
       ),
       h(
         Card,

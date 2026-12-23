@@ -40,6 +40,16 @@ export declare const CONFIG_LIMITS: {
         readonly min: 0.5;
         readonly max: 1;
     };
+    /** v1.22：会话内工具调用次数达到阈值后自动晋升为基础常驻工具。 */
+    readonly promoteAfterCalls: {
+        readonly min: 2;
+        readonly max: 50;
+    };
+    /** v1.22：动态预算相对当前基础集的保留余量比例（工具数次余量至少 4 个、Token 余量至少 1200）。 */
+    readonly dynamicBudgetReserveRatio: {
+        readonly min: 0.1;
+        readonly max: 2;
+    };
     readonly autoUnlockThreshold: {
         readonly min: 0.5;
         readonly max: 1;
@@ -123,3 +133,10 @@ export type LimitRange = {
     readonly min: number;
     readonly max: number;
 };
+/** v1.22：动态预算的最小保留余量（避免基础集很小时预算过紧）。 */
+export declare const DYNAMIC_BUDGET_MIN_EXTRA_TOOLS = 4;
+export declare const DYNAMIC_BUDGET_MIN_EXTRA_TOKENS = 1200;
+/** v1.22：频率晋升后动态常驻集上限（防止调用噪声无限膨胀）。 */
+export declare const SESSION_MAX_PROMOTED = 16;
+/** v1.22：会话内工具调用计数表容量上限（LRU 淘汰最旧项）。 */
+export declare const SESSION_MAX_CALL_COUNTS = 128;

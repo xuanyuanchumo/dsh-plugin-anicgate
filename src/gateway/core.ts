@@ -50,6 +50,7 @@ import type {
 } from '../model/types.js'
 import { buildKeywords, PoolRegistry, type HostToolDef } from '../pool/pool.js'
 import { resolveBase } from '../policy/base.js'
+import { computeEffectiveBudget } from '../policy/budget.js'
 import { decideStep } from '../policy/decide.js'
 import { normalizeText, termHit } from '../policy/keywords.js'
 import {
@@ -60,7 +61,11 @@ import {
 } from '../pool/derive.js'
 import { TOOL_NAME_RE, toolNameTokens } from '../shared/tool-name.js'
 import { SessionStore, type SessionEntry } from '../session/session.js'
-import { SESSION_MAX_DENIED } from '../shared/limits.js'
+import {
+  SESSION_MAX_CALL_COUNTS,
+  SESSION_MAX_DENIED,
+  SESSION_MAX_PROMOTED,
+} from '../shared/limits.js'
 import { sha256Hex } from '../cache/sha256.js'
 import { cmpStr, dedupe } from '../util/text.js'
 import { WorkspaceManager, type ResolvedWorkspace } from '../workspace/manager.js'
@@ -68,7 +73,7 @@ import { hashKey, sessionHash } from '../workspace/usage.js'
 import { mergeDeferredWorkspaceView } from '../workspace/view.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.21.0'
+const VERSION = '1.22.0'
 const HINT_CAP = 16
 const PROBE_BASE_MS = 60_000
 const PROBE_MAX_MS = 600_000
@@ -100,6 +105,8 @@ export interface GatewayCoreOptions {
   initialConfigRevision?: number
   /** v1.17：DSH 宿主工作区只读来源（workspaceRegistry.list）。 */
   hostWorkspaces?: HostWorkspaceSource
+  /** v1.22：解析活跃 Agent 的 Agent Preset id（index.ts 注入 composedPreset/presetForSession）。 */
+  resolvePresetId?: (agent: AgentLike) => string | null
 }
 
 /** 纯 JSON 深拷贝：配置只读输出用（无 undefined / 无循环）。 */
@@ -214,6 +221,10 @@ export class GatewayCore implements ToolGatewayService {
   private readonly adapter: HostAdapter
   private readonly now: () => number
   private readonly toolsSource?: () => HostToolDef[]
+  /** v1.22：宿主各 Agent Preset 作用域直接可见的工具名（由异步采集刷新）。 */
+  private hostPresetTools: Record<string, string[]> = {}
+  private hostRootTools = new Set<string>()
+  private readonly resolvePresetId?: (agent: AgentLike) => string | null
   /** v1.8：deferLoading 为观测能力位，观察到宿主工具声明后置 true。 */
   private capabilities: HostCapabilities
   private readonly deferredSeen = new Set<string>()
@@ -246,6 +257,7 @@ export class GatewayCore implements ToolGatewayService {
     this.now = opts.now ?? (() => Date.now())
     this.capabilities = { ...(opts.capabilities ?? DEFAULT_CAPS) }
     this.hostOn = opts.hostOn
+    this.resolvePresetId = opts.resolvePresetId
     this.adapter = opts.adapter ?? new DefaultAdapter()
     const normalized = normalizeConfig(opts.config ?? {})
     this.cfg = normalized.config
@@ -515,6 +527,171 @@ export class GatewayCore implements ToolGatewayService {
   }
 
   /**
+   * v1.22：更新宿主 Agent Preset → 作用域工具名映射（由 index.ts 异步采集后调用）。
+   * 仅保留合法 presets id / 工具名并限制数量；映射变化时让会话在下一步按新作用域重算基础集。
+   */
+  setHostPresetTools(
+    map: Record<string, readonly string[]> | null | undefined,
+    rootTools?: readonly string[] | null,
+  ): void {
+    if (this.disposed) return
+    const next: Record<string, string[]> = {}
+    if (map && typeof map === 'object') {
+      for (const id of Object.keys(map).slice(0, 64)) {
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id)) continue
+        const raw = map[id]
+        if (!Array.isArray(raw)) continue
+        next[id] = dedupe(
+          raw.filter((n): n is string => typeof n === 'string' && TOOL_NAME_RE.test(n)),
+        ).slice(0, 512)
+      }
+    }
+    const nextRoot = new Set(
+      Array.isArray(rootTools)
+        ? rootTools
+            .filter((n): n is string => typeof n === 'string' && TOOL_NAME_RE.test(n))
+            .slice(0, 512)
+        : [],
+    )
+    const sameRoot =
+      nextRoot.size === this.hostRootTools.size &&
+      [...nextRoot].every((n) => this.hostRootTools.has(n))
+    const prevPresetTools = this.hostPresetTools
+    if (JSON.stringify(next) === JSON.stringify(prevPresetTools) && sameRoot) return
+    this.hostPresetTools = next
+    this.hostRootTools = nextRoot
+    if (!this.cfg.presetAwareEnabled) return
+    for (const entry of this.sessions.list()) {
+      const id = entry.runtime.presetId
+      const presetChanged =
+        id !== null &&
+        next[id] !== undefined &&
+        JSON.stringify(next[id]) !== JSON.stringify(prevPresetTools[id])
+      if (presetChanged || (!sameRoot && entry.runtime.universeKnown))
+        entry.state.needBaseResolve = true
+    }
+  }
+
+  /** v1.22：宿主是否具备预设感知条件（注入了 preset 解析器或已有预设作用域映射）。 */
+  private presetAwareActive(): boolean {
+    return (
+      this.cfg.presetAwareEnabled &&
+      (this.resolvePresetId !== undefined || Object.keys(this.hostPresetTools).length > 0)
+    )
+  }
+
+  /** v1.22：解析并更新会话预设 id；返回是否发生变化。 */
+  private refreshSessionPreset(entry: SessionEntry, agent: AgentLike): boolean {
+    if (!this.resolvePresetId) return false
+    let id: string | null = null
+    try {
+      id = this.resolvePresetId(agent)
+    } catch {
+      id = null
+    }
+    if (typeof id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id)) return false
+    if (entry.runtime.presetId === id) return false
+    // DSH 在会话启动后锁定预设；已启动会话仅补全空值，不中途切换工作集。
+    if (entry.state.steps > 0 && entry.runtime.presetId !== null) return false
+    entry.runtime.presetId = id
+    entry.state.needBaseResolve = true
+    return true
+  }
+
+  /** v1.22：记录首次 restrict 前 Agent 真实可见工具（预设感知工作集锚点）。 */
+  private captureSessionUniverse(entry: SessionEntry, names: readonly string[]): void {
+    if (!this.presetAwareActive()) return
+    const rt = entry.runtime
+    if (!rt.universeKnown || rt.presetScopeNames === null) {
+      rt.presetScopeNames = new Set(names)
+      rt.universeKnown = true
+    } else {
+      for (const n of names) rt.presetScopeNames.add(n)
+    }
+  }
+
+  /**
+   * v1.22：计算会话预设真实作用域（供 resolveBase / 发现过滤 / 状态投影）。
+   * 返回 null 表示不做预设过滤：
+   * - 功能未启用或宿主未提供预设信息；
+   * - PTC root 投影（作用域仅暴露程序入口 `run_code`，底层原生工具经程序绑定，沿用池全集以免误隐藏）。
+   * 返回空集合表示预设确实没有任何用户工具（如未配置搜索的 chat），内部入口仍由 resolveBase 保留。
+   */
+  private sessionUniverseFor(entry: SessionEntry): ReadonlySet<string> | null {
+    if (!this.presetAwareActive()) return null
+    const rt = entry.runtime
+    if (!rt.universeKnown || rt.presetScopeNames === null) return null
+    const pool = this.pool.current()
+    const internal = new Set(pool.internalNames)
+    const set = new Set<string>(rt.presetScopeNames)
+    const presetNames = rt.presetId ? this.hostPresetTools[rt.presetId] : undefined
+    if (presetNames) for (const n of presetNames) set.add(n)
+    for (const n of this.hostRootTools) set.add(n)
+    for (const n of rt.hostExemptNames) set.add(n)
+    for (const n of internal) set.add(n)
+    const nonInternal = [...set].filter((n) => !internal.has(n))
+    // PTC root：getAll(agent.ctx) 仅返回 run_code，不可据此裁剪程序内绑定工具。
+    if (nonInternal.length > 0 && nonInternal.every((n) => n === 'run_code')) return null
+    return set
+  }
+
+  /** v1.22：工具是否在本会话预设作用域内（无作用域过滤时恒为真）。 */
+  private isInSessionUniverse(entry: SessionEntry, name: string): boolean {
+    const universe = this.sessionUniverseFor(entry)
+    if (universe === null) return true
+    if (universe.has(name)) return true
+    return this.pool.current().internalNames.includes(name)
+  }
+
+  /**
+   * v1.22：宿主 `agent-preset/selected` 事件回调（会话在首次启动前切换/确认预设）。
+   * 首步前若已按旧预设预置 restrict，则撤销后按新预设的全量可见工具重新捕获并预置。
+   */
+  onAgentPresetSelected(sessionId: string, presetId: string): void {
+    if (this.disposed || !this.cfg.enabled) return
+    if (typeof presetId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(presetId)) return
+    const entry =
+      this.sessions.get(sessionId) ??
+      this.sessions.list().find((e) => e.index === sessionId || e.agentId === sessionId)
+    if (!entry || entry.runtime.presetId === presetId) return
+    if (entry.state.steps > 0 && entry.runtime.presetId !== null) return
+    this.metrics.inc('preset_selected_total')
+    const rt = entry.runtime
+    if (entry.state.steps === 0) {
+      const agent = this.agentRefs.get(entry.agentId)
+      if (rt.restrictionActive) {
+        this.disposeAdapter(rt)
+        rt.restrictionActive = false
+        rt.appliedDenyKey = null
+        rt.appliedUniverseKey = null
+      }
+      rt.presetId = presetId
+      rt.observedHostNames = null
+      rt.hostExemptNames.clear()
+      rt.seenHostNames.clear()
+      rt.presetScopeNames = null
+      rt.universeKnown = false
+      rt.verifyPending = null
+      entry.state.baseSet = []
+      entry.state.activeSet = new Set()
+      entry.state.needBaseResolve = true
+      entry.state.basePoolVersion = -1
+      if (agent) {
+        const pre = this.readHostVisibleNames(agent)
+        if (pre) {
+          rt.observedHostNames = new Set(pre)
+          for (const n of pre) rt.seenHostNames.add(n)
+          this.captureSessionUniverse(entry, pre)
+        }
+        this.primeSessionRestriction(entry, agent)
+      }
+    } else {
+      rt.presetId = presetId
+      entry.state.needBaseResolve = true
+    }
+  }
+
+  /**
    * v1.20：宿主工具全集变化后（tools/change / 异步作用域采集完成），对已施加 restrict 的活跃会话
    * 立即重施约束。避免新注册工具在下一步前处于 deny 名单之外而泄漏可见；universeKey 去重防事件回环。
    */
@@ -582,10 +759,19 @@ export class GatewayCore implements ToolGatewayService {
       return
     }
     this.attachAgent(entry, agent)
+    // v1.22：解析/刷新会话预设 id（旧宿主/测试替身缺解析器时自然为 null）
+    this.refreshSessionPreset(entry, agent)
     // 未收到 agent/created（旧宿主或外部构造）时，在首步施加约束前补齐宿主可见快照
     if (entry.runtime.observedHostNames === null) {
       const pre = this.readHostVisibleNames(agent)
-      if (pre) entry.runtime.observedHostNames = new Set(pre)
+      if (pre) {
+        entry.runtime.observedHostNames = new Set(pre)
+        for (const n of pre) entry.runtime.seenHostNames.add(n)
+        this.captureSessionUniverse(entry, pre)
+      }
+    } else if (!entry.runtime.universeKnown) {
+      // 先于预置捕获的旧路径：用既有快照补齐预设工作集锚点
+      this.captureSessionUniverse(entry, [...entry.runtime.observedHostNames])
     }
 
     // 池版本变化或首步重建；宿主无 tools/change 或事件尚未到达时启用 50 ms 节流轮询兜底（GW-FR-001 / 12 A1）
@@ -711,6 +897,7 @@ export class GatewayCore implements ToolGatewayService {
       ptc: Boolean(payload?.ptc || payload?.ptcActive),
       workspaceView: effectiveView,
       workspaceSwitched: !firstStep && switched,
+      presetUniverse: this.sessionUniverseFor(entry),
     }
     const t0 = performance.now()
     const decision = decideStep({ state: prepared, pool, texts, cfg: this.cfg, ctx })
@@ -799,12 +986,16 @@ export class GatewayCore implements ToolGatewayService {
     this.agentRefs.set(key, agent)
     this.attachAgent(entry, agent)
     const rt = entry.runtime
+    this.refreshSessionPreset(entry, agent)
     if (rt.observedHostNames === null) {
       const pre = this.readHostVisibleNames(agent)
       if (pre) {
         rt.observedHostNames = new Set(pre)
         for (const n of pre) rt.seenHostNames.add(n)
+        this.captureSessionUniverse(entry, pre)
       }
+    } else {
+      this.captureSessionUniverse(entry, [...rt.observedHostNames])
     }
     this.primeSessionRestriction(entry, agent)
   }
@@ -819,6 +1010,10 @@ export class GatewayCore implements ToolGatewayService {
     const names = this.readHostVisibleNames(agent)
     if (names === null) return
     for (const n of names) entry.runtime.seenHostNames.add(n)
+    if (entry.runtime.universeKnown && entry.runtime.presetScopeNames !== null) {
+      // 实际在作用域中可见的工具（含宿主自有/异步工具）加入预设工作集锚点
+      for (const n of names) entry.runtime.presetScopeNames.add(n)
+    }
     const hidden = new Set(allNames.filter((n) => !visible.has(n)))
     const exempt = new Set<string>()
     for (const n of names) {
@@ -875,7 +1070,10 @@ export class GatewayCore implements ToolGatewayService {
         view = null
       }
       const custom = view !== null && view.mode === 'custom'
-      const base = resolveBase(pool, this.cfg).baseSet
+      const base = resolveBase(pool, this.cfg, {
+        universe: this.sessionUniverseFor(entry),
+        promoted: [...entry.state.promotedTools],
+      }).baseSet
       const canShow = (n: string): boolean => {
         if (entry.state.denied.has(n)) return false
         if (view?.denied.has(n)) return false
@@ -1105,6 +1303,7 @@ export class GatewayCore implements ToolGatewayService {
       else if (state.denied.has(name)) code = 'USER_DENIED'
       else if (custom && view && view.denied.has(name)) code = 'WORKSPACE_DENIED'
       else if (custom && view && !view.allowed.has(name)) code = 'WORKSPACE_SCOPE_BLOCKED'
+      else if (!this.isInSessionUniverse(entry, name)) code = 'PRESET_SCOPE_BLOCKED'
       else if (pool.internalNames.includes(name)) return { allow: true }
       else if (passThrough && rec.manifestStatus !== 'managed') return { allow: true }
       else if (
@@ -1123,6 +1322,7 @@ export class GatewayCore implements ToolGatewayService {
       if (state.denied.has(name)) code = 'USER_DENIED'
       else if (custom && view && view.denied.has(name)) code = 'WORKSPACE_DENIED'
       else if (custom && view && !view.allowed.has(name)) code = 'WORKSPACE_SCOPE_BLOCKED'
+      else if (!this.isInSessionUniverse(entry, name)) code = 'PRESET_SCOPE_BLOCKED'
       else if (pool.internalNames.includes(name)) return { allow: true }
       else if (passThrough && !rec) return { allow: true }
       // 宿主 own/include 工具即使不在池快照中也由 DSH 直接向模型广告且不受 restrict 隐藏；
@@ -1166,6 +1366,7 @@ export class GatewayCore implements ToolGatewayService {
     const entry = this.sessions.get(agentId)
     if (!entry || !this.cfg.enabled) return
     if (name === 'gateway_status' || name === 'gateway_tools') return
+    this.recordCallFrequency(entry, name)
     // 按工作空间桶统计（GW-FR-026）；会话只落不可逆哈希，避免跨空间污染自动拉取
     const boundKey = entry.runtime.boundKey
     if (boundKey) {
@@ -1177,6 +1378,49 @@ export class GatewayCore implements ToolGatewayService {
       const flushing = this.flushUsage()
       void this.track(flushing)
     }
+  }
+
+  /**
+   * v1.22：会话级工具调用频率计数与动态晋升。
+   * - 计数表容量 128，按插入序淘汰最旧键；单工具计数封顶 1e6；
+   * - 达 promoteAfterCalls 时，把作用域内、已注册、非 manual-only、非基础集常驻的工具加入
+   *   `promotedTools` 并置 `needBaseResolve=true`，下一步 resolveBase 将其并入基础集（若配额未满）；
+   * - 晋升后仍受用户/工作空间禁止、可用性与工作空间 scope 约束；只影响本会话，不写回配置。
+   */
+  private recordCallFrequency(entry: SessionEntry, name: string): void {
+    if (!this.cfg.dynamicBaseEnabled || !isProgressive(this.cfg)) return
+    const pool = this.pool.current()
+    if (pool.internalNames.includes(name)) return
+    const rec = pool.byName.get(name)
+    if (!rec || !rec.registered) return
+    if (entry.runtime.hostExemptNames.has(name)) return
+    if (entry.state.denied.has(name) || isManualOnly(rec, this.cfg)) return
+    if (!this.isInSessionUniverse(entry, name)) return
+    const counts = entry.runtime.callCounts
+    const prev = counts.get(name) ?? 0
+    if (prev === 0 && counts.size >= SESSION_MAX_CALL_COUNTS) {
+      const oldest = counts.keys().next().value as string | undefined
+      if (oldest !== undefined) counts.delete(oldest)
+    }
+    const next = Math.min(1_000_000, prev + 1)
+    counts.set(name, next)
+    if (next < this.cfg.promoteAfterCalls) return
+    const promoted = entry.state.promotedTools
+    if (promoted.has(name) || entry.state.baseSet.includes(name)) return
+    if (promoted.size >= SESSION_MAX_PROMOTED) {
+      this.metrics.inc('dynamic_base_promoted_capped_total')
+      return
+    }
+    promoted.add(name)
+    entry.state.needBaseResolve = true
+    this.metrics.inc('dynamic_base_promoted_total')
+    this.auditLog.push({
+      kind: 'dynamic_promote',
+      actor: 'policy',
+      tool: name,
+      workspace: entry.runtime.boundIndex ?? undefined,
+      detail: { calls: next, threshold: this.cfg.promoteAfterCalls },
+    })
   }
 
   private visibleSetOf(
@@ -1281,6 +1525,9 @@ export class GatewayCore implements ToolGatewayService {
     // 否则 deny 名单缺项会让 progressive/deny 的隐藏集出现可见性泄漏；pass-through 需同步放行未纳管项。
     const agent = this.agentRefs.get(entry.agentId)
     const scopeNames = agent ? (this.readHostVisibleNames(agent) ?? []) : []
+    if (entry.runtime.universeKnown && entry.runtime.presetScopeNames !== null) {
+      for (const n of scopeNames) entry.runtime.presetScopeNames.add(n)
+    }
     for (const n of scopeNames) entry.runtime.seenHostNames.add(n)
     const allNames = dedupe([
       ...pool.names,
@@ -1726,7 +1973,11 @@ export class GatewayCore implements ToolGatewayService {
     const managed = rec?.manifestStatus === 'managed'
     const inferred = inPool && !managed && isProgressive(this.cfg)
     const baseCandidate =
-      resolveBase(pool, this.cfg).baseSet.includes(toolName) ||
+      resolveBase(pool, this.cfg, {
+        universe: this.sessionUniverseFor(entry),
+        promoted: [...state.promotedTools],
+      }).baseSet.includes(toolName) ||
+      state.promotedTools.has(toolName) ||
       this.cfg.baseTools.includes(toolName) ||
       rec?.manifest?.hints?.baseCandidate === true
     let stateLabel: ToolExplain['state']
@@ -1906,6 +2157,7 @@ export class GatewayCore implements ToolGatewayService {
       (view.denied.has(rec.name) || !view.allowed.has(rec.name))
     )
       return false
+    if (!this.isInSessionUniverse(entry, rec.name)) return false
     return true
   }
 
@@ -2090,9 +2342,14 @@ export class GatewayCore implements ToolGatewayService {
       const visible = entry
         ? this.visibleSetOf(entry.state, this.views.get(entry.agentId) ?? null, pool)
         : new Set<string>()
-      const discoverableTotal = pool.all.filter(
-        (rec) => rec.registered && !pool.internalNames.includes(rec.name),
-      ).length
+      const discoverableTotal = entry
+        ? pool.all.filter(
+            (rec) =>
+              rec.registered &&
+              !pool.internalNames.includes(rec.name) &&
+              this.isInSessionUniverse(entry, rec.name),
+          ).length
+        : pool.all.filter((rec) => rec.registered && !pool.internalNames.includes(rec.name)).length
       return {
         ok: true,
         action,
@@ -2169,6 +2426,10 @@ export class GatewayCore implements ToolGatewayService {
         fail('ALREADY_ACTIVE', true)
         continue
       }
+      if (!this.isInSessionUniverse(entry, rec.name)) {
+        fail('PRESET_SCOPE_BLOCKED')
+        continue
+      }
       if (state.suspended.has(rec.name)) {
         fail('SUSPENDED')
         continue
@@ -2181,11 +2442,15 @@ export class GatewayCore implements ToolGatewayService {
         fail('MANUAL_ONLY')
         continue
       }
-      if (state.activeSet.size >= this.cfg.maxActiveTools) {
+      const budget =
+        state.steps > 0 && state.effectiveToolBudget > 0 && state.effectiveTokenBudget > 0
+          ? { tools: state.effectiveToolBudget, tokens: state.effectiveTokenBudget }
+          : computeEffectiveBudget({ cfg: this.cfg, pool, baseSet: state.baseSet, ptc: false })
+      if (state.activeSet.size >= budget.tools) {
         fail('BLOCKED_BY_MAX_ACTIVE')
         continue
       }
-      if (tokensNow + (rec.tokens ?? 0) > this.cfg.maxActiveTokens) {
+      if (tokensNow + (rec.tokens ?? 0) > budget.tokens) {
         fail('BLOCKED_BY_TOKEN_BUDGET')
         continue
       }
@@ -2346,12 +2611,27 @@ export class GatewayCore implements ToolGatewayService {
                 10000,
             ) / 10000
           : 0
+      const universe = this.sessionUniverseFor(sessionEntry)
+      const presetToolCount =
+        universe === null
+          ? undefined
+          : [...universe].filter((n) => !pool.internalNames.includes(n)).length
+      const budget =
+        st.effectiveToolBudget > 0 && st.effectiveTokenBudget > 0
+          ? { tools: st.effectiveToolBudget, tokens: st.effectiveTokenBudget }
+          : computeEffectiveBudget({ cfg: this.cfg, pool, baseSet: st.baseSet, ptc: false })
       const session: NonNullable<GatewayStatus['session']> = {
         index: sessionEntry.index,
         baseSet: [...st.baseSet],
         activeSet: sortedActive,
         suspended: [...st.suspended].sort(),
         denied: [...st.denied].sort(),
+        promotedTools: [...st.promotedTools].sort(),
+        budgetTools: budget.tools,
+        budgetTokens: budget.tokens,
+        budgetDynamic: this.cfg.dynamicBudgetEnabled,
+        ...(sessionEntry.runtime.presetId ? { presetId: sessionEntry.runtime.presetId } : {}),
+        ...(presetToolCount !== undefined ? { presetToolCount } : {}),
         // v1.11：以最近一步按有效预算（含 PTC 放宽）算出的结果为准，避免视图名义预算造成状态口径冲突
         overBudget: st.overBudget,
         fingerprint: st.appliedFingerprint ?? '',
@@ -2406,7 +2686,12 @@ export class GatewayCore implements ToolGatewayService {
     const view = agentId ? (this.views.get(agentId) ?? null) : null
     const wsDenied = (name: string): boolean =>
       view !== null && view.mode === 'custom' && view.denied.has(name)
-    const baseSet = new Set(resolveBase(pool, this.cfg).baseSet)
+    const baseSet = new Set(
+      resolveBase(pool, this.cfg, {
+        universe: entry ? this.sessionUniverseFor(entry) : null,
+        promoted: entry ? [...entry.state.promotedTools] : [],
+      }).baseSet,
+    )
     const progressive = isProgressive(this.cfg)
     return pool.all.map((rec) => {
       let stateLabel: PoolEntry['state']

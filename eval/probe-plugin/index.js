@@ -375,7 +375,11 @@ export function apply(ctx) {
         state.presetResolved = true
         if (presets && typeof presets.resolve === 'function') {
           try {
-            const resolved = await presets.resolve(undefined)
+            const wantedPreset =
+              typeof process !== 'undefined' && typeof process.env === 'object'
+                ? String(process.env.ANIC_EVAL_PRESET || '').trim() || undefined
+                : undefined
+            const resolved = await presets.resolve(wantedPreset)
             state.presetId = resolved?.id ?? null
           } catch (error) {
             state.presetError = error instanceof Error ? error.message : String(error)
