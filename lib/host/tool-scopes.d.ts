@@ -22,6 +22,10 @@ export interface AgentPresetsFace {
     acquireScope?: (id?: string) => Promise<{
         key: object;
     } & AsyncDisposable>;
+    /** v1.22：实时 Agent 绑定的预设 id（dsh-agent-preset-registry#composedPreset）。 */
+    composedPreset?: (ctx?: unknown) => string | undefined | null;
+    /** v1.22：会话日志记录的预设 id（dsh-agent-preset-registry#presetForSession）。 */
+    presetForSession?: (session?: unknown) => string | null | undefined;
 }
 export interface HostToolScopeSources {
     tools?: ToolsScopeFace;
@@ -41,6 +45,10 @@ export interface CollectedHostTools {
     failedScopes: number;
     /** 尝试的预设数量。 */
     presetCount: number;
+    /** v1.22：每个预设作用域直接可见的工具名（id → names；用于会话预设感知与状态投影）。 */
+    presetTools: Record<string, string[]>;
+    /** v1.22：根作用域（全局插件）工具名；对所有 Agent 作用域可见，纳入会话预设工作集。 */
+    rootTools: string[];
 }
 /** 推断工具显式归属插件；显式 pluginId 优先，未显式声明时返回 null（等待动态归属）。 */
 export declare function inferToolPluginId(def: HostToolDef): string | null;
@@ -55,6 +63,12 @@ export declare function readHostToolDefs(tools: ToolsScopeFace | undefined, scop
  * 同名工具保留首次出现（显式/根优先），避免跨预设重复计数。
  */
 export declare function collectHostToolDefs(sources: HostToolScopeSources): Promise<CollectedHostTools>;
+/**
+ * v1.22：解析活跃 Agent 的预设 id（只读、容错）。
+ * 优先级：实时组合 `composedPreset(agent.ctx)` → 会话记录 `presetForSession(agent.session)`
+ * → 常见对象字段（兼容旧宿主 / 测试替身）。
+ */
+export declare function resolveAgentPresetId(presets: AgentPresetsFace | null | undefined, agent: unknown): string | null;
 /** 从宿主配置抓取可见的 agentPresets 服务（缺失返回 null）。 */
 export declare function resolveAgentPresets(host: {
     agentPresets?: unknown;

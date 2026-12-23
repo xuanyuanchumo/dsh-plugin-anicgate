@@ -300,6 +300,10 @@
         'gateway.session.source.none': '未解析',
         'gateway.session.inherit': '继承默认',
         'gateway.session.baseSet': '基础集（baseSet）',
+        'gateway.session.promotedTools': '动态常驻（调用频率晋升）',
+        'gateway.session.preset': '预设 {preset} · {count} 工具',
+        'gateway.session.dynamicBudget': '动态预算 {tools} 工具 / {tokens} tokens',
+        'gateway.session.staticBudget': '固定预算 {tools} 工具 / {tokens} tokens',
         'gateway.session.pinnedSnapshot': '常驻快照（pinnedSnapshot）',
         'gateway.session.activeSet': '当前可见（activeSet）',
         'gateway.session.suspended': '挂起（suspended）',
@@ -674,6 +678,10 @@
         'gateway.session.source.none': 'Unresolved',
         'gateway.session.inherit': 'Inherit default',
         'gateway.session.baseSet': 'Base set',
+        'gateway.session.promotedTools': 'Dynamic residents (frequency promoted)',
+        'gateway.session.preset': 'Preset {preset} · {count} tools',
+        'gateway.session.dynamicBudget': 'Dynamic budget {tools} tools / {tokens} tokens',
+        'gateway.session.staticBudget': 'Static budget {tools} tools / {tokens} tokens',
         'gateway.session.pinnedSnapshot': 'Pinned snapshot',
         'gateway.session.activeSet': 'Active set',
         'gateway.session.suspended': 'Suspended',
@@ -2371,6 +2379,10 @@
         zh: '不在工作空间允许范围',
         en: 'Outside workspace allowed scope',
       },
+      PRESET_SCOPE_BLOCKED: {
+        zh: '不在当前会话预设作用域',
+        en: 'Outside current session preset scope',
+      },
       MANUAL_ONLY: {
         zh: '仅允许手动解锁',
         en: 'Manual unlock only',
@@ -2636,6 +2648,16 @@
       tokenWarnRatio: {
         min: 0.5,
         max: 1,
+      },
+      /** v1.22：会话内工具调用次数达到阈值后自动晋升为基础常驻工具。 */
+      promoteAfterCalls: {
+        min: 2,
+        max: 50,
+      },
+      /** v1.22：动态预算相对当前基础集的保留余量比例（工具数次余量至少 4 个、Token 余量至少 1200）。 */
+      dynamicBudgetReserveRatio: {
+        min: 0.1,
+        max: 2,
       },
       autoUnlockThreshold: {
         min: 0.5,
@@ -5565,6 +5587,7 @@
           h(Empty, { text: t('gateway.session.none') }),
         )
       const ws = s.workspace
+      const promoted = s.promotedTools ?? []
       return h(
         'div',
         null,
@@ -5588,6 +5611,38 @@
               },
               s.index,
             ),
+            s.presetId
+              ? h(
+                  Badge,
+                  {
+                    key: 'preset',
+                    kind: 'info',
+                    title: s.presetId,
+                  },
+                  t('gateway.session.preset', {
+                    preset: s.presetId,
+                    count: s.presetToolCount ?? '—',
+                  }),
+                )
+              : null,
+            typeof s.budgetTools === 'number'
+              ? h(
+                  Badge,
+                  {
+                    key: 'budget',
+                    kind: 'muted',
+                  },
+                  t(
+                    s.budgetDynamic
+                      ? 'gateway.session.dynamicBudget'
+                      : 'gateway.session.staticBudget',
+                    {
+                      tools: s.budgetTools,
+                      tokens: s.budgetTokens ?? 0,
+                    },
+                  ),
+                )
+              : null,
             h(
               Badge,
               {
@@ -5663,6 +5718,11 @@
             Card,
             { title: t('gateway.session.baseSet') },
             h('div', { className: 'tg-chips' }, nameList(s.baseSet)),
+          ),
+          h(
+            Card,
+            { title: t('gateway.session.promotedTools') },
+            h('div', { className: 'tg-chips' }, nameList(promoted)),
           ),
           h(
             Card,
@@ -6554,6 +6614,18 @@
         integer: true,
       },
       {
+        path: 'promoteAfterCalls',
+        min: L.promoteAfterCalls.min,
+        max: L.promoteAfterCalls.max,
+        integer: true,
+      },
+      {
+        path: 'dynamicBudgetReserveRatio',
+        min: L.dynamicBudgetReserveRatio.min,
+        max: L.dynamicBudgetReserveRatio.max,
+        integer: false,
+      },
+      {
         path: 'tokenWarnRatio',
         min: L.tokenWarnRatio.min,
         max: L.tokenWarnRatio.max,
@@ -7125,6 +7197,7 @@
                 : null,
               boolField('discoveryToolEnabled', 'discoveryToolEnabled'),
               boolField('autoBaseEnabled', 'autoBaseEnabled'),
+              boolField('presetAwareEnabled', 'presetAwareEnabled'),
               numField('maxPoolTools', 'maxPoolTools', L.maxPoolTools.min, L.maxPoolTools.max),
             ),
             h(
@@ -7132,6 +7205,13 @@
               { title: t('gateway.config.group.base') },
               numField('maxBaseTools', 'maxBaseTools', L.maxBaseTools.min, L.maxBaseTools.max),
               boolField('allowEmptyBase', 'allowEmptyBase'),
+              boolField('dynamicBaseEnabled', 'dynamicBaseEnabled'),
+              numField(
+                'promoteAfterCalls',
+                'promoteAfterCalls',
+                L.promoteAfterCalls.min,
+                L.promoteAfterCalls.max,
+              ),
               h(
                 'div',
                 {
@@ -7220,6 +7300,14 @@
                 'tokenWarnRatio',
                 L.tokenWarnRatio.min,
                 L.tokenWarnRatio.max,
+                0.05,
+              ),
+              boolField('dynamicBudgetEnabled', 'dynamicBudgetEnabled'),
+              numField(
+                'dynamicBudgetReserveRatio',
+                'dynamicBudgetReserveRatio',
+                L.dynamicBudgetReserveRatio.min,
+                L.dynamicBudgetReserveRatio.max,
                 0.05,
               ),
             ),

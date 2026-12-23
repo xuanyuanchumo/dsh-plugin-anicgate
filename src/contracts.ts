@@ -220,6 +220,7 @@ export type BlockCode =
   | 'UNMANAGED'
   | 'WORKSPACE_DENIED'
   | 'WORKSPACE_SCOPE_BLOCKED'
+  | 'PRESET_SCOPE_BLOCKED'
   | 'MANUAL_ONLY'
   | 'STEP_CAP'
   | 'COOLDOWN'
@@ -369,6 +370,17 @@ export interface GatewayStatus {
     visibleTokens?: number
     /** v1.20：相对全量工具定义的 token 节省比例（0..1）。 */
     tokenSavedRatio?: number
+    /** v1.22：会话解析到的 Agent Preset id（未解析时省略）。 */
+    presetId?: string
+    /** v1.22：该 Preset 作用域内真实可见工具数（不含内部入口；无法解析时省略）。 */
+    presetToolCount?: number
+    /** v1.22：调用频率晋升的动态常驻工具（已进入 baseSet）。 */
+    promotedTools?: string[]
+    /** v1.22：本步生效的动态预算（工具数 / Token，受静态上限约束，含 PTC 放宽）。 */
+    budgetTools?: number
+    budgetTokens?: number
+    /** v1.22：预算是否由动态模型计算（false 表示固定静态上限）。 */
+    budgetDynamic?: boolean
     steps: number
     lastChange: null | { step: number; reasons: Reason[]; blocked: Blocked[]; at: number }
   }
@@ -467,6 +479,8 @@ export interface GatewayToolActivationItem {
     | 'UNMANAGED'
     | 'BLOCKED_BY_MAX_ACTIVE'
     | 'BLOCKED_BY_TOKEN_BUDGET'
+    /** v1.22：工具不在当前会话 Preset 的真实可见作用域内（激活无意义）。 */
+    | 'PRESET_SCOPE_BLOCKED'
   queued?: boolean
 }
 
@@ -618,5 +632,5 @@ export interface ToolGatewayService {
   updateConfig?(patch: unknown, opts: { ifMatch: number }): ConfigUpdateResult
 }
 
-export const API_VERSION = '1.21.0'
+export const API_VERSION = '1.22.0'
 export const CONTRACTS_SCHEMA_VERSION = 1 as const

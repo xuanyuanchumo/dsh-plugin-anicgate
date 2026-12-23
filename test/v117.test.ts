@@ -344,7 +344,14 @@ describe('host tool scopes (v1.17)', () => {
 
   it('degrades gracefully when list/acquire/getAll fail or are absent', async () => {
     const empty = await collectHostToolDefs({})
-    expect(empty).toEqual({ defs: [], scopes: 0, failedScopes: 0, presetCount: 0 })
+    expect(empty).toEqual({
+      defs: [],
+      scopes: 0,
+      failedScopes: 0,
+      presetCount: 0,
+      presetTools: {},
+      rootTools: [],
+    })
 
     const thrownRoot = {
       getAll() {
@@ -362,7 +369,14 @@ describe('host tool scopes (v1.17)', () => {
         },
       },
     })
-    expect(a).toEqual({ defs: [], scopes: 0, failedScopes: 2, presetCount: 0 })
+    expect(a).toEqual({
+      defs: [],
+      scopes: 0,
+      failedScopes: 2,
+      presetCount: 0,
+      presetTools: {},
+      rootTools: [],
+    })
 
     const badAcquire = await collectHostToolDefs({
       tools: { getAll: () => [] },

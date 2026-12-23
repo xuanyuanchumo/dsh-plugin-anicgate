@@ -83,6 +83,13 @@ export interface SessionView {
   visibleCount?: number
   visibleTokens?: number
   tokenSavedRatio?: number
+  /** v1.22：预设感知、频率晋升与动态预算视图字段。 */
+  presetId?: string
+  presetToolCount?: number
+  promotedTools?: string[]
+  budgetTools?: number
+  budgetTokens?: number
+  budgetDynamic?: boolean
   steps: number
   lastChange: null | { step: number; reasons: ReasonItem[]; blocked: BlockedItem[]; at: number }
 }

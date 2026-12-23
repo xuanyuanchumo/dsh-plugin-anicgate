@@ -409,6 +409,7 @@ async function runOne({ set, arm, run, realisticPlugins }) {
         ANIC_EVAL_LABEL: label,
         ANIC_EVAL_RUN: `${set}-${arm}-${run}`,
         ANIC_EVAL_CWD: workdir,
+        ...(process.env.ANIC_EVAL_PRESET ? { ANIC_EVAL_PRESET: process.env.ANIC_EVAL_PRESET } : {}),
       },
       shell: runtime.shell,
     })

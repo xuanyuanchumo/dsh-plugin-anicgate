@@ -23,6 +23,10 @@ export const CONFIG_LIMITS = {
   maxActiveTokens: { min: 500, max: 100000 },
   maxUnlockPerStep: { min: 1, max: 10 },
   tokenWarnRatio: { min: 0.5, max: 1 },
+  /** v1.22：会话内工具调用次数达到阈值后自动晋升为基础常驻工具。 */
+  promoteAfterCalls: { min: 2, max: 50 },
+  /** v1.22：动态预算相对当前基础集的保留余量比例（工具数次余量至少 4 个、Token 余量至少 1200）。 */
+  dynamicBudgetReserveRatio: { min: 0.1, max: 2 },
   autoUnlockThreshold: { min: 0.5, max: 1 },
   unlockCooldownSteps: { min: 0, max: 10 },
   debounceMs: { min: 50, max: 2000 },
@@ -52,3 +56,11 @@ export const CONFIG_LIMITS = {
 } as const
 
 export type LimitRange = { readonly min: number; readonly max: number }
+
+/** v1.22：动态预算的最小保留余量（避免基础集很小时预算过紧）。 */
+export const DYNAMIC_BUDGET_MIN_EXTRA_TOOLS = 4
+export const DYNAMIC_BUDGET_MIN_EXTRA_TOKENS = 1200
+/** v1.22：频率晋升后动态常驻集上限（防止调用噪声无限膨胀）。 */
+export const SESSION_MAX_PROMOTED = 16
+/** v1.22：会话内工具调用计数表容量上限（LRU 淘汰最旧项）。 */
+export const SESSION_MAX_CALL_COUNTS = 128

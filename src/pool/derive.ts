@@ -388,3 +388,51 @@ export function pickAutoBase(
     .slice(0, AUTO_BASE_MAX)
     .map((x) => x.name)
 }
+
+/** v1.22：预设作用域内找不到 read/file 核心时，允许自动常驻的只读网络/检索工具上限。 */
+export const AUTO_BASE_PRESET_FALLBACK_MAX = 3
+const AUTO_BASE_PRESET_FALLBACK_TAGS: readonly string[] = Object.freeze(['search', 'web', 'read'])
+
+/**
+ * v1.22：预设感知自动常驻。
+ * 1. 仅在会话 Preset 真实可见的工具集合 `universe` 内挑选 read/file 核心（沿用 pickAutoBase 规则与上限）；
+ * 2. 若该作用域没有 read/file 核心（如 chat 预设仅暴露 web_search/web_fetch），回退挑选最多 3 个
+ *    search/web/read 类只读工具，避免强制多轮 gateway_tools 发现；
+ * 3. 仍无合格候选则返回空（由内部入口 gateway_tools 承担发现，不注入作用域外工具）。
+ */
+export function pickPresetAutoBase(
+  all: readonly AutoBaseCandidate[],
+  universe: ReadonlySet<string>,
+  progressive: boolean,
+  enabled: boolean,
+): string[] {
+  if (!progressive || !enabled) return []
+  const inUniverse = all.filter((rec) => universe.has(rec.name))
+  const core = pickAutoBase(inUniverse, true, true)
+  if (core.length > 0) return core
+  const rank = (rec: AutoBaseCandidate): number => {
+    let score = 0
+    if (rec.tags.includes('read')) score += 3
+    if (rec.tags.includes('search')) score += 2
+    if (rec.tags.includes('web')) score += 1
+    return score
+  }
+  return inUniverse
+    .filter((rec) => {
+      if (rec.registered === false) return false
+      if (rec.manifestStatus === 'managed') return false
+      if (rec.availability && rec.availability.available === false) return false
+      if (!rec.tags.some((t) => AUTO_BASE_PRESET_FALLBACK_TAGS.includes(t))) return false
+      if (rec.tags.some((t) => AUTO_BASE_EXCLUDED_TAGS.includes(t))) return false
+      return true
+    })
+    .map((rec) => ({ rec, score: rank(rec) }))
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        cmpStr(a.rec.pluginId ?? '', b.rec.pluginId ?? '') ||
+        cmpStr(a.rec.name, b.rec.name),
+    )
+    .slice(0, AUTO_BASE_PRESET_FALLBACK_MAX)
+    .map((x) => x.rec.name)
+}

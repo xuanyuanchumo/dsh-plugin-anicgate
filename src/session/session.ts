@@ -28,6 +28,9 @@ export function createSessionState(agentId: string, now: number): SessionState {
     workspaceRevision: 0,
     pinnedSnapshot: [],
     workspaceOverBudget: false,
+    promotedTools: new Set<string>(),
+    effectiveToolBudget: 0,
+    effectiveTokenBudget: 0,
   }
 }
 
@@ -64,6 +67,14 @@ export interface SessionRuntime {
   /** v1.13：session/event(workspace-root/change) 已到达的提示位，下一步比对后消费。 */
   workspaceRootPending: boolean
   lastObservedCanonical: string | null
+  /** v1.22：会话 Agent Preset id（由 composedPreset/presetForSession 解析，未知为 null）。 */
+  presetId: string | null
+  /** v1.22：首次 restrict 前该 Agent 真实可见的工具名（预设感知工作集锚点）；null 表示尚未捕获。 */
+  presetScopeNames: Set<string> | null
+  /** v1.22：预设作用域是否已捕获（区分“未知”与“已知但为空”）。 */
+  universeKnown: boolean
+  /** v1.22：会话内工具调用次数表（用于频率晋升，容量受限）。 */
+  callCounts: Map<string, number>
 }
 
 export interface SessionEntry {
@@ -98,6 +109,10 @@ export function createRuntime(): SessionRuntime {
     pendingReconcile: false,
     workspaceRootPending: false,
     lastObservedCanonical: null,
+    presetId: null,
+    presetScopeNames: null,
+    universeKnown: false,
+    callCounts: new Map<string, number>(),
   }
 }
 

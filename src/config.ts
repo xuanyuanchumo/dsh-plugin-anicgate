@@ -31,6 +31,14 @@ export interface Config {
   discoveryToolEnabled: boolean
   /** v1.20：progressive 模式下当无显式 base 与 hint base 时自动常驻只读发现类核心工具。 */
   autoBaseEnabled: boolean
+  /** v1.22：继承会话 Agent Preset 作用域，自动常驻与发现/激活只覆盖该会话真实可见工具。 */
+  presetAwareEnabled: boolean
+  /** v1.22：会话内调用频率达到 promoteAfterCalls 的工具自动晋升基础常驻集。 */
+  dynamicBaseEnabled: boolean
+  promoteAfterCalls: number
+  /** v1.22：按当前基础集体量动态计算会话有效预算（受 maxActiveTools/maxActiveTokens 硬上限约束）。 */
+  dynamicBudgetEnabled: boolean
+  dynamicBudgetReserveRatio: number
   maxPoolTools: number
   baseTools: string[]
   maxBaseTools: number
@@ -322,6 +330,11 @@ export const DEFAULT_CONFIG: Config = {
   unmanagedPolicy: 'progressive',
   discoveryToolEnabled: true,
   autoBaseEnabled: true,
+  presetAwareEnabled: true,
+  dynamicBaseEnabled: true,
+  promoteAfterCalls: 3,
+  dynamicBudgetEnabled: true,
+  dynamicBudgetReserveRatio: 0.5,
   maxPoolTools: 500,
   baseTools: [],
   maxBaseTools: 24,
@@ -763,6 +776,11 @@ export function normalizeConfig(input: unknown, fallback: Config = DEFAULT_CONFI
       'unmanagedPolicy',
       'discoveryToolEnabled',
       'autoBaseEnabled',
+      'presetAwareEnabled',
+      'dynamicBaseEnabled',
+      'promoteAfterCalls',
+      'dynamicBudgetEnabled',
+      'dynamicBudgetReserveRatio',
       'maxPoolTools',
       'baseTools',
       'maxBaseTools',
@@ -890,6 +908,35 @@ export function normalizeConfig(input: unknown, fallback: Config = DEFAULT_CONFI
       fallback.autoBaseEnabled,
       'config.autoBaseEnabled',
       errors,
+    ),
+    presetAwareEnabled: pickBool(
+      input.presetAwareEnabled,
+      fallback.presetAwareEnabled,
+      'config.presetAwareEnabled',
+      errors,
+    ),
+    dynamicBaseEnabled: pickBool(
+      input.dynamicBaseEnabled,
+      fallback.dynamicBaseEnabled,
+      'config.dynamicBaseEnabled',
+      errors,
+    ),
+    promoteAfterCalls: num(
+      'promoteAfterCalls',
+      CONFIG_LIMITS.promoteAfterCalls.min,
+      CONFIG_LIMITS.promoteAfterCalls.max,
+    ),
+    dynamicBudgetEnabled: pickBool(
+      input.dynamicBudgetEnabled,
+      fallback.dynamicBudgetEnabled,
+      'config.dynamicBudgetEnabled',
+      errors,
+    ),
+    dynamicBudgetReserveRatio: num(
+      'dynamicBudgetReserveRatio',
+      CONFIG_LIMITS.dynamicBudgetReserveRatio.min,
+      CONFIG_LIMITS.dynamicBudgetReserveRatio.max,
+      false,
     ),
     maxPoolTools: num(
       'maxPoolTools',

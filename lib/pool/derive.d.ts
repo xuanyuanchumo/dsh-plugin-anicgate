@@ -83,3 +83,13 @@ export interface AutoBaseCandidate {
     } | null;
 }
 export declare function pickAutoBase(all: readonly AutoBaseCandidate[], progressive: boolean, enabled: boolean): string[];
+/** v1.22：预设作用域内找不到 read/file 核心时，允许自动常驻的只读网络/检索工具上限。 */
+export declare const AUTO_BASE_PRESET_FALLBACK_MAX = 3;
+/**
+ * v1.22：预设感知自动常驻。
+ * 1. 仅在会话 Preset 真实可见的工具集合 `universe` 内挑选 read/file 核心（沿用 pickAutoBase 规则与上限）；
+ * 2. 若该作用域没有 read/file 核心（如 chat 预设仅暴露 web_search/web_fetch），回退挑选最多 3 个
+ *    search/web/read 类只读工具，避免强制多轮 gateway_tools 发现；
+ * 3. 仍无合格候选则返回空（由内部入口 gateway_tools 承担发现，不注入作用域外工具）。
+ */
+export declare function pickPresetAutoBase(all: readonly AutoBaseCandidate[], universe: ReadonlySet<string>, progressive: boolean, enabled: boolean): string[];

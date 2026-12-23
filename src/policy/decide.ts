@@ -13,6 +13,7 @@ import type {
 import type { WorkspaceView } from '../workspace/types.js'
 import { cmpStr, dedupe, diffSet, sameStringSet } from '../util/text.js'
 import { resolveBase } from './base.js'
+import { computeEffectiveBudget } from './budget.js'
 import { scoreCandidates } from './keywords.js'
 import { isGovernedUnmanaged, isManualOnly } from '../pool/derive.js'
 
@@ -81,17 +82,14 @@ export function decideStep(input: DecideInput): Decision {
   if (view) for (const d of view.denied) denied.add(d)
   const pinned = dedupe(state.pinnedSnapshot)
 
-  const relax = ctx.ptc && cfg.ptcPolicy === 'relax'
-  const activeBudget = relax ? Math.min(200, cfg.maxActiveTools * 2) : cfg.maxActiveTools
-  const tokenBudget = relax
-    ? Math.min(100000, Math.round(cfg.maxActiveTokens * 1.5))
-    : cfg.maxActiveTokens
-
   // [1] base resolve (session_init / needBaseResolve / pool.version 变化)
   let baseSet = state.baseSet
   let structuralChanged = false
   if (needResolve) {
-    const r = resolveBase(pool, cfg)
+    const r = resolveBase(pool, cfg, {
+      universe: ctx.presetUniverse ?? null,
+      promoted: [...(state.promotedTools ?? [])],
+    })
     const changedBase = !sameStringSet(new Set(state.baseSet), new Set(r.baseSet))
     baseSet = r.baseSet
     if (state.steps === 0) reasons.push({ type: 'session_init' })
@@ -119,6 +117,12 @@ export function decideStep(input: DecideInput): Decision {
       }
     }
   }
+
+  // v1.22：动态预算以当前基础集 B 为锚点（静态 maxActive* 为硬上限；PTC relax 在其上叠加）
+  const budget = computeEffectiveBudget({ cfg, pool, baseSet, ptc: Boolean(ctx.ptc) })
+  const activeBudget = budget.tools
+  const tokenBudget = budget.tokens
+  const relax = budget.relaxed
 
   // [2] seed union: pinned(w) ∪ base，受 denied/scope/可用性约束
   for (const n of dedupe([...pinned, ...baseSet])) {
@@ -375,6 +379,9 @@ export function decideStep(input: DecideInput): Decision {
     overBudget,
     appliedNames: finalNames,
     appliedFingerprint: fpAfter,
+    promotedTools: new Set(state.promotedTools ?? []),
+    effectiveToolBudget: activeBudget,
+    effectiveTokenBudget: tokenBudget,
   }
   if (state.feedbackQueue.length > 0) patch.feedbackQueue = nextQueue
   const blockedCapped = blocked.slice(0, 20)

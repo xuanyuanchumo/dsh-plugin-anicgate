@@ -9,6 +9,11 @@
         unmanagedPolicy: progressive
         discoveryToolEnabled: true
         autoBaseEnabled: true
+        presetAwareEnabled: true
+        dynamicBaseEnabled: true
+        promoteAfterCalls: 3
+        dynamicBudgetEnabled: true
+        dynamicBudgetReserveRatio: 0.5
         bridge:
           enabled: true
           maxBodyBytes: 262144

@@ -45,6 +45,8 @@ export interface GatewayCoreOptions {
     initialConfigRevision?: number;
     /** v1.17：DSH 宿主工作区只读来源（workspaceRegistry.list）。 */
     hostWorkspaces?: HostWorkspaceSource;
+    /** v1.22：解析活跃 Agent 的 Agent Preset id（index.ts 注入 composedPreset/presetForSession）。 */
+    resolvePresetId?: (agent: AgentLike) => string | null;
 }
 declare function agentKeyOf(agent: AgentLike | undefined): string;
 /** v1.13：从 session/event 的 session 对象提取稳定 id（session.id 为 branded string）。 */
@@ -61,7 +63,7 @@ export declare function extractMessageText(messages: unknown): {
  * 不依赖 Cordis 运行时（index.ts 负责事件接入），可脱离宿主在测试中驱动。
  */
 export declare class GatewayCore implements ToolGatewayService {
-    readonly apiVersion = "1.21.0";
+    readonly apiVersion = "1.22.0";
     private cfg;
     readonly auditLog: AuditLog;
     readonly metrics: Metrics;
@@ -71,6 +73,10 @@ export declare class GatewayCore implements ToolGatewayService {
     private readonly adapter;
     private readonly now;
     private readonly toolsSource?;
+    /** v1.22：宿主各 Agent Preset 作用域直接可见的工具名（由异步采集刷新）。 */
+    private hostPresetTools;
+    private hostRootTools;
+    private readonly resolvePresetId?;
     /** v1.8：deferLoading 为观测能力位，观察到宿主工具声明后置 true。 */
     private capabilities;
     private readonly deferredSeen;
@@ -141,6 +147,32 @@ export declare class GatewayCore implements ToolGatewayService {
     /** v1.20：同步网关内部工具名（如 gateway_tools/gateway_status），始终优先常驻。 */
     setInternalTools(names: readonly string[]): void;
     /**
+     * v1.22：更新宿主 Agent Preset → 作用域工具名映射（由 index.ts 异步采集后调用）。
+     * 仅保留合法 presets id / 工具名并限制数量；映射变化时让会话在下一步按新作用域重算基础集。
+     */
+    setHostPresetTools(map: Record<string, readonly string[]> | null | undefined, rootTools?: readonly string[] | null): void;
+    /** v1.22：宿主是否具备预设感知条件（注入了 preset 解析器或已有预设作用域映射）。 */
+    private presetAwareActive;
+    /** v1.22：解析并更新会话预设 id；返回是否发生变化。 */
+    private refreshSessionPreset;
+    /** v1.22：记录首次 restrict 前 Agent 真实可见工具（预设感知工作集锚点）。 */
+    private captureSessionUniverse;
+    /**
+     * v1.22：计算会话预设真实作用域（供 resolveBase / 发现过滤 / 状态投影）。
+     * 返回 null 表示不做预设过滤：
+     * - 功能未启用或宿主未提供预设信息；
+     * - PTC root 投影（作用域仅暴露程序入口 `run_code`，底层原生工具经程序绑定，沿用池全集以免误隐藏）。
+     * 返回空集合表示预设确实没有任何用户工具（如未配置搜索的 chat），内部入口仍由 resolveBase 保留。
+     */
+    private sessionUniverseFor;
+    /** v1.22：工具是否在本会话预设作用域内（无作用域过滤时恒为真）。 */
+    private isInSessionUniverse;
+    /**
+     * v1.22：宿主 `agent-preset/selected` 事件回调（会话在首次启动前切换/确认预设）。
+     * 首步前若已按旧预设预置 restrict，则撤销后按新预设的全量可见工具重新捕获并预置。
+     */
+    onAgentPresetSelected(sessionId: string, presetId: string): void;
+    /**
      * v1.20：宿主工具全集变化后（tools/change / 异步作用域采集完成），对已施加 restrict 的活跃会话
      * 立即重施约束。避免新注册工具在下一步前处于 deny 名单之外而泄漏可见；universeKey 去重防事件回环。
      */
@@ -181,6 +213,14 @@ export declare class GatewayCore implements ToolGatewayService {
     private attachAgent;
     private hiddenCallVerdict;
     private visibleCall;
+    /**
+     * v1.22：会话级工具调用频率计数与动态晋升。
+     * - 计数表容量 128，按插入序淘汰最旧键；单工具计数封顶 1e6；
+     * - 达 promoteAfterCalls 时，把作用域内、已注册、非 manual-only、非基础集常驻的工具加入
+     *   `promotedTools` 并置 `needBaseResolve=true`，下一步 resolveBase 将其并入基础集（若配额未满）；
+     * - 晋升后仍受用户/工作空间禁止、可用性与工作空间 scope 约束；只影响本会话，不写回配置。
+     */
+    private recordCallFrequency;
     private visibleSetOf;
     private hostUniverseKey;
     private denyKeyOf;

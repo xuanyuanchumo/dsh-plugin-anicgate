@@ -3,7 +3,12 @@ import Schema from '@deepseek-ai/schemastery'
 import { agentKeyOf, GatewayCore, type AgentLike, type GatewayCoreOptions } from './gateway/core.js'
 import { DEFAULT_CONFIG, normalizeConfig, type Config as GatewayConfig } from './config.js'
 import { detectCapabilities, type ToolsScopeFace } from './host/adapter.js'
-import { collectHostToolDefs, readHostToolDefs, resolveAgentPresets } from './host/tool-scopes.js'
+import {
+  collectHostToolDefs,
+  readHostToolDefs,
+  resolveAgentPresetId,
+  resolveAgentPresets,
+} from './host/tool-scopes.js'
 import { resolveHostOwnershipSources } from './host/plugin-owners.js'
 import {
   collectHostPluginCatalog,
@@ -46,6 +51,17 @@ export const Config: Schema<Config> = Schema.object({
   autoBaseEnabled: Schema.boolean()
     .default(true)
     .description('progressive 模式下自动常驻只读发现类核心工具'),
+  presetAwareEnabled: Schema.boolean()
+    .default(true)
+    .description('继承会话 Agent Preset 真实工具作用域配置最小工具集与发现范围'),
+  dynamicBaseEnabled: Schema.boolean()
+    .default(true)
+    .description('会话内调用频率达到阈值的工具自动晋升基础常驻集'),
+  promoteAfterCalls: Schema.number().default(3),
+  dynamicBudgetEnabled: Schema.boolean()
+    .default(true)
+    .description('按基础集体量动态计算会话有效预算（受静态上限约束）'),
+  dynamicBudgetReserveRatio: Schema.number().default(0.5),
   maxPoolTools: Schema.number().default(500),
   baseTools: Schema.array(Schema.string()).default([]),
   maxBaseTools: Schema.number().default(24),
@@ -144,6 +160,7 @@ export function apply(ctx: Context, config: Config): void {
     toolsSource: () => cachedDefs,
     hostOn: typeof host.on === 'function' ? host.on.bind(ctx) : undefined,
     hostWorkspaces: workspaceSource,
+    resolvePresetId: (agent) => resolveAgentPresetId(agentPresets, agent),
     onAudit: (event) => {
       try {
         if (host.logger?.info && event.kind !== 'active_set_changed')
@@ -212,6 +229,7 @@ export function apply(ctx: Context, config: Config): void {
         catalog: catalogHints,
       })
       if (disposed || gen !== collectGeneration) return
+      core.setHostPresetTools(res.presetTools, res.rootTools)
       if (res.failedScopes > 0)
         core.metrics.inc('pool_scope_failed_total', undefined, res.failedScopes)
       core.metrics.inc('pool_scope_collect_total')
@@ -310,6 +328,15 @@ export function apply(ctx: Context, config: Config): void {
           scheduleCollect(0)
         } catch {
           // 插件事件监听器绝不外抛
+        }
+      }) as never)
+      // v1.22：宿主在会话启动前确认/切换 Agent 预设 → 重建会话预设工作集并重新预置最小工具集
+      onSafe('agent-preset/selected', ((sessionId: unknown, presetId: unknown) => {
+        try {
+          if (typeof sessionId === 'string' && typeof presetId === 'string')
+            core.onAgentPresetSelected(sessionId, presetId)
+        } catch {
+          core.metrics.inc('preset_selected_error_total')
         }
       }) as never)
       onSafe('agent/created', ((payload: unknown) => {

@@ -25,6 +25,10 @@ import {
 export interface AgentPresetsFace {
   list?: () => Promise<readonly unknown[]>
   acquireScope?: (id?: string) => Promise<{ key: object } & AsyncDisposable>
+  /** v1.22：实时 Agent 绑定的预设 id（dsh-agent-preset-registry#composedPreset）。 */
+  composedPreset?: (ctx?: unknown) => string | undefined | null
+  /** v1.22：会话日志记录的预设 id（dsh-agent-preset-registry#presetForSession）。 */
+  presetForSession?: (session?: unknown) => string | null | undefined
 }
 
 export interface HostToolScopeSources {
@@ -46,6 +50,10 @@ export interface CollectedHostTools {
   failedScopes: number
   /** 尝试的预设数量。 */
   presetCount: number
+  /** v1.22：每个预设作用域直接可见的工具名（id → names；用于会话预设感知与状态投影）。 */
+  presetTools: Record<string, string[]>
+  /** v1.22：根作用域（全局插件）工具名；对所有 Agent 作用域可见，纳入会话预设工作集。 */
+  rootTools: string[]
 }
 
 /** 推断工具显式归属插件；显式 pluginId 优先，未显式声明时返回 null（等待动态归属）。 */
@@ -146,6 +154,8 @@ export async function collectHostToolDefs(
   let scopes = 0
   let failedScopes = 0
   let presetCount = 0
+  const presetTools: Record<string, string[]> = {}
+  let rootTools: string[] = []
   const add = (defs: readonly HostToolDef[]): void => {
     for (const def of defs) {
       if (!byName.has(def.name)) byName.set(def.name, def)
@@ -154,7 +164,9 @@ export async function collectHostToolDefs(
 
   if (tools && typeof tools.getAll === 'function') {
     try {
-      add(readHostToolScope(tools, undefined))
+      const rootDefs = readHostToolScope(tools, undefined)
+      add(rootDefs)
+      rootTools = rootDefs.map((d) => d.name).slice(0, 512)
       scopes += 1
     } catch {
       failedScopes += 1
@@ -187,7 +199,9 @@ export async function collectHostToolDefs(
           lease = await presets.acquireScope(row.id)
           const key = lease?.key
           if (key && typeof key === 'object') {
-            add(readHostToolScope(tools, key))
+            const scopedDefs = readHostToolScope(tools, key)
+            add(scopedDefs)
+            presetTools[row.id] = scopedDefs.map((d) => d.name).slice(0, 512)
             scopes += 1
           } else {
             failedScopes += 1
@@ -256,7 +270,60 @@ export async function collectHostToolDefs(
       // 动态归属失败保留显式归属/未归属状态，不影响工具采集
     }
   }
-  return { defs, scopes, failedScopes, presetCount }
+  return { defs, scopes, failedScopes, presetCount, presetTools, rootTools }
+}
+
+const PRESET_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
+
+/**
+ * v1.22：解析活跃 Agent 的预设 id（只读、容错）。
+ * 优先级：实时组合 `composedPreset(agent.ctx)` → 会话记录 `presetForSession(agent.session)`
+ * → 常见对象字段（兼容旧宿主 / 测试替身）。
+ */
+export function resolveAgentPresetId(
+  presets: AgentPresetsFace | null | undefined,
+  agent: unknown,
+): string | null {
+  const clean = (v: unknown): string | null =>
+    typeof v === 'string' && PRESET_ID_RE.test(v.trim()) ? v.trim() : null
+  if (presets) {
+    try {
+      if (typeof presets.composedPreset === 'function') {
+        const id = clean(presets.composedPreset((agent as { ctx?: unknown } | null)?.ctx))
+        if (id) return id
+      }
+    } catch {
+      // 继续尝试会话记录
+    }
+    try {
+      if (typeof presets.presetForSession === 'function') {
+        const id = clean(presets.presetForSession((agent as { session?: unknown } | null)?.session))
+        if (id) return id
+      }
+    } catch {
+      // 继续尝试对象字段
+    }
+  }
+  if (!agent || typeof agent !== 'object') return null
+  const a = agent as Record<string, unknown>
+  const options =
+    a.options && typeof a.options === 'object' ? (a.options as Record<string, unknown>) : null
+  const header =
+    a.session && typeof a.session === 'object'
+      ? ((a.session as { header?: unknown }).header as Record<string, unknown> | undefined)
+      : undefined
+  for (const candidate of [
+    a.agentPreset,
+    a.presetId,
+    options?.agentPreset,
+    options?.preset,
+    header?.agentPreset,
+    header?.preset,
+  ]) {
+    const id = clean(candidate)
+    if (id) return id
+  }
+  return null
 }
 
 /** 从宿主配置抓取可见的 agentPresets 服务（缺失返回 null）。 */

@@ -1,10 +1,21 @@
 import type { Config } from '../config.js'
 import type { PoolSnapshot, ToolRecord } from '../model/types.js'
 import { cmpStr, dedupe } from '../util/text.js'
-import { isManualOnly, isProgressive, pickAutoBase } from '../pool/derive.js'
+import { isManualOnly, isProgressive, pickAutoBase, pickPresetAutoBase } from '../pool/derive.js'
+
+export interface BaseOptions {
+  /**
+   * v1.22：会话 Preset 真实可见工具集合（含全局内部入口）。
+   * - undefined/null：不启用预设过滤（旧行为/无法解析作用域时保守降级）；
+   * - ReadonlySet：显式/hint/自动常驻/动态晋升候选均须在集合内；内部入口始终保留。
+   */
+  universe?: ReadonlySet<string> | null
+  /** v1.22：调用频率晋升的动态常驻工具，位于显式/hint 之后、自动常驻之前。 */
+  promoted?: readonly string[]
+}
 
 export interface BaseResult {
-  /** 基础可用集 B（内部网关工具优先，其次显式配置顺序、hint 候选、progressive 自动常驻；已排除暂不可用）。 */
+  /** 基础可用集 B（内部网关工具优先，其次显式配置顺序、hint 候选、动态晋升、自动常驻；已排除暂不可用）。 */
   baseSet: string[]
   /** 基础候选中当前不可用的工具（进入 suspended，恢复后 base_restore）。 */
   suspended: string[]
@@ -14,27 +25,40 @@ export interface BaseResult {
 }
 
 /**
- * 基础可用集 B（12 A3，v1.20 扩展）：
+ * 基础可用集 B（12 A3，v1.20 扩展，v1.22 预设感知 + 动态晋升）：
  * 0. 网关内部工具（pool.internalNames，如 gateway_tools/gateway_status）始终进入 base，不占 maxBaseTools 配额；
  * 1. 显式候选 `config.baseTools` 按配置顺序（去重，须存在于池；可含未纳管工具，由纳管策略另行约束）；
  * 2. hint 候选 `manifest.hints.baseCandidate === true` 仅限已纳管、`unlockPolicy !== 'manual'`、
  *    标签不含 `destructive`，按 `pluginId` 再 `name` 排序（确定性，独立于注册顺序）；
- * 3. v1.20：progressive 模式下当显式与 hint 候选均为空且 autoBaseEnabled=true 时，自动常驻
+ * 3. v1.22：动态晋升 `options.promoted`（会话内调用频率达阈值的工具；排除 manual-only，受总配额约束）；
+ * 4. v1.20：progressive 模式下当显式与 hint 候选均为空且 autoBaseEnabled=true 时，自动常驻
  *    只读发现类未纳管核心（标签命中 read/file、排除 write/shell/destructive，最多 6 个，确定性排序）；
- * 4. 合并去重后逐个判定可用性：不可用 → `suspended`；可用且未超过 `maxBaseTools`（不含内部工具）→ `baseSet`；超过 → `truncated`；
- * 5. 无用户/hint/auto 基础工具且 `allowEmptyBase=false` 时退化为 `P_av` 池序前 `maxBaseTools` 个并置 `fallbackUsed`。
+ *    v1.22 起若提供 `options.universe`，仅在该会话 Preset 真实可见集合内选择；无 read/file 核心时回退
+ *    最多 3 个 search/web/read 只读工具（如 chat 预设的 web_search/web_fetch）；
+ * 5. 合并去重后逐个判定可用性：不可用 → `suspended`；可用且未超过 `maxBaseTools`（不含内部工具）→ `baseSet`；超过 → `truncated`；
+ * 6. 无用户/hint/auto/晋升基础工具且 `allowEmptyBase=false` 时退化为池序前 `maxBaseTools` 个（同样受 universe 约束）；
  * 本函数不处理 pinned：`seed = ((P(w) ∪ B) ∩ P_av) ∩ E(w)` 由 decideStep / workspace view 合成。
  */
-export function resolveBase(pool: PoolSnapshot, cfg: Config): BaseResult {
+export function resolveBase(
+  pool: PoolSnapshot,
+  cfg: Config,
+  options: BaseOptions = {},
+): BaseResult {
+  const universe = options.universe ?? null
   const internal = dedupe(pool.internalNames ?? []).filter((n) => pool.byName.has(n))
   const internalSet = new Set(internal)
-  const explicit = dedupe(cfg.baseTools).filter((n) => pool.byName.has(n) && !internalSet.has(n))
+  const inUniverse = (name: string): boolean =>
+    universe === null || universe.has(name) || internalSet.has(name)
+  const explicit = dedupe(cfg.baseTools).filter(
+    (n) => pool.byName.has(n) && !internalSet.has(n) && inUniverse(n),
+  )
   const explicitSet = new Set(explicit)
   const hinted: ToolRecord[] = pool.all
     .filter(
       (rec) =>
         !internalSet.has(rec.name) &&
         !explicitSet.has(rec.name) &&
+        inUniverse(rec.name) &&
         rec.registered &&
         rec.manifestStatus === 'managed' &&
         rec.manifest?.hints?.baseCandidate === true &&
@@ -42,14 +66,33 @@ export function resolveBase(pool: PoolSnapshot, cfg: Config): BaseResult {
         !rec.tags.includes('destructive'),
     )
     .sort((a, b) => cmpStr(a.pluginId ?? '', b.pluginId ?? '') || cmpStr(a.name, b.name))
+  const hintedSet = new Set(hinted.map((r) => r.name))
+  const promoted: string[] = []
+  for (const name of dedupe(options.promoted ?? [])) {
+    if (internalSet.has(name) || explicitSet.has(name) || hintedSet.has(name)) continue
+    if (!inUniverse(name)) continue
+    const rec = pool.byName.get(name)
+    if (!rec || !rec.registered || !isProgressive(cfg)) continue
+    if (isManualOnly(rec, cfg)) continue
+    promoted.push(name)
+  }
   const autoBase =
     explicit.length === 0 && hinted.length === 0 && isProgressive(cfg) && cfg.autoBaseEnabled
-      ? pickAutoBase(pool.all, true, true).filter((name) => {
+      ? (universe === null
+          ? pickAutoBase(pool.all, true, true)
+          : pickPresetAutoBase(pool.all, universe, true, true)
+        ).filter((name) => {
           const rec = pool.byName.get(name)
           return rec !== undefined && !isManualOnly(rec, cfg)
         })
       : []
-  const ordered = dedupe([...internal, ...explicit, ...hinted.map((r) => r.name), ...autoBase])
+  const ordered = dedupe([
+    ...internal,
+    ...explicit,
+    ...hinted.map((r) => r.name),
+    ...promoted,
+    ...autoBase,
+  ])
   const baseSet: string[] = []
   const suspended: string[] = []
   let truncated = false
@@ -77,7 +120,7 @@ export function resolveBase(pool: PoolSnapshot, cfg: Config): BaseResult {
   if (userBaseCount === 0 && !cfg.allowEmptyBase) {
     for (const name of pool.names) {
       if (userBaseCount >= cfg.maxBaseTools) break
-      if (baseSet.includes(name) || internalSet.has(name)) continue
+      if (baseSet.includes(name) || internalSet.has(name) || !inUniverse(name)) continue
       const rec = pool.byName.get(name)
       // progressive：手动解锁类（含高危未纳管）不得因 allowEmptyBase=false 兜底被被动暴露
       if (rec !== undefined && isManualOnly(rec, cfg)) continue
