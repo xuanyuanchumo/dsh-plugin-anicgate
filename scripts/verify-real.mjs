@@ -225,7 +225,7 @@ async function main() {
     const gw = status.json?.data?.gateway
     const caps = gw?.capabilities ?? {}
     check('GET /status served by real host', status.status === 200 && status.json?.ok === true)
-    const EXPECTED_VERSION = '1.25.0'
+    const EXPECTED_VERSION = '1.26.0'
     check(
       `gateway version/apiVersion = ${EXPECTED_VERSION}`,
       gw?.version === EXPECTED_VERSION && gw?.apiVersion === EXPECTED_VERSION,

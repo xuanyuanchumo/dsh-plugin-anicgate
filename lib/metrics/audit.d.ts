@@ -14,6 +14,8 @@ export declare class AuditLog {
     private readonly opts;
     private items;
     private dropped;
+    private revision;
+    private facetsCache;
     constructor(opts: AuditOptions);
     push(event: Omit<AuditEvent, 'ts'> & {
         ts?: number;
@@ -28,6 +30,8 @@ export declare class AuditLog {
     private stats;
     /** v1.17：服务端过滤/分页/统计/分面；分页上限 500，offset 上限 1e6。 */
     query(filter?: AuditQuery): AuditQueryResult;
+    /** v1.26：分面仅随审计事件集合变化，按 revision 缓存避免每次面板轮询重扫全量事件。 */
+    private facets;
     /** v1.17：有界导出（最多 5000 条，最新在前），CSV 已做公式注入防护与引号转义。 */
     exportAudit(format: 'csv' | 'json', filter?: AuditQuery): AuditExportResult;
     size(): number;

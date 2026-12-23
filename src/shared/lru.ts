@@ -90,8 +90,8 @@ export class TtlLruCache<K, V> {
     return out
   }
 
-  stats(): CacheStats {
-    this.purgeExpired()
+  stats(maxScan = Number.POSITIVE_INFINITY): CacheStats {
+    this.purgeExpired(maxScan)
     return {
       hits: this.hits,
       misses: this.misses,
@@ -102,9 +102,12 @@ export class TtlLruCache<K, V> {
     }
   }
 
-  private purgeExpired(): void {
+  private purgeExpired(maxScan = Number.POSITIVE_INFINITY): void {
     const now = this.now()
+    let scanned = 0
     for (const [k, e] of this.map) {
+      if (scanned >= maxScan) break
+      scanned += 1
       if (e.expiresAt <= now) {
         this.map.delete(k)
         this.expired += 1

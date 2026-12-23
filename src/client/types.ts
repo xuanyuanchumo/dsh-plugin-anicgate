@@ -133,6 +133,11 @@ export interface GatewayStatus {
       cacheEnabled: boolean
       auditEnabled: boolean
       snapshots: number
+      writes?: number
+      writeFailures?: number
+      coalesced?: number
+      lastWriteMs?: number
+      bytes?: number
     }
   }
   pool: {

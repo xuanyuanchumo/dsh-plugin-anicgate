@@ -84,6 +84,9 @@ export declare class PoolRegistry {
     private version;
     private snapshot;
     private lastDefs;
+    /** v1.26：批量上报/撤销期间合并 refresh，避免 N 次 O(N log N) 快照重建（N² 退化）。 */
+    private batchDepth;
+    private batchRefresh;
     constructor(cfg: Config, opts: PoolOptions);
     /** v1.25：从持久化状态恢复池元数据/token 缓存（同义词表不一致时丢弃派生缓存）。 */
     loadCache(snapshot: PoolCacheSnapshot | null | undefined): void;
@@ -92,6 +95,8 @@ export declare class PoolRegistry {
     cacheStats(): NonNullable<PoolSnapshot['cache']>;
     private rescheduleCache;
     private markCacheDirty;
+    /** v1.26：批量变更期间只标记，批次结束时统一重建一次快照。 */
+    private requestRefresh;
     setConfig(cfg: Config): void;
     /** v1.20：同步网关内部工具名集合（状态/发现工具注册或注销后调用）。 */
     setInternalTools(names: readonly string[]): void;

@@ -74,7 +74,7 @@ import { hashKey, sessionHash } from '../workspace/usage.js'
 import { mergeDeferredWorkspaceView } from '../workspace/view.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.25.0'
+const VERSION = '1.26.0'
 const HINT_CAP = 16
 const PROBE_BASE_MS = 60_000
 const PROBE_MAX_MS = 600_000
@@ -110,6 +110,30 @@ export interface GatewayCoreOptions {
   resolvePresetId?: (agent: AgentLike) => string | null
   /** v1.25：本地状态持久化目录（缺省不启用持久化；index.ts 传入 <DSH_HOME>/tool-gateway 或配置目录）。 */
   stateDir?: string
+  /** v1.26：dispose 总预算（默认 4000ms，低于宿主 10s 优雅退出窗口；超时后停止等待并继续/放行）。 */
+  disposeBudgetMs?: number
+}
+
+/** v1.26：在限定时间内等待 promise 收敛；超时返回 timeout，不抛错且清理定时器。 */
+function settleWithin(promise: Promise<unknown>, ms: number): Promise<'settled' | 'timeout'> {
+  if (!(ms > 0)) return Promise.resolve('timeout')
+  return new Promise((resolve) => {
+    let done = false
+    const timer = setTimeout(() => {
+      if (done) return
+      done = true
+      resolve('timeout')
+    }, ms)
+    if (typeof (timer as { unref?: () => void }).unref === 'function')
+      (timer as unknown as { unref: () => void }).unref()
+    const finish = (): void => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      resolve('settled')
+    }
+    promise.then(finish, finish)
+  })
 }
 
 /** 纯 JSON 深拷贝：配置只读输出用（无 undefined / 无循环）。 */
@@ -259,12 +283,15 @@ export class GatewayCore implements ToolGatewayService {
   private readonly stateStore: StateStore | null
   private stateLoaded = false
   private stateStoreDegraded: 'none' | 'backup' | 'reset' = 'none'
+  private readonly disposeBudgetMs: number
+  private poolCacheTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(opts: GatewayCoreOptions = {}) {
     this.now = opts.now ?? (() => Date.now())
     this.capabilities = { ...(opts.capabilities ?? DEFAULT_CAPS) }
     this.hostOn = opts.hostOn
     this.resolvePresetId = opts.resolvePresetId
+    this.disposeBudgetMs = Math.max(20, Math.min(8000, Math.floor(opts.disposeBudgetMs ?? 4000)))
     this.adapter = opts.adapter ?? new DefaultAdapter()
     const normalized = normalizeConfig(opts.config ?? {})
     this.cfg = normalized.config
@@ -395,7 +422,20 @@ export class GatewayCore implements ToolGatewayService {
   private schedulePoolCachePersist(): void {
     if (!this.stateStore || !this.stateLoaded || !this.cfg.persistence.enabled) return
     if (!this.cfg.persistence.cacheEnabled) return
-    this.stateStore.setPoolCache(this.pool.exportCache())
+    // v1.26：合并同一批 rebuild/declare 的缓存变更，避免每次 miss 都 exportCache（O(N²) 拷贝）。
+    if (this.poolCacheTimer) return
+    this.poolCacheTimer = setTimeout(() => {
+      this.poolCacheTimer = null
+      if (!this.stateStore || !this.stateLoaded || !this.cfg.persistence.enabled) return
+      if (!this.cfg.persistence.cacheEnabled) return
+      try {
+        this.stateStore.setPoolCache(this.pool.exportCache())
+      } catch {
+        this.metrics.inc('pool_cache_persist_failed_total')
+      }
+    }, 50)
+    if (typeof (this.poolCacheTimer as { unref?: () => void }).unref === 'function')
+      (this.poolCacheTimer as unknown as { unref: () => void }).unref()
   }
 
   private persistSessionEntry(entry: SessionEntry): void {
@@ -3025,6 +3065,18 @@ export class GatewayCore implements ToolGatewayService {
           auditEnabled: Boolean(this.cfg.persistence.auditEnabled),
           snapshots:
             this.stateStore && this.stateLoaded ? this.stateStore.loadResultInfo().sessions : 0,
+          ...(this.stateStore
+            ? (() => {
+                const s = this.stateStore.stats()
+                return {
+                  writes: s.writes,
+                  writeFailures: s.writeFailures,
+                  coalesced: s.coalesced,
+                  lastWriteMs: s.lastWriteMs,
+                  bytes: s.bytes,
+                }
+              })()
+            : {}),
         },
       },
       pool: {
@@ -3394,6 +3446,10 @@ export class GatewayCore implements ToolGatewayService {
   dispose(): Promise<void> {
     if (this.disposePromise) return this.disposePromise
     this.disposed = true
+    if (this.poolCacheTimer) {
+      clearTimeout(this.poolCacheTimer)
+      this.poolCacheTimer = null
+    }
     // v1.8：02 §4.5 生命周期审计 —— 清理前记录 gateway_disposed（旧测试同步断言该审计仍立即可见）
     this.auditLog.push({ kind: 'gateway_disposed', actor: 'system' })
     for (const entry of this.sessions.list()) {
@@ -3402,28 +3458,63 @@ export class GatewayCore implements ToolGatewayService {
     }
     this.adapterDegraded = false
     this.degradedReason = undefined
-    // v1.10：等待在途 pre-step / agent-disposed 自动拉取 / 使用统计写盘全部收敛后再完成 dispose
-    this.disposePromise = (async (): Promise<void> => {
-      while (this.pendingTasks.size > 0) {
-        await Promise.allSettled(this.pendingTasks)
-      }
-      try {
-        await this.flushUsage()
-      } catch {
-        this.metrics.inc('usage_flush_failed_total')
-      }
-      // v1.25：dispose 前强制落盘最新会话快照/池缓存/审计（覆盖防抖窗口，热重载不丢状态）。
-      if (this.stateStore && this.cfg.persistence.enabled) {
-        try {
-          if (this.cfg.persistence.cacheEnabled)
-            this.stateStore.setPoolCache(this.pool.exportCache())
-          await this.stateStore.flush()
-        } catch {
-          this.metrics.inc('state_flush_failed_total')
-        }
-      }
-    })()
+    // v1.26：宿主桌面更新优雅退出窗口为 10s；dispose 全程受 4s 预算约束，
+    // 在途任务与写盘超时后不再无限等待（剩余写盘最多到预算即放行），避免 shutdown 未确认被 SIGTERM。
+    this.disposePromise = this.disposeWithinBudget()
     return this.disposePromise
+  }
+
+  private async disposeWithinBudget(): Promise<void> {
+    const started = performance.now()
+    const budget = this.disposeBudgetMs
+    const deadline = started + budget
+    let timedOut = false
+    // 阶段一：在途 pre-step / agent-disposed 任务收敛，最多占用一半预算
+    const drainDeadline = started + Math.floor(budget * 0.5)
+    let drainTimedOut = false
+    while (this.pendingTasks.size > 0) {
+      const remain = drainDeadline - performance.now()
+      if (remain <= 0) {
+        drainTimedOut = true
+        break
+      }
+      const r = await settleWithin(Promise.allSettled(this.pendingTasks), remain)
+      if (r === 'timeout') {
+        drainTimedOut = true
+        break
+      }
+    }
+    if (drainTimedOut) {
+      timedOut = true
+      this.metrics.inc('dispose_pending_timeout_total')
+    }
+    // 阶段二：使用统计与状态落盘并行执行，受总预算剩余时间约束
+    const flushes: Array<Promise<unknown>> = [
+      this.flushUsage().catch(() => {
+        this.metrics.inc('usage_flush_failed_total')
+      }),
+    ]
+    if (this.stateStore && this.stateLoaded && this.cfg.persistence.enabled) {
+      flushes.push(
+        (async (): Promise<void> => {
+          try {
+            if (this.cfg.persistence.cacheEnabled)
+              this.stateStore!.setPoolCache(this.pool.exportCache())
+            await this.stateStore!.flush()
+          } catch {
+            this.metrics.inc('state_flush_failed_total')
+          }
+        })(),
+      )
+    }
+    const remain = Math.max(0, deadline - performance.now())
+    const r = await settleWithin(Promise.allSettled(flushes), remain)
+    if (r === 'timeout') {
+      timedOut = true
+      this.metrics.inc('dispose_flush_timeout_total')
+    }
+    if (timedOut) this.metrics.inc('dispose_timeout_total')
+    this.metrics.observe('dispose_ms', performance.now() - started)
   }
 
   /** 测试辅助：当前会话内部状态（只读）。 */

@@ -2,6 +2,36 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.26.0] - 2026-12-23
+
+v1.26 性能、安全与优雅退出加固迭代（`feature/v1.26-performance-security`）：解决 v1.25 `dispose()` 无上限等待在慢盘/挂起任务时可能拖过宿主 10s 桌面更新优雅退出窗口的问题，并系统优化持久化写放大、批量可用性刷新、缓存与审计热路径、HTTP 序列化与安全响应头。`engines.dsh` 保持 `>=0.2.3-alpha.2` 不设上界，零运行时依赖、不依赖宿主新 API。
+
+### Added
+
+- **关闭预算**：`GatewayCoreOptions.disposeBudgetMs`（默认 4000ms，clamp 20..8000）与 `settleWithin(promise, ms)`（unref 定时器、超时返回而不抛错）；`dispose()` 阶段一在途任务最多等待 50% 预算，阶段二并行 `flushUsage()` 与 `stateStore.flush()` 共享剩余预算；超时记 `dispose_pending_timeout_total / dispose_flush_timeout_total / dispose_timeout_total`，观测 `dispose_ms`；`stateLoaded=false` 时禁止覆写磁盘状态。
+- **池缓存合并导出**：`poolCacheTimer` 50ms 定时合并 `exportCache()`，dispose 时清理并强制导出。
+- **持久化观测**：`GatewayStatus.gateway.persistence`（及客户端类型）新增可选 `writes / writeFailures / coalesced / lastWriteMs / bytes`；`StateStore.stats()` 返回统计。
+- **测试与文档**：新增 `test/v126.test.ts` 10 条；新增研究文档 `docs/网关端规范/22-性能安全与优雅退出加固研究.md`，文档集 31 篇同步至 v1.26。
+
+### Changed
+
+- **StateStore 重写加固**：会话快照按忽略 `updatedAt` 的内容指纹去重（仅时间戳变化刷新内存 TTL，不标记脏/不写整文件）；`flush()` 单飞合并并发脏状态并统计 `coalesced`，写失败保留脏并重调度；自适应防抖 `clamp(max(base, lastWriteMs*3), 50, 5000)`；写盘不再重读解析主文件，以 `mainKnownValid` 决定是否轮转 `.bak`；`load()` 单飞；启动清理 10 分钟前 `.gateway-state.<pid>.<rand>.tmp`；临时文件 `wx` 独占创建；备份目标若为符号链接/非普通文件先移除。
+- **池与缓存性能**：`reportAvailabilityBatch` 以 `batchDepth` 抑制中间刷新，批次结束/批量撤销各只刷新一次，消除 O(N²) 快照重建；未归属可用性缓冲上限改为 `max(1024, records.size*2)`；`loadCache` 校验 `derived/tokens` 类型并先按快照规模扩容；`rebuild` 在新增记录前预扩容并按记录集合更新后 `rescheduleCache()`；`TtlLruCache.stats(maxScan)` 热路径限扫 32 条，`buildSnapshot` 使用 `stats(32)`。
+- **HTTP 与审计**：`sendOk` GET 自动 ETag 路径单次序列化，非 GET 响应体单次 stringify；所有响应新增 `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'`、`Cross-Origin-Opener-Policy: same-origin`、`X-Permitted-Cross-Domain-Policies: none`；`AuditLog.query()` 按 `revision` 缓存分面并返回克隆。
+- **版本**：`package.json`、`dsh-plugin.json`、`API_VERSION`、`GatewayCore.VERSION` 统一升至 `1.26.0`；`scripts/verify-real.mjs` 期望版本同步。
+
+### Fixed
+
+- **校验和与清洗顺序缺陷**：先对原始 `raw.data` 校验 checksum，再执行 `sanitizeSessionSnapshot` 白名单投影与 `sanitizeAuditEvent` 截断，避免超长审计 detail 被截断后误判文件损坏；`sanitizeAuditEvent` 新增 32 键上限并过滤 `__proto__ / constructor / prototype` 及敏感路径键。
+- **大工具池缓存恢复淘汰**：修复持久化池缓存恢复后首次 `rebuild` 以旧 `records.size=0` 调用 `rescheduleCache()` 将 >512 工具缓存缩容淘汰的问题。
+- **DSH 桌面更新优雅退出超时风险**：dispose 总耗时有界（默认 ≤4s），不再因在途任务或慢盘 fsync 拖过宿主 10s 宽限期而出现 `shutdown acknowledged false` / `graceful deadline exceeded true`。
+
+### Security
+
+- 状态文件/备份/临时文件全链路拒绝符号链接与非普通文件；临时文件用 `wx` 独占创建，写失败即删，启动清理 10 分钟前残留临时文件；读取 Buffer 长度二次复核 ≤ 8 MiB。
+- 审计 `detail` 限制 32 键 × 80 字符，过滤 `__proto__ / constructor / prototype` 及敏感路径键；池缓存加载校验结构并限制 derived/tokens 条数。
+- HTTP 所有响应新增严格 CSP（`default-src 'none'; frame-ancestors 'none'; base-uri 'none'`）、`Cross-Origin-Opener-Policy: same-origin` 与 `X-Permitted-Cross-Domain-Policies: none`。
+
 ## [1.25.0] - 2026-12-23
 
 v1.25 动态容量与持久化缓存迭代（`feature/v1.25-dynamic-capacity-persistence`）：消除工具池与工具相关列表的固定容量上限，改为“默认不限 + 正数软下限动态扩容 + 高安全护栏”；新增 `<DSH_HOME>/tool-gateway/gateway-state.json` 原子持久化与 TTL-LRU 缓存，持久化会话快照、池缓存与审计事件，支持冷恢复与热重载。`engines.dsh` 保持 `>=0.2.3-alpha.2` 且不设上界，全部新增逻辑不依赖宿主新 API，保持零运行时依赖。
