@@ -102,6 +102,10 @@ export function securityHeaders(): Record<string, string> {
     'x-frame-options': 'DENY',
     'referrer-policy': 'no-referrer',
     'cross-origin-resource-policy': 'same-origin',
+    'cross-origin-opener-policy': 'same-origin',
+    'x-permitted-cross-domain-policies': 'none',
+    // v1.26：JSON API 响应禁止任何子资源加载/脚本执行/被嵌入（纯数据接口）。
+    'content-security-policy': "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
   }
 }
 
@@ -130,6 +134,10 @@ export function sendNotModified(res: ServerResponse, etag: string): void {
   })
 }
 
+function etagOfText(text: string): string {
+  return `"${createHash('sha256').update(text).digest('hex').slice(0, 16)}"`
+}
+
 export function sendOk(
   req: IncomingMessage,
   res: ServerResponse,
@@ -138,12 +146,25 @@ export function sendOk(
 ): void {
   const isGet = ((req.method ?? 'GET') as string).toUpperCase() === 'GET'
   let tag = etag
-  if (tag === undefined) tag = isGet ? computeEtag(data) : ''
+  let dataText: string | undefined
+  let serialized = false
+  if (tag === undefined) {
+    if (isGet) {
+      // v1.26：GET 自动 ETag 只序列化一次 data，响应体直接复用（去掉双重 JSON.stringify）。
+      dataText = JSON.stringify(data)
+      serialized = true
+      tag = etagOfText(dataText === undefined ? 'null' : dataText)
+    } else {
+      tag = ''
+    }
+  }
   if (tag !== '' && isGet && ifNoneMatch(req, tag)) {
     sendNotModified(res, tag)
     return
   }
-  const body = JSON.stringify({ ok: true, data })
+  if (!serialized) dataText = JSON.stringify(data)
+  const body =
+    dataText === undefined ? JSON.stringify({ ok: true, data }) : `{"ok":true,"data":${dataText}}`
   const headers: Record<string, string> = {
     ...securityHeaders(),
     'cache-control': 'no-store',

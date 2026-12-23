@@ -30,7 +30,7 @@ export declare class TtlLruCache<K, V> {
     clear(): void;
     size(): number;
     entries(): Array<[K, V]>;
-    stats(): CacheStats;
+    stats(maxScan?: number): CacheStats;
     private purgeExpired;
     private trim;
 }

@@ -44,19 +44,33 @@ export interface StateLoadResult {
     degraded: 'none' | 'backup' | 'reset';
     sessions: number;
 }
+export interface StateStoreStats {
+    writes: number;
+    writeFailures: number;
+    coalesced: number;
+    lastWriteMs: number;
+    bytes: number;
+}
 export declare function sessionToSnapshot(state: SessionState, callCounts: Map<string, number> | undefined, updatedAt: number): SessionSnapshot;
 export declare function isValidSessionSnapshot(v: unknown, now: number, ttlMs: number): v is SessionSnapshot;
+/** v1.26：白名单投影，剥离未知字段并限制数组/计数字段，防止状态文件携带冗余数据进入内存。 */
+export declare function sanitizeSessionSnapshot(v: unknown, now: number, ttlMs: number): SessionSnapshot | null;
 export declare class StateStore {
     private readonly opts;
     private loaded;
+    private loadPromise;
     private loadResult;
     private sessions;
+    private sessionDigests;
     private poolCache;
     private audit;
     private auditProvider;
     private dirty;
     private timer;
-    private writeChain;
+    private flushing;
+    private mainKnownValid;
+    private lastWriteMs;
+    private statsData;
     constructor(opts: {
         dir: string;
         now: () => number;
@@ -66,7 +80,10 @@ export declare class StateStore {
     });
     get enabledDir(): string;
     load(): Promise<StateLoadResult>;
+    private doLoad;
+    private cleanupStaleTmp;
     loadResultInfo(): StateLoadResult;
+    stats(): StateStoreStats;
     getSession(agentId: string): SessionSnapshot | undefined;
     putSession(snapshot: SessionSnapshot): boolean;
     deleteSession(agentId: string): void;
@@ -83,5 +100,6 @@ export declare class StateStore {
     private schedule;
     private buildData;
     flush(): Promise<void>;
+    private drainFlush;
     private write;
 }

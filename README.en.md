@@ -2,9 +2,16 @@
 
 > Single-package DeepSeek Harness (DSH) plugin: workspace-scoped minimal tool sets, progressive disclosure, dynamic filtering and cache-first visibility control, with a bundled React operations panel and host-side HTTP bridge.
 >
-> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.4 through v1.25 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
+> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.4 through v1.26 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
 
 [中文 README](./README.md) · [Documentation set](./docs/README.md) · [Changelog](./CHANGELOG.md)
+
+## v1.26 performance, security and graceful-shutdown hardening
+
+- **Shutdown budget**: `GatewayCore.dispose()` defaults to a 4000ms total budget (`disposeBudgetMs`, 20..8000ms): pending tasks get at most half, usage/state flushes run in parallel within the remaining budget, and timeouts are counted before returning, so the plugin finishes inside the host's 10s graceful-shutdown window and sends `shutdown-complete`.
+- **StateStore hardening**: session snapshots dedupe by content digest (timestamp-only updates skip disk writes), `flush()` is single-flight with adaptive debounce (50–5000ms), writes no longer re-read the main file, SHA-256 is verified on raw data before sanitization, temp files use exclusive `wx` creation and stale cleanup, backup targets reject symlinks, and nothing is written before initial load; `persistence` status exposes write counters.
+- **Hot-path batching**: `reportAvailabilityBatch` refreshes once per batch instead of O(N²), unowned availability buffer is dynamic (`max(1024, records*2)`), pool cache loads resize before restore and validate shape, bounded LRU stats scan, and audit facets are cached per revision.
+- **HTTP**: GET auto-ETag serializes once; all responses add strict CSP, COOP and cross-domain policy headers; audit detail keys are capped at 32 with prototype/sensitive-key filtering.
 
 ## v1.25 dynamic capacity and persistent cache
 

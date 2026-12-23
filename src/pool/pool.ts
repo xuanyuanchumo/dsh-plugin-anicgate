@@ -316,6 +316,9 @@ export class PoolRegistry {
   private version = 0
   private snapshot: PoolSnapshot
   private lastDefs: HostToolDef[] = []
+  /** v1.26：批量上报/撤销期间合并 refresh，避免 N 次 O(N log N) 快照重建（N² 退化）。 */
+  private batchDepth = 0
+  private batchRefresh = false
 
   constructor(cfg: Config, opts: PoolOptions) {
     this.cfg = cfg
@@ -329,10 +332,15 @@ export class PoolRegistry {
 
   /** v1.25：从持久化状态恢复池元数据/token 缓存（同义词表不一致时丢弃派生缓存）。 */
   loadCache(snapshot: PoolCacheSnapshot | null | undefined): void {
-    if (!snapshot) return
-    this.rescheduleCache()
-    if (snapshot.synonymsKey === this.synonymsKey) {
-      for (const e of snapshot.derived) {
+    if (!snapshot || typeof snapshot !== 'object') return
+    const derivedLen = Array.isArray(snapshot.derived) ? snapshot.derived.length : 0
+    const tokenLen = Array.isArray(snapshot.tokens) ? snapshot.tokens.length : 0
+    // v1.26：恢复前先按快照规模扩容，避免大工具池（>512）启动加载时 LRU 提前淘汰缓存。
+    const derivedCap = Math.max(512, derivedLen * 2, this.records.size * 2)
+    this.derivedCache.resize(derivedCap)
+    this.tokenCache.resize(Math.max(1024, tokenLen * 2, derivedCap * 2))
+    if (snapshot.synonymsKey === this.synonymsKey && Array.isArray(snapshot.derived)) {
+      for (const e of snapshot.derived.slice(0, derivedCap)) {
         if (typeof e?.name !== 'string' || !TOOL_NAME_RE.test(e.name)) continue
         if (typeof e.key !== 'string' || e.key.length > 8192) continue
         if (!Array.isArray(e.tags) || !Array.isArray(e.keywords)) continue
@@ -346,7 +354,7 @@ export class PoolRegistry {
       }
     }
     if (Array.isArray(snapshot.tokens)) {
-      for (const pair of snapshot.tokens) {
+      for (const pair of snapshot.tokens.slice(0, Math.max(1024, tokenLen * 2, derivedCap * 2))) {
         if (!Array.isArray(pair) || pair.length !== 2) continue
         const [digest, value] = pair
         if (
@@ -394,6 +402,15 @@ export class PoolRegistry {
     } catch {
       // 缓存落盘调度失败不影响策略主流程
     }
+  }
+
+  /** v1.26：批量变更期间只标记，批次结束时统一重建一次快照。 */
+  private requestRefresh(): void {
+    if (this.batchDepth > 0) {
+      this.batchRefresh = true
+      return
+    }
+    this.refresh()
   }
 
   setConfig(cfg: Config): void {
@@ -495,6 +512,10 @@ export class PoolRegistry {
       validNames.add(def.name)
       validOrder.push(def.name)
     }
+    // v1.26：新增记录前按本轮规模预扩容，避免首次重建 >512 工具时派生缓存边写边淘汰。
+    const preCap = Math.max(512, validOrder.length * 2)
+    this.derivedCache.resize(preCap)
+    this.tokenCache.resize(Math.max(1024, preCap * 2))
     for (const [name, rec] of this.records) {
       if (!validNames.has(name)) {
         rec.registered = false
@@ -517,7 +538,6 @@ export class PoolRegistry {
     const overflowNames: string[] = []
     this.capacity = effectivePoolCapacity(this.cfg.maxPoolTools, validOrder.length)
     this.capacityExpanded = this.cfg.maxPoolTools > 0 && validOrder.length > this.cfg.maxPoolTools
-    if (this.records.size !== validOrder.length) this.rescheduleCache()
     const seen = new Set<string>()
     for (const def of defs) {
       if (typeof def?.name !== 'string' || !TOOL_NAME_RE.test(def.name)) continue
@@ -644,6 +664,8 @@ export class PoolRegistry {
         this.records.set(def.name, rec)
       }
     }
+    // v1.26：记录集合已更新后再按最终工具数调整缓存容量，避免首次 rebuild 用旧 size=0 缩小缓存。
+    this.rescheduleCache()
     this.overflow = overflowNames.length
     this.overflowNames = overflowNames.sort(cmpStr)
     const snapNow = this.opts.now()
@@ -826,9 +848,9 @@ export class PoolRegistry {
     }
     if (rec) {
       rec.availability = verified
-      this.refresh()
-    } else if (this.pendingAvailability.size < Math.max(16, this.cfg.maxPoolTools)) {
-      // 未归属上报缓冲 500ms 等待紧邻的 declare；已归属挂起声明则在注册时生效
+      this.requestRefresh()
+    } else if (this.pendingAvailability.size < Math.max(1024, this.records.size * 2)) {
+      // v1.26：动态缓冲上限（maxPoolTools=0 不再退化为 16）；未归属上报缓冲 500ms 等待紧邻的 declare。
       this.pendingAvailability.set(name, {
         report: verified,
         at: now,
@@ -842,7 +864,7 @@ export class PoolRegistry {
       const cur = this.records.get(name)
       if (cur && cur.availability?.revision === report.revision) {
         cur.availability = prev
-        this.refresh()
+        this.requestRefresh()
         return
       }
       const buffered = this.pendingAvailability.get(name)
@@ -854,10 +876,28 @@ export class PoolRegistry {
 
   reportAvailabilityBatch(reports: unknown[]): () => void {
     const disposers: Array<() => void> = []
-    for (const r of Array.isArray(reports) ? reports : [])
-      disposers.push(this.reportAvailability(r))
+    this.batchDepth += 1
+    try {
+      for (const r of Array.isArray(reports) ? reports : [])
+        disposers.push(this.reportAvailability(r))
+    } finally {
+      this.batchDepth -= 1
+      if (this.batchDepth === 0 && this.batchRefresh) {
+        this.batchRefresh = false
+        this.refresh()
+      }
+    }
     return () => {
-      for (const d of disposers) d()
+      this.batchDepth += 1
+      try {
+        for (const d of disposers) d()
+      } finally {
+        this.batchDepth -= 1
+        if (this.batchDepth === 0 && this.batchRefresh) {
+          this.batchRefresh = false
+          this.refresh()
+        }
+      }
     }
   }
 
@@ -1023,7 +1063,7 @@ export class PoolRegistry {
       overflowNames: Object.freeze([...this.overflowNames]) as readonly string[],
       capacity: this.capacity,
       capacityExpanded: this.capacityExpanded,
-      cache: this.derivedCache.stats(),
+      cache: this.derivedCache.stats(32),
       internalNames: Object.freeze(internalNames) as readonly string[],
       deferLoadingCount,
     })

@@ -49,6 +49,8 @@ export interface GatewayCoreOptions {
     resolvePresetId?: (agent: AgentLike) => string | null;
     /** v1.25：本地状态持久化目录（缺省不启用持久化；index.ts 传入 <DSH_HOME>/tool-gateway 或配置目录）。 */
     stateDir?: string;
+    /** v1.26：dispose 总预算（默认 4000ms，低于宿主 10s 优雅退出窗口；超时后停止等待并继续/放行）。 */
+    disposeBudgetMs?: number;
 }
 declare function agentKeyOf(agent: AgentLike | undefined): string;
 /** v1.13：从 session/event 的 session 对象提取稳定 id（session.id 为 branded string）。 */
@@ -65,7 +67,7 @@ export declare function extractMessageText(messages: unknown): {
  * 不依赖 Cordis 运行时（index.ts 负责事件接入），可脱离宿主在测试中驱动。
  */
 export declare class GatewayCore implements ToolGatewayService {
-    readonly apiVersion = "1.25.0";
+    readonly apiVersion = "1.26.0";
     private cfg;
     readonly auditLog: AuditLog;
     readonly metrics: Metrics;
@@ -110,6 +112,8 @@ export declare class GatewayCore implements ToolGatewayService {
     private readonly stateStore;
     private stateLoaded;
     private stateStoreDegraded;
+    private readonly disposeBudgetMs;
+    private poolCacheTimer;
     constructor(opts?: GatewayCoreOptions);
     init(): Promise<void>;
     private initPersistence;
@@ -335,6 +339,7 @@ export declare class GatewayCore implements ToolGatewayService {
     /** 持久化使用统计（dispose 时）。 */
     flushUsage(): Promise<void>;
     dispose(): Promise<void>;
+    private disposeWithinBudget;
     /** 测试辅助：当前会话内部状态（只读）。 */
     sessionState(agentId: string): SessionState | undefined;
     /** 测试辅助：最近一次决策。 */

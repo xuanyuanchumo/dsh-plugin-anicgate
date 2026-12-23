@@ -309,6 +309,12 @@ export interface GatewayStatus {
       cacheEnabled: boolean
       auditEnabled: boolean
       snapshots: number
+      /** v1.26：持久化写盘统计（单飞合并、耗时与体量观测）。 */
+      writes?: number
+      writeFailures?: number
+      coalesced?: number
+      lastWriteMs?: number
+      bytes?: number
     }
     capabilities: {
       restrict: boolean
@@ -681,5 +687,5 @@ export interface ToolGatewayService {
   updateConfig?(patch: unknown, opts: { ifMatch: number }): ConfigUpdateResult
 }
 
-export const API_VERSION = '1.25.0'
+export const API_VERSION = '1.26.0'
 export const CONTRACTS_SCHEMA_VERSION = 1 as const

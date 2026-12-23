@@ -730,6 +730,7 @@ export function createBridge(deps: BridgeDeps): Bridge {
       if (methodRaw === 'GET') {
         sendOk(req, res, reply.data, reply.etag)
       } else {
+        const body = JSON.stringify({ ok: true, data: reply.data })
         sendRaw(
           res,
           200,
@@ -737,11 +738,9 @@ export function createBridge(deps: BridgeDeps): Bridge {
             ...securityHeaders(),
             'cache-control': 'no-store',
             'content-type': 'application/json; charset=utf-8',
-            'content-length': String(
-              Buffer.byteLength(JSON.stringify({ ok: true, data: reply.data })),
-            ),
+            'content-length': String(Buffer.byteLength(body)),
           },
-          JSON.stringify({ ok: true, data: reply.data }),
+          body,
         )
       }
     } catch (err) {

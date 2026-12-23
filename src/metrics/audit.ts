@@ -16,7 +16,18 @@ export interface AuditOptions {
   onChange?: () => void
 }
 
-const SENSITIVE_KEYS = new Set(['path', 'canonical', 'key', 'workspaceKey', 'roots', 'raw'])
+const SENSITIVE_KEYS = new Set([
+  'path',
+  'canonical',
+  'key',
+  'workspaceKey',
+  'roots',
+  'raw',
+  '__proto__',
+  'constructor',
+  'prototype',
+])
+const MAX_DETAIL_KEYS = 32
 const MAX_QUERY_LIMIT = 500
 const MAX_EXPORT_EVENTS = 5000
 const MAX_FACET_VALUES = 40
@@ -26,10 +37,17 @@ function sanitize(
 ): Record<string, string | number | boolean> | undefined {
   if (!detail) return undefined
   const out: Record<string, string | number | boolean> = {}
+  let count = 0
   for (const [k, v] of Object.entries(detail)) {
-    if (SENSITIVE_KEYS.has(k)) continue
-    if (typeof v === 'string') out[k] = v.slice(0, 80)
-    else if (typeof v === 'number' || typeof v === 'boolean') out[k] = v
+    if (count >= MAX_DETAIL_KEYS) break
+    if (k.length === 0 || k.length > 64 || SENSITIVE_KEYS.has(k)) continue
+    if (typeof v === 'string') {
+      out[k] = v.slice(0, 80)
+      count += 1
+    } else if (typeof v === 'number' || typeof v === 'boolean') {
+      out[k] = v
+      count += 1
+    }
   }
   return Object.keys(out).length > 0 ? out : undefined
 }
@@ -142,10 +160,22 @@ function formatStamp(now: number): string {
   }
 }
 
+function cloneFacets(f: AuditQueryFacets): AuditQueryFacets {
+  return {
+    kinds: f.kinds.map((x) => ({ ...x })),
+    actors: f.actors.map((x) => ({ ...x })),
+    workspaces: f.workspaces.map((x) => ({ ...x })),
+    tools: f.tools.map((x) => ({ ...x })),
+    reasonCodes: f.reasonCodes.map((x) => ({ ...x })),
+  }
+}
+
 /** 审计环形缓冲：有界（maxEntries）、按天过期（retentionDays）、敏感字段剥离、查询/分面/导出。 */
 export class AuditLog {
   private items: AuditEvent[] = []
   private dropped = 0
+  private revision = 0
+  private facetsCache: { revision: number; facets: AuditQueryFacets } | null = null
 
   constructor(private readonly opts: AuditOptions) {}
 
@@ -163,6 +193,8 @@ export class AuditLog {
     }
     if (full.detail === undefined) delete full.detail
     this.items.push(full)
+    this.revision += 1
+    this.facetsCache = null
     const cutoff = this.opts.now() - this.opts.retentionDays() * 86_400_000
     while (this.items.length > 0 && this.items[0]!.ts < cutoff) {
       this.items.shift()
@@ -202,6 +234,8 @@ export class AuditLog {
     }
     restored.sort((a, b) => a.ts - b.ts)
     this.items = restored.slice(-max)
+    this.revision += 1
+    this.facetsCache = null
     return this.items.length
   }
 
@@ -244,8 +278,16 @@ export class AuditLog {
       offset,
       limit,
       stats: this.stats(matched.length),
-      facets: buildFacets(this.items),
+      facets: cloneFacets(this.facets()),
     }
+  }
+
+  /** v1.26：分面仅随审计事件集合变化，按 revision 缓存避免每次面板轮询重扫全量事件。 */
+  private facets(): AuditQueryFacets {
+    if (this.facetsCache?.revision === this.revision) return this.facetsCache.facets
+    const facets = buildFacets(this.items)
+    this.facetsCache = { revision: this.revision, facets }
+    return facets
   }
 
   /** v1.17：有界导出（最多 5000 条，最新在前），CSV 已做公式注入防护与引号转义。 */
