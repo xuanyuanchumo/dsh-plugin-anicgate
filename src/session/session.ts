@@ -29,6 +29,9 @@ export function createSessionState(agentId: string, now: number): SessionState {
     pinnedSnapshot: [],
     workspaceOverBudget: false,
     promotedTools: new Set<string>(),
+    deactivated: new Set<string>(),
+    manualActivated: new Set<string>(),
+    feedbackActivated: new Set<string>(),
     effectiveToolBudget: 0,
     effectiveTokenBudget: 0,
   }

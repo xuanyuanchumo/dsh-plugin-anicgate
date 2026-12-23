@@ -92,7 +92,7 @@ function setup(config: Record<string, unknown> = {}): {
   const home = mkdtempSync(join(tmpdir(), 'tg-v121-'))
   tmpDirs.push(home)
   const core = new GatewayCore({
-    config: { workspace: { enabled: false }, ...config },
+    config: { workspace: { enabled: false }, admissionPolicy: 'legacy-cap', ...config },
     env: { DSH_HOME: home } as NodeJS.ProcessEnv,
     capabilities: CAPS,
     toolsSource: () => DEFS,

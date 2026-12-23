@@ -1,7 +1,13 @@
-import type { Config } from '../config.js'
+import { isOpenAdmission, type Config } from '../config.js'
 import type { PoolSnapshot, ToolRecord } from '../model/types.js'
 import { cmpStr, dedupe } from '../util/text.js'
-import { isManualOnly, isProgressive, pickAutoBase, pickPresetAutoBase } from '../pool/derive.js'
+import {
+  isManualOnly,
+  isProgressive,
+  pickAutoBase,
+  pickOfficialCoreAutoBase,
+  pickPresetAutoBase,
+} from '../pool/derive.js'
 
 export interface BaseOptions {
   /**
@@ -12,6 +18,8 @@ export interface BaseOptions {
   universe?: ReadonlySet<string> | null
   /** v1.22：调用频率晋升的动态常驻工具，位于显式/hint 之后、自动常驻之前。 */
   promoted?: readonly string[]
+  /** v1.24：显式 deactivate 的工具，本会话不再进入基础集（内部入口除外）。 */
+  excluded?: ReadonlySet<string>
 }
 
 export interface BaseResult {
@@ -35,6 +43,8 @@ export interface BaseResult {
  *    只读发现类未纳管核心（标签命中 read/file、排除 write/shell/destructive，最多 6 个，确定性排序）；
  *    v1.22 起若提供 `options.universe`，仅在该会话 Preset 真实可见集合内选择；无 read/file 核心时回退
  *    最多 3 个 search/web/read 只读工具（如 chat 预设的 web_search/web_fetch）；
+ *    v1.24 默认 open 准入时改为仅官方来源核心角色覆盖（read / file-search / image-read，最多 4 个），
+ *    无官方核心时基础集仅内部入口，不再回退第三方搜索/网页工具；legacy-cap 保留上述旧行为；
  * 5. 合并去重后逐个判定可用性：不可用 → `suspended`；可用且未超过 `maxBaseTools`（不含内部工具）→ `baseSet`；超过 → `truncated`；
  * 6. 无用户/hint/auto/晋升基础工具且 `allowEmptyBase=false` 时退化为池序前 `maxBaseTools` 个（同样受 universe 约束）；
  * 本函数不处理 pinned：`seed = ((P(w) ∪ B) ∩ P_av) ∩ E(w)` 由 decideStep / workspace view 合成。
@@ -45,10 +55,13 @@ export function resolveBase(
   options: BaseOptions = {},
 ): BaseResult {
   const universe = options.universe ?? null
+  const excluded = options.excluded ?? new Set<string>()
+  const openAdmission = isOpenAdmission(cfg)
   const internal = dedupe(pool.internalNames ?? []).filter((n) => pool.byName.has(n))
   const internalSet = new Set(internal)
   const inUniverse = (name: string): boolean =>
-    universe === null || universe.has(name) || internalSet.has(name)
+    (universe === null || universe.has(name) || internalSet.has(name)) &&
+    (!excluded.has(name) || internalSet.has(name))
   const explicit = dedupe(cfg.baseTools).filter(
     (n) => pool.byName.has(n) && !internalSet.has(n) && inUniverse(n),
   )
@@ -68,24 +81,30 @@ export function resolveBase(
     .sort((a, b) => cmpStr(a.pluginId ?? '', b.pluginId ?? '') || cmpStr(a.name, b.name))
   const hintedSet = new Set(hinted.map((r) => r.name))
   const promoted: string[] = []
-  for (const name of dedupe(options.promoted ?? [])) {
-    if (internalSet.has(name) || explicitSet.has(name) || hintedSet.has(name)) continue
-    if (!inUniverse(name)) continue
-    const rec = pool.byName.get(name)
-    if (!rec || !rec.registered || !isProgressive(cfg)) continue
-    if (isManualOnly(rec, cfg)) continue
-    promoted.push(name)
+  // v1.24：开放准入下激活不受容量限制，频率晋升常驻不再必要；仅在 legacy-cap 保留旧行为。
+  if (!openAdmission) {
+    for (const name of dedupe(options.promoted ?? [])) {
+      if (internalSet.has(name) || explicitSet.has(name) || hintedSet.has(name)) continue
+      if (!inUniverse(name)) continue
+      const rec = pool.byName.get(name)
+      if (!rec || !rec.registered || !isProgressive(cfg)) continue
+      if (isManualOnly(rec, cfg)) continue
+      promoted.push(name)
+    }
   }
-  const autoBase =
-    explicit.length === 0 && hinted.length === 0 && isProgressive(cfg) && cfg.autoBaseEnabled
-      ? (universe === null
+  let autoBase: string[] = []
+  if (explicit.length === 0 && hinted.length === 0 && isProgressive(cfg) && cfg.autoBaseEnabled) {
+    autoBase = (
+      openAdmission
+        ? pickOfficialCoreAutoBase(pool.all, universe, true, true)
+        : universe === null
           ? pickAutoBase(pool.all, true, true)
           : pickPresetAutoBase(pool.all, universe, true, true)
-        ).filter((name) => {
-          const rec = pool.byName.get(name)
-          return rec !== undefined && !isManualOnly(rec, cfg)
-        })
-      : []
+    ).filter((name) => {
+      const rec = pool.byName.get(name)
+      return rec !== undefined && !isManualOnly(rec, cfg)
+    })
+  }
   const ordered = dedupe([
     ...internal,
     ...explicit,

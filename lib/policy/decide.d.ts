@@ -1,4 +1,4 @@
-import type { Config } from '../config.js';
+import { type Config } from '../config.js';
 import type { Decision, PoolSnapshot, SessionState, StepContext } from '../model/types.js';
 import type { WorkspaceView } from '../workspace/types.js';
 export interface DecideInput {

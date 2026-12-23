@@ -45,22 +45,25 @@ export const Config: Schema<Config> = Schema.object({
   unmanagedPolicy: Schema.string()
     .default('progressive')
     .description('未纳管工具策略 progressive | pass-through | deny'),
+  admissionPolicy: Schema.string()
+    .default('open')
+    .description('准入策略 open（默认，激活不受工具数/token 限制）| legacy-cap（旧硬上限兼容）'),
   discoveryToolEnabled: Schema.boolean()
     .default(true)
     .description('progressive 模式下注册 gateway_tools 按需发现/激活入口'),
   autoBaseEnabled: Schema.boolean()
     .default(true)
-    .description('progressive 模式下自动常驻只读发现类核心工具'),
+    .description('progressive 模式下官方核心最小初始注入（open）；legacy-cap 保留旧只读自动常驻'),
   presetAwareEnabled: Schema.boolean()
     .default(true)
     .description('继承会话 Agent Preset 真实工具作用域配置最小工具集与发现范围'),
   dynamicBaseEnabled: Schema.boolean()
     .default(true)
-    .description('会话内调用频率达到阈值的工具自动晋升基础常驻集'),
+    .description('legacy-cap 模式下会话调用频率晋升基础常驻集（open 无容量压力时不生效）'),
   promoteAfterCalls: Schema.number().default(3),
   dynamicBudgetEnabled: Schema.boolean()
     .default(true)
-    .description('按基础集体量动态计算会话有效预算（受静态上限约束）'),
+    .description('legacy-cap 模式下按基础集体量动态计算预算（open 仅作观测参考）'),
   dynamicBudgetReserveRatio: Schema.number().default(0.5),
   maxPoolTools: Schema.number().default(500),
   baseTools: Schema.array(Schema.string()).default([]),
@@ -471,14 +474,14 @@ export function apply(ctx: Context, config: Config): void {
           const d = register({
             name: 'gateway_tools',
             description:
-              'Discover and activate additional host tools on demand. Hidden host tools are not advertised until activated. Use action=search with a natural-language query or keywords, then action=activate with tools=[names]; activated tools become visible on the next model step. Use action=list to browse names and action=status for visibility counts. Failures return structured {ok:false,error:{code,message}}; this tool never throws.',
+              'Discover, activate and deactivate host tools on demand. Hidden host tools are not advertised until activated. Use action=search with a natural-language query or keywords, then action=activate with tools=[names]; activation is not limited by tool count or token budget. Activated tools become visible on the next model step. Use action=deactivate to hide a tool for this session, action=list to browse names and action=status for visibility counts. Failures return structured {ok:false,error:{code,message}}; this tool never throws.',
             parameters: {
               type: 'object',
               properties: {
                 action: {
                   type: 'string',
-                  enum: ['search', 'activate', 'list', 'status'],
-                  description: 'search | activate | list | status',
+                  enum: ['search', 'activate', 'deactivate', 'list', 'status'],
+                  description: 'search | activate | deactivate | list | status',
                 },
                 query: {
                   type: 'string',
@@ -488,7 +491,8 @@ export function apply(ctx: Context, config: Config): void {
                 tools: {
                   type: 'array',
                   items: { type: 'string' },
-                  description: 'Tool names (1-8) to activate for action=activate.',
+                  description:
+                    'Tool names (1-2000 per call; repeat calls allowed) for action=activate or action=deactivate.',
                 },
                 limit: {
                   type: 'integer',

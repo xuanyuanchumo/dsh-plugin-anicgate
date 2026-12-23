@@ -219,6 +219,8 @@ export interface HostToolDef {
   guidanceUnreadable?: boolean
   /** v1.8：ToolDefinition.deferLoading === true（仅观测，不改变策略）。 */
   deferLoading?: boolean
+  /** v1.24：宿主官方插件来源（由插件目录/采集提示动态注入；不维护静态工具名表）。 */
+  official?: boolean
 }
 
 export interface PoolOptions {
@@ -284,6 +286,8 @@ export class PoolRegistry {
   private overflowNames: string[] = []
   /** v1.20：网关自身注册的内部工具名（始终常驻，不占 maxBaseTools 配额）。 */
   private internalNames = new Set<string>()
+  /** v1.24：宿主官方插件 id 集合（来自动态插件目录；驱动官方核心自动注入）。 */
+  private officialPlugins = new Set<string>()
   /** v1.20：未纳管工具动态元数据缓存（按 同义词表 + 名称 + 描述 + 宿主标签）。 */
   private derivedCache = new Map<string, { key: string; tags: string[]; keywords: string[] }>()
   private synonymsKey = ''
@@ -322,6 +326,34 @@ export class PoolRegistry {
       return
     this.internalNames = next
     this.refresh()
+  }
+
+  /** v1.24：更新宿主官方插件 id 集合；变化时按最近定义重建，使官方标记立即反映到池快照。 */
+  setOfficialPlugins(pluginIds: Iterable<string>): void {
+    const next = new Set<string>()
+    for (const id of pluginIds) {
+      if (typeof id === 'string' && id.trim().length > 0) next.add(id.trim())
+    }
+    if (
+      next.size === this.officialPlugins.size &&
+      [...next].every((id) => this.officialPlugins.has(id))
+    )
+      return
+    this.officialPlugins = next
+    if (this.lastDefs.length > 0) {
+      this.rebuild(this.lastDefs)
+      return
+    }
+    for (const rec of this.records.values()) {
+      const official = rec.pluginId ? next.has(rec.pluginId) : false
+      if (rec.official !== official) this.replaceRecord(rec, { official })
+    }
+    this.refresh()
+  }
+
+  private isOfficialTool(def: HostToolDef, pluginId: string | null): boolean {
+    if (def.official === true) return true
+    return pluginId !== null && this.officialPlugins.has(pluginId)
   }
 
   /** 未纳管工具动态元数据（带缓存；仅依赖名称/描述/宿主标签/同义词表）。 */
@@ -442,6 +474,8 @@ export class PoolRegistry {
         }
         // 已纳管工具的标签以 manifest 为准（宿主标签不得覆盖声明标签）；
         // v1.20：未纳管工具同步「宿主标签 ∪ 同义词语义推断标签」（每次重建保持幂等）。
+        const official = this.isOfficialTool(def, existing.pluginId)
+        if (existing.official !== official) this.replaceRecord(existing, { official })
         if (existing.manifestStatus === 'managed') {
           if (existing.manifest && !sameStrings(existing.tags, existing.manifest.tags))
             this.replaceRecord(existing, { tags: [...existing.manifest.tags] })
@@ -469,6 +503,8 @@ export class PoolRegistry {
           this.cfg,
           status === 'managed' ? [] : derived.keywords,
         )
+        const recPluginId =
+          manifest?.plugin.id ?? (typeof def.pluginId === 'string' ? def.pluginId : null)
         const rec: ToolRecord = {
           name: def.name,
           source: 'tool',
@@ -476,7 +512,8 @@ export class PoolRegistry {
           parameters: params,
           guidance,
           deferLoading,
-          pluginId: manifest?.plugin.id ?? (typeof def.pluginId === 'string' ? def.pluginId : null),
+          pluginId: recPluginId,
+          official: this.isOfficialTool(def, recPluginId),
           registered: true,
           manifest,
           manifestStatus: status,

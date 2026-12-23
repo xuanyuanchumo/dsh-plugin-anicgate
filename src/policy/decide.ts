@@ -1,5 +1,5 @@
 import type { Blocked, Reason } from '../contracts.js'
-import type { Config } from '../config.js'
+import { isOpenAdmission, type Config } from '../config.js'
 import { fingerprint as computeFingerprint } from '../cache/fingerprint.js'
 import type {
   BlockCode,
@@ -60,6 +60,8 @@ export function decideStep(input: DecideInput): Decision {
   const reasons: Reason[] = []
   const blocked: Blocked[] = []
   const warnings: string[] = []
+  const openAdmission = isOpenAdmission(cfg)
+  const deactivated = state.deactivated ?? new Set<string>()
   // v1.23：预设作用域全链路生效（seed / active 对账 / 反馈队列 / 候选打分 / 自动解锁）。
   const universe = ctx.presetUniverse ?? null
   const internal = new Set(pool.internalNames)
@@ -93,6 +95,7 @@ export function decideStep(input: DecideInput): Decision {
     const r = resolveBase(pool, cfg, {
       universe: ctx.presetUniverse ?? null,
       promoted: [...(state.promotedTools ?? [])],
+      excluded: deactivated,
     })
     const changedBase = !sameStringSet(new Set(state.baseSet), new Set(r.baseSet))
     baseSet = r.baseSet
@@ -123,13 +126,17 @@ export function decideStep(input: DecideInput): Decision {
   }
 
   // v1.22：动态预算以当前基础集 B 为锚点（静态 maxActive* 为硬上限；PTC relax 在其上叠加）
-  const budget = computeEffectiveBudget({ cfg, pool, baseSet, ptc: Boolean(ctx.ptc) })
+  // v1.24：open 准入下预算不参与可行性判断（仅 legacy-cap 计算并强制执行）
+  const budget = openAdmission
+    ? { tools: 0, tokens: 0, relaxed: false }
+    : computeEffectiveBudget({ cfg, pool, baseSet, ptc: Boolean(ctx.ptc) })
   const activeBudget = budget.tools
   const tokenBudget = budget.tokens
   const relax = budget.relaxed
 
   // [2] seed union: pinned(w) ∪ base，受 denied/scope/可用性约束
   for (const n of dedupe([...pinned, ...baseSet])) {
+    if (deactivated.has(n) && !internal.has(n)) continue
     if (denied.has(n)) continue
     if (!inUniverse(n)) continue
     const rec = pool.byName.get(n)
@@ -155,7 +162,9 @@ export function decideStep(input: DecideInput): Decision {
 
   // [2.2] v1.8 P-08：非首步目录切换 → 丢弃旧空间解锁集，仅保留 seed = pinned ∪ base（已通过 [2] 约束）
   if (ctx.workspaceSwitched) {
-    const seed = new Set([...pinned, ...baseSet])
+    const seed = new Set(
+      [...pinned, ...baseSet].filter((n) => !deactivated.has(n) || internal.has(n)),
+    )
     for (const n of active) {
       if (!seed.has(n)) {
         active.delete(n)
@@ -235,9 +244,11 @@ export function decideStep(input: DecideInput): Decision {
     }
   }
 
-  // [3.5] feedbackQueue → 解锁尝试：只接受已纳管且非 manual/denied；与自动解锁共享单步额度与预算；不受冷却
+  // [3.5] feedbackQueue → 解锁尝试：只接受已纳管且非 manual/denied；
+  // v1.24 open 准入下精确反馈直接放行（无单步额度/预算截断）；legacy-cap 保留旧共享额度与预算。
   let unlockedCount = 0
   let tokensNow = tokensOf(pool, active)
+  const feedbackActivated = new Set(state.feedbackActivated ?? [])
   const manualOnly: string[] = []
   const blockManual = (name: string): void => {
     if (!manualOnly.includes(name)) manualOnly.push(name)
@@ -286,24 +297,28 @@ export function decideStep(input: DecideInput): Decision {
       continue
     }
     if (active.has(n)) continue
-    if (unlockedCount >= cfg.maxUnlockPerStep) {
-      blocked.push({ name: n, code: 'STEP_CAP' })
-      nextQueue.push(n)
-      continue
-    }
-    if (active.size >= activeBudget) {
-      blocked.push({ name: n, code: 'BLOCKED_BY_MAX_ACTIVE' })
-      nextQueue.push(n)
-      continue
-    }
-    if (tokensNow + (rec.tokens ?? 0) > tokenBudget) {
-      blocked.push({ name: n, code: 'BLOCKED_BY_TOKEN_BUDGET' })
-      nextQueue.push(n)
-      continue
+    if (deactivated.has(n)) continue
+    if (!openAdmission) {
+      if (unlockedCount >= cfg.maxUnlockPerStep) {
+        blocked.push({ name: n, code: 'STEP_CAP' })
+        nextQueue.push(n)
+        continue
+      }
+      if (active.size >= activeBudget) {
+        blocked.push({ name: n, code: 'BLOCKED_BY_MAX_ACTIVE' })
+        nextQueue.push(n)
+        continue
+      }
+      if (tokensNow + (rec.tokens ?? 0) > tokenBudget) {
+        blocked.push({ name: n, code: 'BLOCKED_BY_TOKEN_BUDGET' })
+        nextQueue.push(n)
+        continue
+      }
     }
     active.add(n)
     tokensNow += rec.tokens ?? 0
     unlockedCount += 1
+    feedbackActivated.add(n)
     structuralChanged = true
     reasons.push({ type: 'feedback_unlock', tool: n })
   }
@@ -331,28 +346,32 @@ export function decideStep(input: DecideInput): Decision {
   // [5] 冷却与自动解锁：[4] 候选始终评估（缓存优先只约束“不调用宿主”，不跳过解锁判定）；
   // 指纹是否变化由 [7] 的 fpAfter 与 appliedFingerprint 对比决定。
   const cd = state.cooldownRemaining
-  let cooldownNext = Math.max(0, cd - 1)
-  for (const c of candidates) {
-    if (!c.eligible) continue
-    if (c.score < cfg.autoUnlockThreshold) continue
-    if (!cfg.autoUnlock) break
-    let code: BlockCode | null = null
-    if (cd > 0) code = 'COOLDOWN'
-    else if (unlockedCount >= cfg.maxUnlockPerStep) code = 'STEP_CAP'
-    else if (active.size >= activeBudget) code = 'BLOCKED_BY_MAX_ACTIVE'
-    else if (tokensNow + (pool.byName.get(c.name)?.tokens ?? 0) > tokenBudget)
-      code = 'BLOCKED_BY_TOKEN_BUDGET'
-    if (code) {
-      blocked.push({ name: c.name, code })
-      continue
+  let cooldownNext = openAdmission ? 0 : Math.max(0, cd - 1)
+  // v1.24：open 准入下任务文本关键词/标签/工具名片段只生成候选建议（Decision.candidates / candidateHint），
+  // 不自动写入 activeSet；真正需求由显式 activate 或隐藏调用反馈精确放行。
+  if (!openAdmission) {
+    for (const c of candidates) {
+      if (!c.eligible) continue
+      if (c.score < cfg.autoUnlockThreshold) continue
+      if (!cfg.autoUnlock) break
+      let code: BlockCode | null = null
+      if (cd > 0) code = 'COOLDOWN'
+      else if (unlockedCount >= cfg.maxUnlockPerStep) code = 'STEP_CAP'
+      else if (active.size >= activeBudget) code = 'BLOCKED_BY_MAX_ACTIVE'
+      else if (tokensNow + (pool.byName.get(c.name)?.tokens ?? 0) > tokenBudget)
+        code = 'BLOCKED_BY_TOKEN_BUDGET'
+      if (code) {
+        blocked.push({ name: c.name, code })
+        continue
+      }
+      active.add(c.name)
+      tokensNow += pool.byName.get(c.name)?.tokens ?? 0
+      unlockedCount += 1
+      structuralChanged = true
+      reasons.push({ type: 'auto_unlock', tool: c.name, score: c.score })
     }
-    active.add(c.name)
-    tokensNow += pool.byName.get(c.name)?.tokens ?? 0
-    unlockedCount += 1
-    structuralChanged = true
-    reasons.push({ type: 'auto_unlock', tool: c.name, score: c.score })
+    if (unlockedCount > 0) cooldownNext = cfg.unlockCooldownSteps
   }
-  if (unlockedCount > 0) cooldownNext = cfg.unlockCooldownSteps
 
   // [7] 归一化输出
   const finalNames = pool.names.filter((n) => active.has(n))
@@ -366,11 +385,12 @@ export function decideStep(input: DecideInput): Decision {
   const finalTokens = tokensOf(pool, finalSet)
   // v1.11：overBudget 与有效预算口径一致；PTC 放宽模式下由实际工具数/Token 对照放宽后预算，
   // 不再因视图层按名义预算记录的 workspaceOverBudget 误报。
-  const overBudget =
-    finalSet.size > activeBudget ||
-    finalTokens > tokenBudget ||
-    (state.workspaceOverBudget && !relax)
-  if (finalTokens > tokenBudget * cfg.tokenWarnRatio) warnings.push('TOKEN_WARN')
+  const overBudget = openAdmission
+    ? false
+    : finalSet.size > activeBudget ||
+      finalTokens > tokenBudget ||
+      (state.workspaceOverBudget && !relax)
+  if (!openAdmission && finalTokens > tokenBudget * cfg.tokenWarnRatio) warnings.push('TOKEN_WARN')
 
   const fpChanged = state.appliedFingerprint !== null && state.appliedFingerprint !== fpAfter
   const fingerprintChanges = state.fingerprintChanges + (fpChanged ? 1 : 0)
@@ -396,8 +416,9 @@ export function decideStep(input: DecideInput): Decision {
     appliedNames: finalNames,
     appliedFingerprint: fpAfter,
     promotedTools: new Set(state.promotedTools ?? []),
-    effectiveToolBudget: activeBudget,
-    effectiveTokenBudget: tokenBudget,
+    feedbackActivated,
+    effectiveToolBudget: openAdmission ? 0 : activeBudget,
+    effectiveTokenBudget: openAdmission ? 0 : tokenBudget,
   }
   if (state.feedbackQueue.length > 0) patch.feedbackQueue = nextQueue
   const blockedCapped = blocked.slice(0, 20)

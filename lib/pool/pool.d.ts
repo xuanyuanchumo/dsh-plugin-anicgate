@@ -32,6 +32,8 @@ export interface HostToolDef {
     guidanceUnreadable?: boolean;
     /** v1.8：ToolDefinition.deferLoading === true（仅观测，不改变策略）。 */
     deferLoading?: boolean;
+    /** v1.24：宿主官方插件来源（由插件目录/采集提示动态注入；不维护静态工具名表）。 */
+    official?: boolean;
 }
 export interface PoolOptions {
     now: () => number;
@@ -56,6 +58,8 @@ export declare class PoolRegistry {
     private overflowNames;
     /** v1.20：网关自身注册的内部工具名（始终常驻，不占 maxBaseTools 配额）。 */
     private internalNames;
+    /** v1.24：宿主官方插件 id 集合（来自动态插件目录；驱动官方核心自动注入）。 */
+    private officialPlugins;
     /** v1.20：未纳管工具动态元数据缓存（按 同义词表 + 名称 + 描述 + 宿主标签）。 */
     private derivedCache;
     private synonymsKey;
@@ -66,6 +70,9 @@ export declare class PoolRegistry {
     setConfig(cfg: Config): void;
     /** v1.20：同步网关内部工具名集合（状态/发现工具注册或注销后调用）。 */
     setInternalTools(names: readonly string[]): void;
+    /** v1.24：更新宿主官方插件 id 集合；变化时按最近定义重建，使官方标记立即反映到池快照。 */
+    setOfficialPlugins(pluginIds: Iterable<string>): void;
+    private isOfficialTool;
     /** 未纳管工具动态元数据（带缓存；仅依赖名称/描述/宿主标签/同义词表）。 */
     private derivedFor;
     current(): PoolSnapshot;

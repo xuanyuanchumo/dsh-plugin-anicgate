@@ -2,11 +2,12 @@
 
 > 单包 DSH 插件：**工作空间最小工具集 + 渐进披露 + 动态筛选 + 缓存优先**，并内置只读优先的 React 运维面板与宿主侧 HTTP 桥。
 >
-> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查，并以真实 DSH 0.3.0-rc.4 随包官方文档补齐 0.3 API 契约；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7～v1.23 已在真实 DSH 0.3.0-rc.4 桌面宿主完成沙箱与真机验证。
+> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查，并以真实 DSH 0.3.0-rc.4 随包官方文档补齐 0.3 API 契约；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7～v1.24 已在真实 DSH 0.3.0-rc.4 桌面宿主完成沙箱与真机验证。
 
 ## 特性
 
 - **最小工具集**：按工作空间（目录派生规范键）维护三态工具矩阵（允许 / 常驻 pinned / 禁止 denied）、scope 收窄与自动拉取建议；新会话以 seed 集（pinned ∪ base ∩ 可用 ∩ 可允许）启动。
+- **开放准入与无死锁（v1.24 默认）**：`admissionPolicy: 'open'` 下激活不受工具数量与 token 上限阻断，预算字段仅作观测；启动基础集只包含 `gateway_tools` 与官方插件目录中最多 4 个只读核心（read 1 / image 1 / file-search 2，不维护静态名单），任务文本长词只给建议不注入；隐藏调用反馈精确放行、新增 `deactivate` 释放工具；宿主 own/include 强制可见工具自动纳入豁免，首步前提前 restrict 防止恢复会话泄漏全量工具。需兼容旧上限时可显式设 `legacy-cap`。
 - **渐进披露 + 动态筛选（v1.20 默认启用）**：默认 `unmanagedPolicy: progressive`——首步只暴露常驻基础集（含内部入口工具与只读发现核心），未纳管工具动态推断标签/关键词/风险并通过 `gateway_tools` 按需 `search`/`list`/`activate`；消息意图命中推断标签可自动解锁，高危工具仅手动激活；隐藏工具经 `tools/pre-execute` 早拒 + `guard` 终拒双层拦截（0.3 兼容），宿主 `tools/change` 后立即重施 restrict 防可见窗口。
 - **缓存优先**：对可见工具集合与 schema 做稳定指纹，减少无意义变更以命中模型提供方前缀缓存；工具调用触发解锁时按策略延迟/合并。
 - **工作空间隔离**：工作空间策略、自动拉取与用量统计保存在 `<DSH_HOME>/tool-gateway/`（原子写 + `.bak` + 校验和 + 单写队列），默认不触碰宿主其他数据；v1.17 起只读同步 DSH 宿主 `workspaceRegistry.list()` 工作区（标题/会话数/时间，未配置也可见，按规范路径与本地档案合并）。
@@ -15,6 +16,17 @@
 - **审计服务端闭环**：`/audit/query` 提供 kind/tool/actor/workspace/reasonCode/q/时间范围过滤、排序、分页、统计与分面；`/audit/export` 支持 JSON/CSV（≤5000 条、truncated 标记、RFC 4180 转义与公式注入防护）；面板提供统计卡、筛选、事件详情与导出下载。
 - **运维面板**：六标签（Overview / Workspaces / Pool / Session / Audit / Config），支持策略矩阵、预览、乐观锁保存（`If-Match`）、审计与只读解释；面板失败仅丢 UI，不影响网关策略。`.tg-root` 为独立纵向滚动容器（适配宿主固定视口高度，长内容不被裁切）；工具池/审计统一客户端分页（默认 20 条/页，可选 20/50/100，页码窗口 + 首末页 + 摘要，搜索/筛选/改页大小自动回第 1 页）；表格最小宽度 720px，窄屏在容器内横向滚动且可聚焦，长详情换行并保留 `title` 全文；总览五卡片快捷入口、工具池↔审计按工具预筛选、会话/工作空间互跳与无会话一键绑定。样式经宿主 `ModuleLoader meta.stylesheets` 安装并只使用官方语义 token（明暗主题自适应、0.5px 中性描边、hover 媒体守卫、减动效与移动端触控尺寸）；语言切换即时重渲染；插件管理页展示 `locale/en.json`、`locale/zh.json` 与 36×36 透明底 `icon.svg`。
 - **安全边界**：HTTP 桥仅本机回环 + 同源 + 桌面标记校验（加密 socket 默认端口感知与严格 JSON Content-Type）；写路由令牌桶限流；请求体上限、超时、统一错误码信封与可选字段路径 `errors`；`bridge.enabled=false` 热禁用即时 503；工作空间存储 1 MiB/128 档案硬上限、`lstat` 拒绝符号链接与非普通文件、POSIX `0700/0600` 权限；GET 304 在途缓存失效时无条件重取（v1.11）；词表超量/非法键/控制字符拒绝（v1.12）；配置/工作空间热更新保留有效视图、`frozenView` 延迟放宽与每步重算超预算（v1.13）；隐藏调用统一返回结构化 `ToolErrorInfo`（`name=GatewayHiddenToolError` + `code`），宿主事件监听器全量防抛（v1.14）。
+
+## v1.24 去硬预算与开放准入摘要
+
+v1.24（`feature/DSH-34-open-admission-minimal-injection`，`API_VERSION` 升至 `1.24.0`）依据文档 20 落地“最小初始注入 + 开放准入 + 需求驱动自动放行”，修复 310 工具 `cordis` 会话 11 槽位占满后 `BLOCKED_BY_MAX_ACTIVE` 死锁、宿主豁免工具误判 `PRESET_SCOPE_BLOCKED`、恢复会话首请求泄漏全量工具三类事故；`engines.dsh` 仍为 `>=0.2.3-alpha.2` 且不设上界，新增宿主调用全部可选只读、fail-soft。
+
+- **开放准入（默认）**：`admissionPolicy: 'open' | 'legacy-cap'`；`open` 下 `Eligible(x) ⇒ activate(x)` 成功/幂等，无 `BLOCKED_BY_MAX_ACTIVE` / `BLOCKED_BY_TOKEN_BUDGET`；`effectiveToolBudget`/`effectiveTokenBudget` 为 0、`overBudget=false`、`budgetEnforced=false`；`legacy-cap` 保留旧硬上限语义供兼容回归。
+- **最小官方只读核心**：依据宿主插件目录 `origin === 'official'` 动态识别官方工具，按 read/file/search/media 角色去重选最多 4 个只读核心，排除 write/shell/destructive/web/agent 等标签；不内置静态工具名表，不注入第三方 search/web/read 兜底。
+- **需求驱动反馈与释放**：反馈队列上限 64，隐藏调用下一步精确放行精确工具而不扩展同标签/同插件；`gateway_tools deactivate` 释放本会话槽位（内部入口 `INTERNAL_PROTECTED`，释放后本会话不自动回填，显式 `activate` 可撤销）；`activate` 单次支持最多 2000 项。
+- **宿主豁免与首步预置**：`refreshHostExemptNames` 直接采集宿主仍可见的 own/include 工具（含未入池的 `cua_run_code`）；`open` 会话在 `agent/created` 后与首步前提前 restrict，预置 `base ∪ pinnedEff ∪ internalNames` 并排除 `deactivated`，修复恢复会话首请求 313 工具泄漏。
+- **契约与界面**：状态新增 `admissionPolicy`、`budgetEnforced`、`modelVisibleCount`、`hostExemptVisibleCount/Names`、`activationSources{base,manual,feedback}`；总览页新增准入徽标、开放准入观测模式与激活来源，会话页新增“模型可见与宿主豁免”卡片，配置页新增 `admissionPolicy` 选择并折叠兼容预算字段；文档 20 转为实现基线并同步至 29 篇文档。
+- **测试与文档**：新增 `test/v124.test.ts` 14 条覆盖 T-1～T-10 与策略不变量；全量 21 个测试文件 253 条通过。
 
 ## v1.23 预设作用域闭环与 PTC 直通摘要
 

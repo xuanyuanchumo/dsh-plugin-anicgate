@@ -4,7 +4,7 @@
  *
  * Compares real isolated DSH web profiles:
  *   baseline      = plugin NOT installed
- *   progressive   = plugin installed with v1.20 default config (progressive)
+ *   progressive   = plugin installed with v1.24 default config (progressive + open admission)
  *   pass-through  = plugin installed with explicit unmanagedPolicy: pass-through (control)
  *
  * Every arm loads eval/probe-plugin (deterministic fake LLM adapter + synthetic

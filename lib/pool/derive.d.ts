@@ -81,6 +81,8 @@ export interface AutoBaseCandidate {
     availability?: {
         available: boolean;
     } | null;
+    /** v1.24：宿主官方插件工具（动态目录来源；仅官方核心参与最小初始注入）。 */
+    official?: boolean;
 }
 export declare function pickAutoBase(all: readonly AutoBaseCandidate[], progressive: boolean, enabled: boolean): string[];
 /** v1.22：预设作用域内找不到 read/file 核心时，允许自动常驻的只读网络/检索工具上限。 */
@@ -93,3 +95,15 @@ export declare const AUTO_BASE_PRESET_FALLBACK_MAX = 3;
  * 3. 仍无合格候选则返回空（由内部入口 gateway_tools 承担发现，不注入作用域外工具）。
  */
 export declare function pickPresetAutoBase(all: readonly AutoBaseCandidate[], universe: ReadonlySet<string>, progressive: boolean, enabled: boolean): string[];
+/** v1.24：开放准入下的最小官方核心注入上限（read / 文件检索 / 图片读取角色覆盖）。 */
+export declare const AUTO_BASE_OPEN_MAX = 4;
+/** v1.24：不允许进入最小初始注入的辅助/执行/网络/知识类标签。 */
+export declare const AUTO_BASE_OPEN_EXCLUDED_TAGS: readonly string[];
+/**
+ * v1.24：开放准入的官方核心最小注入。
+ * - 仅官方来源工具可入选，不维护静态工具名表；
+ * - 按能力角色覆盖去重：read 最多 1、image-read 最多 1、file-search 最多 2；
+ * - 排除写入/执行/网络/知识库/环境/运行时/MCP 等辅助类标签；
+ * - 无合格候选返回空（基础集仅内部入口），不回退第三方搜索/读取工具。
+ */
+export declare function pickOfficialCoreAutoBase(all: readonly AutoBaseCandidate[], universe: ReadonlySet<string> | null, progressive: boolean, enabled: boolean): string[];

@@ -221,10 +221,11 @@ async function main() {
     check(
       'sandbox default policy is progressive with token-savings projections',
       gw?.unmanagedPolicy === 'progressive' &&
+        gw?.admissionPolicy === 'open' &&
         typeof status.json?.data?.pool?.baseTokenEstimate === 'number' &&
         typeof status.json?.data?.pool?.estimatedTokenSaved === 'number' &&
         typeof status.json?.data?.pool?.deferLoading === 'number',
-      `policy=${gw?.unmanagedPolicy} baseTokens=${status.json?.data?.pool?.baseTokenEstimate} saved=${status.json?.data?.pool?.estimatedTokenSaved} defer=${status.json?.data?.pool?.deferLoading}`,
+      `policy=${gw?.unmanagedPolicy} admission=${gw?.admissionPolicy} baseTokens=${status.json?.data?.pool?.baseTokenEstimate} saved=${status.json?.data?.pool?.estimatedTokenSaved} defer=${status.json?.data?.pool?.deferLoading}`,
     )
     check('status carries etag', Boolean(status.headers.get('etag')))
     const status304 = await http(base, 'GET', '/api/tool-gateway/status', {
@@ -383,9 +384,10 @@ async function main() {
     check(
       'GET /config exposes progressive defaults (policy/discovery/autoBase)',
       cfg.json?.data?.config?.unmanagedPolicy === 'progressive' &&
+        cfg.json?.data?.config?.admissionPolicy === 'open' &&
         cfg.json?.data?.config?.discoveryToolEnabled === true &&
         cfg.json?.data?.config?.autoBaseEnabled === true,
-      `policy=${cfg.json?.data?.config?.unmanagedPolicy} discovery=${cfg.json?.data?.config?.discoveryToolEnabled} autoBase=${cfg.json?.data?.config?.autoBaseEnabled}`,
+      `policy=${cfg.json?.data?.config?.unmanagedPolicy} admission=${cfg.json?.data?.config?.admissionPolicy} discovery=${cfg.json?.data?.config?.discoveryToolEnabled} autoBase=${cfg.json?.data?.config?.autoBaseEnabled}`,
     )
     const cfgNoMatch = await http(base, 'PUT', '/api/tool-gateway/config', {
       body: {},

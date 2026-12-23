@@ -23,7 +23,7 @@ import type {
   WorkspaceSummary,
 } from '../contracts.js'
 import { API_VERSION } from '../contracts.js'
-import { normalizeConfig, type Config } from '../config.js'
+import { isOpenAdmission, normalizeConfig, type Config } from '../config.js'
 import { estimateTokens, fingerprint as computeFingerprint } from '../cache/fingerprint.js'
 import type {
   HostCapabilities,
@@ -73,8 +73,10 @@ import { hashKey, sessionHash } from '../workspace/usage.js'
 import { mergeDeferredWorkspaceView } from '../workspace/view.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.23.0'
+const VERSION = '1.24.0'
 const HINT_CAP = 16
+const FEEDBACK_QUEUE_MAX = 64
+const MAX_ACTIVATE_NAMES = 2000
 const PROBE_BASE_MS = 60_000
 const PROBE_MAX_MS = 600_000
 const NON_DENIABLE = new Set(['run_code'])
@@ -715,6 +717,9 @@ export class GatewayCore implements ToolGatewayService {
       entry.state.baseSet = []
       entry.state.activeSet = new Set()
       entry.state.promotedTools = new Set()
+      entry.state.deactivated = new Set()
+      entry.state.manualActivated = new Set()
+      entry.state.feedbackActivated = new Set()
       entry.state.effectiveToolBudget = 0
       entry.state.effectiveTokenBudget = 0
       entry.state.overBudget = false
@@ -744,9 +749,15 @@ export class GatewayCore implements ToolGatewayService {
     if (this.effectiveMode() === 'observe-only' || this.adapterDegraded) return
     for (const entry of this.sessions.list()) {
       const rt = entry.runtime
-      if (!rt.restrictionActive || rt.ptcBypass) continue
+      if (rt.ptcBypass) continue
       const agent = this.agentRefs.get(entry.agentId)
       if (!agent) continue
+      if (!rt.restrictionActive) {
+        // v1.24：恢复/重挂载会话在首个 pre-step 前尚无约束时，宿主工具变化即同步预置最小约束
+        if (isOpenAdmission(this.cfg) && entry.state.steps === 0 && !rt.restrictionActive)
+          this.primeSessionRestriction(entry, agent)
+        continue
+      }
       const key = this.hostUniverseKey(agent, rt.hostExemptNames, rt.seenHostNames)
       if (rt.appliedUniverseKey === key) continue
       const view = this.views.get(entry.agentId) ?? null
@@ -805,6 +816,10 @@ export class GatewayCore implements ToolGatewayService {
     this.attachAgent(entry, agent)
     // v1.22：解析/刷新会话预设 id（旧宿主/测试替身缺解析器时自然为 null）
     this.refreshSessionPreset(entry, agent)
+    // v1.24：open 默认准入下恢复会话/热重载后的首个 pre-step 在决策前先预置最小约束，
+    // 避免首步短暂暴露全量工具（legacy-cap 保留旧路径，由 onAgentCreated/决策后施加）
+    if (isOpenAdmission(this.cfg) && !entry.runtime.restrictionActive && entry.state.steps === 0)
+      this.primeSessionRestriction(entry, agent)
     // 未收到 agent/created（旧宿主或外部构造）时，在首步施加约束前补齐宿主可见快照
     if (entry.runtime.observedHostNames === null) {
       const pre = this.readHostVisibleNames(agent)
@@ -1093,7 +1108,7 @@ export class GatewayCore implements ToolGatewayService {
     entry: SessionEntry,
     agent: AgentLike,
     visible: ReadonlySet<string>,
-    allNames: readonly string[],
+    _allNames: readonly string[],
   ): void {
     const names = this.readHostVisibleNames(agent)
     if (names === null) return
@@ -1102,10 +1117,11 @@ export class GatewayCore implements ToolGatewayService {
       // 实际在作用域中可见的工具（含宿主自有/异步工具）加入预设工作集锚点
       for (const n of names) entry.runtime.presetScopeNames.add(n)
     }
-    const hidden = new Set(allNames.filter((n) => !visible.has(n)))
     const exempt = new Set<string>()
+    // v1.24：直接按「宿主仍可见且不在期望可见集」判定，不要求它已出现在池/作用域快照中；
+    // 修复异步注册或 own/include 工具（如 cua_run_code）可见却被 guard 判 PRESET_SCOPE_BLOCKED。
     for (const n of names) {
-      if (hidden.has(n)) exempt.add(n)
+      if (!visible.has(n)) exempt.add(n)
     }
     entry.runtime.hostExemptNames = exempt
   }
@@ -1166,6 +1182,7 @@ export class GatewayCore implements ToolGatewayService {
       const base = resolveBase(pool, this.cfg, {
         universe: this.sessionUniverseFor(entry),
         promoted: [...entry.state.promotedTools],
+        excluded: entry.state.deactivated,
       }).baseSet
       const canShow = (n: string): boolean => {
         if (entry.state.denied.has(n)) return false
@@ -1174,7 +1191,9 @@ export class GatewayCore implements ToolGatewayService {
         return true
       }
       const visible = new Set<string>()
-      for (const n of dedupe([...base, ...pool.internalNames])) {
+      // 首步预置与 workspaceStep 首步视图同源：base ∪ pinned(w) ∪ 内部入口
+      for (const n of dedupe([...base, ...(view?.pinnedEff ?? []), ...pool.internalNames])) {
+        if (entry.state.deactivated?.has(n) && !pool.internalNames.includes(n)) continue
         if (!canShow(n)) continue
         const rec = pool.byName.get(n)
         if (rec) {
@@ -1384,6 +1403,13 @@ export class GatewayCore implements ToolGatewayService {
     const custom = view !== null && view.mode === 'custom'
     const rec = pool.byName.get(name)
     const passThrough = this.cfg.unmanagedPolicy === 'pass-through'
+    // v1.24：在已施加 restrict 的会话中，guard 前刷新宿主实际可见但网关未纳入的工具，
+    // 将其纳入 hostExemptNames/sessionUniverse，避免 cua_run_code 等 own/include 工具被误判作用域外。
+    if (entry.runtime.restrictionActive) {
+      const agent = this.agentRefs.get(agentId)
+      if (agent)
+        this.refreshHostExemptNames(entry, agent, this.visibleSetOf(state, view, pool), pool.names)
+    }
 
     // v1.23：PTC 投影会话直通，但显式用户禁用与工作空间策略仍需尊重。
     if (entry.runtime.ptcBypass) {
@@ -1456,7 +1482,9 @@ export class GatewayCore implements ToolGatewayService {
       !state.suspended.has(name) &&
       this.cfg.autoUnlock
     const queued =
-      enqueueable && !state.feedbackQueue.includes(name) && state.feedbackQueue.length < 8
+      enqueueable &&
+      !state.feedbackQueue.includes(name) &&
+      state.feedbackQueue.length < FEEDBACK_QUEUE_MAX
     if (queued) state.feedbackQueue.push(name)
     this.metrics.inc('hidden_calls_blocked_total', { code })
     this.auditLog.push({
@@ -1504,6 +1532,8 @@ export class GatewayCore implements ToolGatewayService {
    */
   private recordCallFrequency(entry: SessionEntry, name: string): void {
     if (entry.runtime.ptcBypass) return
+    // v1.24：开放准入没有容量压力，频率晋升常驻不再必要（仅 legacy-cap 保留）
+    if (isOpenAdmission(this.cfg)) return
     if (!this.cfg.dynamicBaseEnabled || !isProgressive(this.cfg)) return
     const pool = this.pool.current()
     if (pool.internalNames.includes(name)) return
@@ -1977,16 +2007,26 @@ export class GatewayCore implements ToolGatewayService {
     if (custom && view && view.denied.has(toolName)) return { ok: false, code: 'GW-E-307' }
     if (entry.state.denied.has(toolName)) return { ok: false, code: 'GW-E-303' }
     if (custom && view && !view.allowed.has(toolName)) return { ok: false, code: 'GW-E-308' }
-    if (entry.state.activeSet.has(toolName))
+    if (entry.state.activeSet.has(toolName)) {
+      if (isOpenAdmission(this.cfg)) {
+        entry.state.manualActivated?.add(toolName)
+        entry.state.deactivated?.delete(toolName)
+      }
       return { ok: true, activeSetSize: entry.state.activeSet.size }
-    if (entry.state.activeSet.size >= this.cfg.maxActiveTools)
-      return { ok: false, code: 'GW-E-401' }
-    const tokens =
-      [...entry.state.activeSet].reduce((s, n) => s + (pool.byName.get(n)?.tokens ?? 0), 0) +
-      (rec.tokens ?? 0)
-    if (tokens > this.cfg.maxActiveTokens) return { ok: false, code: 'GW-E-402' }
+    }
+    if (!isOpenAdmission(this.cfg)) {
+      if (entry.state.activeSet.size >= this.cfg.maxActiveTools)
+        return { ok: false, code: 'GW-E-401' }
+      const tokens =
+        [...entry.state.activeSet].reduce((s, n) => s + (pool.byName.get(n)?.tokens ?? 0), 0) +
+        (rec.tokens ?? 0)
+      if (tokens > this.cfg.maxActiveTokens) return { ok: false, code: 'GW-E-402' }
+    }
     entry.state.activeSet.add(toolName)
     entry.state.suspended.delete(toolName)
+    entry.state.deactivated?.delete(toolName)
+    entry.state.manualActivated?.add(toolName)
+    entry.state.feedbackActivated?.delete(toolName)
     entry.state.feedbackQueue = entry.state.feedbackQueue.filter((n) => n !== toolName)
     this.reapplyAfterManual(entry)
     this.auditLog.push({
@@ -2098,6 +2138,7 @@ export class GatewayCore implements ToolGatewayService {
       resolveBase(pool, this.cfg, {
         universe: this.sessionUniverseFor(entry),
         promoted: [...state.promotedTools],
+        excluded: state.deactivated,
       }).baseSet.includes(toolName) ||
       state.promotedTools.has(toolName) ||
       this.cfg.baseTools.includes(toolName) ||
@@ -2389,8 +2430,11 @@ export class GatewayCore implements ToolGatewayService {
       if (!allowedKeys.has(key)) return invalid(`unknown argument: ${key}`)
     }
     const action = args.action
-    if (typeof action !== 'string' || !['search', 'activate', 'list', 'status'].includes(action))
-      return invalid('action must be one of search, activate, list, status')
+    if (
+      typeof action !== 'string' ||
+      !['search', 'activate', 'deactivate', 'list', 'status'].includes(action)
+    )
+      return invalid('action must be one of search, activate, deactivate, list, status')
     const entry = agentId ? this.sessions.get(agentId) : undefined
     const pool = this.pool.current()
     if (
@@ -2492,6 +2536,10 @@ export class GatewayCore implements ToolGatewayService {
               this.isInSessionUniverse(entry, rec.name),
           ).length
         : pool.all.filter((rec) => rec.registered && !pool.internalNames.includes(rec.name)).length
+      const hostExemptNames = entry
+        ? [...entry.runtime.hostExemptNames].filter((n) => !visible.has(n))
+        : []
+      const modelVisibleCount = new Set([...visible, ...hostExemptNames]).size
       return {
         ok: true,
         action,
@@ -2499,21 +2547,35 @@ export class GatewayCore implements ToolGatewayService {
         total: discoverableTotal,
         activeCount: entry ? entry.state.activeSet.size : 0,
         visibleCount: visible.size,
-        note: 'gateway_tools can search and activate host tools on demand.',
+        modelVisibleCount,
+        hostExemptVisibleCount: hostExemptNames.length,
+        note: 'gateway_tools can search, activate and deactivate host tools on demand.',
       }
     }
 
-    // activate
-    if (args.query !== undefined || args.limit !== undefined)
-      return invalid('activate only accepts action and tools')
-    if (!Array.isArray(args.tools) || args.tools.length < 1 || args.tools.length > 8)
-      return invalid('tools must be an array of 1 to 8 tool names')
-    const names: string[] = []
-    for (const item of args.tools) {
-      if (typeof item !== 'string' || !TOOL_NAME_RE.test(item))
-        return invalid(`each tool name must match ${TOOL_NAME_RE.source}`)
-      names.push(item)
+    const openAdmission = isOpenAdmission(this.cfg)
+    const validateTools = (): string[] | GatewayToolsResult => {
+      if (args.query !== undefined || args.limit !== undefined)
+        return invalid(`${action} only accepts action and tools`)
+      if (
+        !Array.isArray(args.tools) ||
+        args.tools.length < 1 ||
+        args.tools.length > MAX_ACTIVATE_NAMES
+      )
+        return invalid(`tools must be an array of 1 to ${MAX_ACTIVATE_NAMES} tool names`)
+      const names: string[] = []
+      for (const item of args.tools) {
+        if (typeof item !== 'string' || !TOOL_NAME_RE.test(item))
+          return invalid(`each tool name must match ${TOOL_NAME_RE.source}`)
+        names.push(item)
+      }
+      return names
     }
+
+    // activate / deactivate
+    const parsedNames = validateTools()
+    if (!Array.isArray(parsedNames)) return parsedNames
+    const names = parsedNames
     if (!entry) {
       return {
         ok: false,
@@ -2528,11 +2590,99 @@ export class GatewayCore implements ToolGatewayService {
     const view = this.views.get(entry.agentId) ?? null
     const custom = view !== null && view.mode === 'custom'
     const state = entry.state
+    if (action === 'deactivate') {
+      const results: GatewayToolActivationItem[] = []
+      const deactivatedTools: string[] = []
+      for (const rawName of dedupe(names)) {
+        let rec = pool.byName.get(rawName)
+        if (!rec || !rec.registered) {
+          const lower = rawName.toLowerCase()
+          const matches = pool.all.filter((r) => r.registered && r.name.toLowerCase() === lower)
+          if (matches.length === 1) rec = matches[0]
+        }
+        const name = rec?.name ?? rawName
+        const fail = (code: GatewayToolActivationItem['code'], ok = false): void => {
+          results.push({ name, ok, code })
+        }
+        if (
+          pool.internalNames.includes(name) ||
+          name === 'gateway_tools' ||
+          name === 'gateway_status'
+        ) {
+          fail('INTERNAL_PROTECTED')
+          continue
+        }
+        if ((!rec || !rec.registered) && !state.activeSet.has(name) && !state.suspended.has(name)) {
+          fail('NOT_REGISTERED')
+          continue
+        }
+        const wasActive = state.activeSet.has(name) || state.suspended.has(name)
+        if (!wasActive) {
+          fail('ALREADY_INACTIVE', true)
+          continue
+        }
+        state.activeSet.delete(name)
+        state.suspended.delete(name)
+        state.promotedTools.delete(name)
+        state.baseSet = state.baseSet.filter((n) => n !== name)
+        state.feedbackQueue = state.feedbackQueue.filter((n) => n !== name)
+        state.manualActivated?.delete(name)
+        state.feedbackActivated?.delete(name)
+        if (!state.deactivated) state.deactivated = new Set()
+        state.deactivated.add(name)
+        deactivatedTools.push(name)
+        results.push({ name, ok: true, code: 'DEACTIVATED' })
+      }
+      if (deactivatedTools.length > 0) this.reapplyAfterManual(entry)
+      const resultKind =
+        deactivatedTools.length === results.length
+          ? 'ok'
+          : deactivatedTools.length > 0
+            ? 'partial'
+            : 'refused'
+      this.metrics.inc('discovery_deactivate_total', { result: resultKind })
+      this.auditLog.push({
+        kind: 'discovery_deactivate',
+        actor: 'policy',
+        workspace: view?.index ?? undefined,
+        detail: {
+          requested: results.length,
+          deactivated: deactivatedTools.length,
+          refused: results.length - deactivatedTools.length,
+          result: resultKind,
+          ...(deactivatedTools.length > 0
+            ? { tools: deactivatedTools.join(',').slice(0, 120) }
+            : {}),
+        },
+      })
+      return {
+        ok: true,
+        action,
+        policy: this.cfg.unmanagedPolicy,
+        results,
+        activeCount: state.activeSet.size,
+        note:
+          deactivatedTools.length > 0
+            ? 'Deactivated tools stay out of this session until explicitly activated again.'
+            : 'No tools were deactivated; see per-tool codes.',
+      }
+    }
     const visible = this.visibleSetOf(state, view, pool)
-    let tokensNow = 0
-    for (const n of state.activeSet) tokensNow += pool.byName.get(n)?.tokens ?? 0
     const results: GatewayToolActivationItem[] = []
     const activated: string[] = []
+    const legacyBudget =
+      !openAdmission &&
+      state.steps > 0 &&
+      state.effectiveToolBudget > 0 &&
+      state.effectiveTokenBudget > 0
+        ? { tools: state.effectiveToolBudget, tokens: state.effectiveTokenBudget }
+        : !openAdmission
+          ? computeEffectiveBudget({ cfg: this.cfg, pool, baseSet: state.baseSet, ptc: false })
+          : null
+    let tokensNow =
+      legacyBudget === null
+        ? 0
+        : [...state.activeSet].reduce((sum, n) => sum + (pool.byName.get(n)?.tokens ?? 0), 0)
     for (const rawName of dedupe(names)) {
       let rec = pool.byName.get(rawName)
       if (!rec || !rec.registered) {
@@ -2584,20 +2734,21 @@ export class GatewayCore implements ToolGatewayService {
         fail('MANUAL_ONLY')
         continue
       }
-      const budget =
-        state.steps > 0 && state.effectiveToolBudget > 0 && state.effectiveTokenBudget > 0
-          ? { tools: state.effectiveToolBudget, tokens: state.effectiveTokenBudget }
-          : computeEffectiveBudget({ cfg: this.cfg, pool, baseSet: state.baseSet, ptc: false })
-      if (state.activeSet.size >= budget.tools) {
-        fail('BLOCKED_BY_MAX_ACTIVE')
-        continue
-      }
-      if (tokensNow + (rec.tokens ?? 0) > budget.tokens) {
-        fail('BLOCKED_BY_TOKEN_BUDGET')
-        continue
+      if (legacyBudget !== null) {
+        if (state.activeSet.size >= legacyBudget.tools) {
+          fail('BLOCKED_BY_MAX_ACTIVE')
+          continue
+        }
+        if (tokensNow + (rec.tokens ?? 0) > legacyBudget.tokens) {
+          fail('BLOCKED_BY_TOKEN_BUDGET')
+          continue
+        }
       }
       state.activeSet.add(rec.name)
       state.suspended.delete(rec.name)
+      state.deactivated?.delete(rec.name)
+      state.manualActivated?.add(rec.name)
+      state.feedbackActivated?.delete(rec.name)
       state.feedbackQueue = state.feedbackQueue.filter((n) => n !== rec!.name)
       tokensNow += rec.tokens ?? 0
       activated.push(rec.name)
@@ -2682,6 +2833,7 @@ export class GatewayCore implements ToolGatewayService {
         enabled: this.cfg.enabled,
         mode: this.cfg.mode,
         unmanagedPolicy: this.cfg.unmanagedPolicy,
+        admissionPolicy: isOpenAdmission(this.cfg) ? 'open' : 'legacy-cap',
         effectiveMode: this.effectiveMode(),
         degraded: adapterDegradedActive || wsDegraded,
         ...(degradedReason ? { degradedReason } : {}),
@@ -2760,11 +2912,28 @@ export class GatewayCore implements ToolGatewayService {
         universe === null
           ? undefined
           : [...universe].filter((n) => !pool.internalNames.includes(n)).length
-      const budget = ptcBypass
-        ? { tools: 0, tokens: 0 }
-        : st.effectiveToolBudget > 0 && st.effectiveTokenBudget > 0
-          ? { tools: st.effectiveToolBudget, tokens: st.effectiveTokenBudget }
-          : computeEffectiveBudget({ cfg: this.cfg, pool, baseSet: st.baseSet, ptc: false })
+      const openAdmission = isOpenAdmission(this.cfg)
+      const budget =
+        ptcBypass || openAdmission
+          ? { tools: 0, tokens: 0 }
+          : st.effectiveToolBudget > 0 && st.effectiveTokenBudget > 0
+            ? { tools: st.effectiveToolBudget, tokens: st.effectiveTokenBudget }
+            : computeEffectiveBudget({ cfg: this.cfg, pool, baseSet: st.baseSet, ptc: false })
+      const hostExemptRaw = sessionEntry.runtime.restrictionActive
+        ? [...sessionEntry.runtime.hostExemptNames].filter((n) => !visibleSet.has(n)).sort(cmpStr)
+        : []
+      const hostExemptVisibleNames = hostExemptRaw.slice(0, 64)
+      const modelVisibleCount = new Set([...visibleSet, ...hostExemptRaw]).size
+      const manualSet = st.manualActivated ?? new Set<string>()
+      const feedbackSet = st.feedbackActivated ?? new Set<string>()
+      let sourceBase = 0
+      let sourceManual = 0
+      let sourceFeedback = 0
+      for (const n of st.activeSet) {
+        if (feedbackSet.has(n)) sourceFeedback += 1
+        else if (manualSet.has(n)) sourceManual += 1
+        else sourceBase += 1
+      }
       const session: NonNullable<GatewayStatus['session']> = {
         index: sessionEntry.index,
         baseSet: [...st.baseSet],
@@ -2774,18 +2943,28 @@ export class GatewayCore implements ToolGatewayService {
         promotedTools: [...st.promotedTools].sort(),
         budgetTools: budget.tools,
         budgetTokens: budget.tokens,
-        budgetDynamic: !ptcBypass && this.cfg.dynamicBudgetEnabled,
+        budgetDynamic: !ptcBypass && !openAdmission && this.cfg.dynamicBudgetEnabled,
+        admissionPolicy: openAdmission ? 'open' : 'legacy-cap',
+        budgetEnforced: !openAdmission,
         ...(sessionEntry.runtime.presetId ? { presetId: sessionEntry.runtime.presetId } : {}),
         ...(presetToolCount !== undefined ? { presetToolCount } : {}),
         ...(ptcBypass ? { ptcBypass: true } : {}),
         // v1.11：以最近一步按有效预算（含 PTC 放宽）算出的结果为准，避免视图名义预算造成状态口径冲突
-        overBudget: st.overBudget,
+        overBudget: openAdmission ? false : st.overBudget,
         fingerprint: st.appliedFingerprint ?? '',
         cacheHitStreak: st.cacheHitStreak,
         fingerprintChanges: st.fingerprintChanges,
         cooldownRemaining: st.cooldownRemaining,
         tokenEstimate,
         visibleCount: visibleSet.size,
+        modelVisibleCount,
+        hostExemptVisibleCount: hostExemptRaw.length,
+        ...(hostExemptVisibleNames.length > 0 ? { hostExemptVisibleNames } : {}),
+        activationSources: {
+          base: sourceBase,
+          manual: sourceManual,
+          feedback: sourceFeedback,
+        },
         visibleTokens,
         tokenSavedRatio,
         steps: st.steps,
@@ -2838,6 +3017,7 @@ export class GatewayCore implements ToolGatewayService {
         : resolveBase(pool, this.cfg, {
             universe: entry ? this.sessionUniverseFor(entry) : null,
             promoted: entry ? [...entry.state.promotedTools] : [],
+            excluded: entry?.state.deactivated,
           }).baseSet,
     )
     const progressive = isProgressive(this.cfg)
@@ -2884,6 +3064,15 @@ export class GatewayCore implements ToolGatewayService {
   setHostPluginCatalog(catalog: HostPluginCatalog | null | undefined): void {
     if (this.disposed) return
     this.hostPluginCatalog = sanitizeHostPluginCatalog(catalog)
+    // v1.24：官方来源标记来自动态插件目录（不维护静态工具/插件名单）
+    const officialPlugins = new Set<string>()
+    for (const record of this.hostPluginCatalog.plugins) {
+      if (record.origin === 'official') {
+        if (typeof record.pluginId === 'string' && record.pluginId.length > 0)
+          officialPlugins.add(record.pluginId)
+      }
+    }
+    this.pool.setOfficialPlugins(officialPlugins)
   }
 
   /** 面板工具池插件目录：宿主已安装插件元数据 + 当前工具池分组计数（v1.19）。 */

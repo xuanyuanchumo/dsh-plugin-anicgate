@@ -121,7 +121,7 @@ function setup(
   tmpDirs.push(home)
   const presetRef = { id: opts.presetId === undefined ? 'minimal' : opts.presetId }
   const core = new GatewayCore({
-    config: { workspace: { enabled: false }, ...config },
+    config: { workspace: { enabled: false }, admissionPolicy: 'legacy-cap', ...config },
     env: { DSH_HOME: home } as NodeJS.ProcessEnv,
     capabilities: CAPS,
     toolsSource: () => opts.defs ?? DEFS,
@@ -154,6 +154,7 @@ afterEach(() => {
 describe('v1.23 preset scope closure', () => {
   it('enforces preset universe across active reconciliation, feedback queue and keyword auto-unlock', () => {
     const cfg = normalizeConfig({
+      admissionPolicy: 'legacy-cap',
       unmanagedPolicy: 'progressive',
       workspace: { enabled: false },
       dynamicBudgetEnabled: false,

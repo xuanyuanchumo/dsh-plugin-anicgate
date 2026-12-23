@@ -23,6 +23,8 @@ export interface Config {
     mode: AdapterMode;
     failMode: 'open' | 'closed';
     unmanagedPolicy: UnmanagedPolicy;
+    /** v1.24：准入策略；open 为默认（激活不受工具数/token 限制），legacy-cap 显式恢复旧硬上限。 */
+    admissionPolicy?: 'open' | 'legacy-cap';
     /** v1.20：progressive 模式下启用轻量发现/激活入口工具 gateway_tools。 */
     discoveryToolEnabled: boolean;
     /** v1.20：progressive 模式下当无显式 base 与 hint base 时自动常驻只读发现类核心工具。 */
@@ -72,6 +74,8 @@ export interface Config {
 /** 内置中英同义词表（标签 → 同义词；每项最多 16 词；用于动态推断未纳管工具与消息打分）。 */
 export declare const DEFAULT_SYNONYMS: Readonly<Record<string, readonly string[]>>;
 export declare const DEFAULT_CONFIG: Config;
+/** v1.24：默认开放准入；仅显式 legacy-cap 保留旧硬上限语义。 */
+export declare function isOpenAdmission(cfg: Pick<Config, 'admissionPolicy'>): boolean;
 export interface ConfigResult {
     ok: boolean;
     config: Config;

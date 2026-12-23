@@ -252,6 +252,8 @@ export interface GatewayStatus {
         mode: AdapterMode;
         /** v1.20：未纳管工具治理策略（progressive 默认按需披露全部宿主工具）。 */
         unmanagedPolicy?: UnmanagedPolicy;
+        /** v1.24：准入策略（open 默认无数量/token 硬上限；legacy-cap 为显式兼容模式）。 */
+        admissionPolicy?: 'open' | 'legacy-cap';
         /** v1.9：实际执行模式（dispatch-proxy 为 v2.0 预留，当前回退为 scope-restrict）。 */
         effectiveMode?: 'scope-restrict' | 'observe-only';
         degraded: boolean;
@@ -335,6 +337,22 @@ export interface GatewayStatus {
         tokenEstimate: number;
         /** v1.20：本会话实际可见工具数（含内部工具与 pass-through 未纳管）。 */
         visibleCount?: number;
+        /** v1.24：模型实际可见工具数（visibleCount + 宿主强制可见豁免工具；用于核对请求头工具数）。 */
+        modelVisibleCount?: number;
+        /** v1.24：宿主强制可见但不在网关活跃集的豁免工具数（如 CUA own/include 工具）。 */
+        hostExemptVisibleCount?: number;
+        /** v1.24：宿主强制可见豁免工具名（最多 64 个，供面板与诊断）。 */
+        hostExemptVisibleNames?: string[];
+        /** v1.24：按需激活来源计数（显式 activate / 隐藏调用反馈 / 基础集）。 */
+        activationSources?: {
+            base: number;
+            manual: number;
+            feedback: number;
+        };
+        /** v1.24：本会话准入策略（open 时 budgetTools/budgetTokens 仅作观测参考）。 */
+        admissionPolicy?: 'open' | 'legacy-cap';
+        /** v1.24：预算是否强制执行（open=false，legacy-cap=true）。 */
+        budgetEnforced?: boolean;
         /** v1.20：本会话实际可见工具定义的 token 估算。 */
         visibleTokens?: number;
         /** v1.20：相对全量工具定义的 token 节省比例（0..1）。 */
@@ -345,10 +363,10 @@ export interface GatewayStatus {
         presetToolCount?: number;
         /** v1.22：调用频率晋升的动态常驻工具（已进入 baseSet）。 */
         promotedTools?: string[];
-        /** v1.22：本步生效的动态预算（工具数 / Token，受静态上限约束，含 PTC 放宽）。 */
+        /** v1.22：本步生效的动态预算（工具数 / Token，受静态上限约束，含 PTC 放宽；open 模式下仅作观测参考）。 */
         budgetTools?: number;
         budgetTokens?: number;
-        /** v1.22：预算是否由动态模型计算（false 表示固定静态上限）。 */
+        /** v1.22：预算是否由动态模型计算（false 表示固定静态上限或 open 观测参考）。 */
         budgetDynamic?: boolean;
         /** v1.23：PTC 投影会话直通模式（不施加 restrict/guard；状态供面板解释）。 */
         ptcBypass?: boolean;
@@ -434,7 +452,11 @@ export interface GatewayToolSearchItem {
 export interface GatewayToolActivationItem {
     name: string;
     ok: boolean;
-    code: 'ACTIVATED' | 'ALREADY_ACTIVE' | 'NOT_REGISTERED' | 'UNAVAILABLE' | 'USER_DENIED' | 'WORKSPACE_DENIED' | 'WORKSPACE_SCOPE_BLOCKED' | 'MANUAL_ONLY' | 'SUSPENDED' | 'UNMANAGED' | 'BLOCKED_BY_MAX_ACTIVE' | 'BLOCKED_BY_TOKEN_BUDGET'
+    code: 'ACTIVATED' | 'ALREADY_ACTIVE'
+    /** v1.24：显式释放成功 / 工具原本未激活。 */
+     | 'DEACTIVATED' | 'ALREADY_INACTIVE'
+    /** v1.24：内部入口工具（gateway_tools/gateway_status）不可释放。 */
+     | 'INTERNAL_PROTECTED' | 'NOT_REGISTERED' | 'UNAVAILABLE' | 'USER_DENIED' | 'WORKSPACE_DENIED' | 'WORKSPACE_SCOPE_BLOCKED' | 'MANUAL_ONLY' | 'SUSPENDED' | 'UNMANAGED' | 'BLOCKED_BY_MAX_ACTIVE' | 'BLOCKED_BY_TOKEN_BUDGET'
     /** v1.22：工具不在当前会话 Preset 的真实可见作用域内（激活无意义）。 */
      | 'PRESET_SCOPE_BLOCKED';
     queued?: boolean;
@@ -451,7 +473,9 @@ export interface GatewayToolsResult {
     total?: number;
     activeCount?: number;
     visibleCount?: number;
-    /** v1.20：total 表示命中/可发现总数；超过 limit 时 truncated=true。 */
+    modelVisibleCount?: number;
+    hostExemptVisibleCount?: number;
+    /** v1.24：total 表示命中/可发现总数；超过 limit 时 truncated=true。 */
     truncated?: boolean;
     results?: GatewayToolActivationItem[];
     note?: string;
@@ -593,5 +617,5 @@ export interface ToolGatewayService {
         ifMatch: number;
     }): ConfigUpdateResult;
 }
-export declare const API_VERSION = "1.23.0";
+export declare const API_VERSION = "1.24.0";
 export declare const CONTRACTS_SCHEMA_VERSION: 1;

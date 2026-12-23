@@ -27,6 +27,8 @@ export interface Config {
   mode: AdapterMode
   failMode: 'open' | 'closed'
   unmanagedPolicy: UnmanagedPolicy
+  /** v1.24：准入策略；open 为默认（激活不受工具数/token 限制），legacy-cap 显式恢复旧硬上限。 */
+  admissionPolicy?: 'open' | 'legacy-cap'
   /** v1.20：progressive 模式下启用轻量发现/激活入口工具 gateway_tools。 */
   discoveryToolEnabled: boolean
   /** v1.20：progressive 模式下当无显式 base 与 hint base 时自动常驻只读发现类核心工具。 */
@@ -328,6 +330,7 @@ export const DEFAULT_CONFIG: Config = {
   mode: 'scope-restrict',
   failMode: 'open',
   unmanagedPolicy: 'progressive',
+  admissionPolicy: 'open',
   discoveryToolEnabled: true,
   autoBaseEnabled: true,
   presetAwareEnabled: true,
@@ -360,6 +363,11 @@ export const DEFAULT_CONFIG: Config = {
   statusToolEnabled: false,
   workspace: DEFAULT_WORKSPACE,
   bridge: DEFAULT_BRIDGE_CONFIG,
+}
+
+/** v1.24：默认开放准入；仅显式 legacy-cap 保留旧硬上限语义。 */
+export function isOpenAdmission(cfg: Pick<Config, 'admissionPolicy'>): boolean {
+  return cfg.admissionPolicy !== 'legacy-cap'
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -774,6 +782,7 @@ export function normalizeConfig(input: unknown, fallback: Config = DEFAULT_CONFI
       'mode',
       'failMode',
       'unmanagedPolicy',
+      'admissionPolicy',
       'discoveryToolEnabled',
       'autoBaseEnabled',
       'presetAwareEnabled',
@@ -895,6 +904,13 @@ export function normalizeConfig(input: unknown, fallback: Config = DEFAULT_CONFI
       fallback.unmanagedPolicy,
       ['progressive', 'pass-through', 'deny'],
       'config.unmanagedPolicy',
+      errors,
+    ),
+    admissionPolicy: pickEnum<'open' | 'legacy-cap'>(
+      input.admissionPolicy,
+      fallback.admissionPolicy === 'legacy-cap' ? 'legacy-cap' : 'open',
+      ['open', 'legacy-cap'],
+      'config.admissionPolicy',
       errors,
     ),
     discoveryToolEnabled: pickBool(
