@@ -53,13 +53,13 @@ function SessionPageImpl(props: {
           ? h(
               Badge,
               { key: 'preset', kind: 'info', title: s.presetId },
-              t('gateway.session.preset', {
+              t(s.ptcBypass ? 'gateway.session.presetBypass' : 'gateway.session.preset', {
                 preset: s.presetId,
                 count: s.presetToolCount ?? '—',
               }),
             )
           : null,
-        typeof s.budgetTools === 'number'
+        !s.ptcBypass && typeof s.budgetTools === 'number'
           ? h(
               Badge,
               { key: 'budget', kind: 'muted' },
@@ -70,6 +70,13 @@ function SessionPageImpl(props: {
                   tokens: s.budgetTokens ?? 0,
                 },
               ),
+            )
+          : null,
+        s.ptcBypass
+          ? h(
+              Badge,
+              { key: 'ptcBypass', kind: 'warning', title: t('gateway.session.ptcBypassNote') },
+              t('gateway.session.ptcBypass'),
             )
           : null,
         h(
@@ -137,7 +144,9 @@ function SessionPageImpl(props: {
       h(
         Card,
         { title: t('gateway.session.promotedTools') },
-        h('div', { className: 'tg-chips' }, nameList(promoted)),
+        s.ptcBypass
+          ? h('p', { className: 'tg-muted' }, t('gateway.session.ptcBypassNote'))
+          : h('div', { className: 'tg-chips' }, nameList(promoted)),
       ),
       h(
         Card,

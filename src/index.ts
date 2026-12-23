@@ -137,7 +137,12 @@ export function apply(ctx: Context, config: Config): void {
       ? (host.get('tools', false) as ToolsScopeFace | undefined)
       : undefined)
   const capabilities = detectCapabilities({ tools, on: host.on, get: host.get })
-  const agentPresets = resolveAgentPresets(host)
+  let agentPresets = resolveAgentPresets(host)
+  // v1.23：agentPresets 服务可能晚于网关就绪或在热重载后替换；解析与采集时动态重新探测。
+  const getAgentPresets = () => {
+    if (!agentPresets) agentPresets = resolveAgentPresets(host)
+    return agentPresets
+  }
   const ownership = resolveHostOwnershipSources(host)
   const workspaceSource = createHostWorkspaceSource(host)
   const normalized = normalizeConfig(rawConfig ?? {}, DEFAULT_CONFIG)
@@ -160,7 +165,7 @@ export function apply(ctx: Context, config: Config): void {
     toolsSource: () => cachedDefs,
     hostOn: typeof host.on === 'function' ? host.on.bind(ctx) : undefined,
     hostWorkspaces: workspaceSource,
-    resolvePresetId: (agent) => resolveAgentPresetId(agentPresets, agent),
+    resolvePresetId: (agent) => resolveAgentPresetId(getAgentPresets(), agent),
     onAudit: (event) => {
       try {
         if (host.logger?.info && event.kind !== 'active_set_changed')
@@ -223,7 +228,7 @@ export function apply(ctx: Context, config: Config): void {
         : null
       const res = await collectHostToolDefs({
         tools,
-        agentPresets,
+        agentPresets: getAgentPresets(),
         agents: () => [...liveAgents.values()],
         ownership,
         catalog: catalogHints,
@@ -288,6 +293,7 @@ export function apply(ctx: Context, config: Config): void {
     }
     onCatalogServiceReady('pluginInventory')
     onCatalogServiceReady('pluginManager')
+    onCatalogServiceReady('agentPresets')
     if (typeof host.on === 'function') {
       const on = host.on.bind(host)
       const onSafe = (event: string, listener: (...args: never[]) => unknown): void => {

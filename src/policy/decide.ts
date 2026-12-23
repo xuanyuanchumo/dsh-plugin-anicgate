@@ -60,6 +60,10 @@ export function decideStep(input: DecideInput): Decision {
   const reasons: Reason[] = []
   const blocked: Blocked[] = []
   const warnings: string[] = []
+  // v1.23：预设作用域全链路生效（seed / active 对账 / 反馈队列 / 候选打分 / 自动解锁）。
+  const universe = ctx.presetUniverse ?? null
+  const internal = new Set(pool.internalNames)
+  const inUniverse = (n: string): boolean => universe === null || universe.has(n) || internal.has(n)
 
   // [1] base resolve (session_init / needBaseResolve / pool.version 变化)
   const needResolve =
@@ -127,6 +131,7 @@ export function decideStep(input: DecideInput): Decision {
   // [2] seed union: pinned(w) ∪ base，受 denied/scope/可用性约束
   for (const n of dedupe([...pinned, ...baseSet])) {
     if (denied.has(n)) continue
+    if (!inUniverse(n)) continue
     const rec = pool.byName.get(n)
     if (!rec || !rec.registered) continue
     // v1.8 U-01：deny 模式下未纳管工具不得进入 seed（避免 [2] 加入 / [3] 移除的每步抖动）
@@ -215,6 +220,12 @@ export function decideStep(input: DecideInput): Decision {
       active.delete(n)
       structuralChanged = true
       reasons.push({ type: 'workspace_reconcile', tool: n })
+      continue
+    }
+    if (!inUniverse(n)) {
+      active.delete(n)
+      structuralChanged = true
+      reasons.push({ type: 'preset_reconcile', tool: n })
     }
   }
   // v1.8 P-08：custom 模式下将不在范围 E(w)=allowed 内的挂起项移出
@@ -256,6 +267,10 @@ export function decideStep(input: DecideInput): Decision {
     }
     if (allowed !== null && !allowed.has(n)) {
       blocked.push({ name: n, code: 'WORKSPACE_SCOPE_BLOCKED' })
+      continue
+    }
+    if (!inUniverse(n)) {
+      blocked.push({ name: n, code: 'PRESET_SCOPE_BLOCKED' })
       continue
     }
     if (!isGovernedUnmanaged(rec, cfg)) {
@@ -303,6 +318,7 @@ export function decideStep(input: DecideInput): Decision {
       active,
       suspended,
       workspaceCustom: custom,
+      presetUniverse: universe,
     })
     candidates = scored.candidates
     for (const m of scored.manualOnly) blockManual(m)

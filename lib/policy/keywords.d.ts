@@ -13,6 +13,8 @@ export interface ScoreOptions {
     active: ReadonlySet<string>;
     suspended: ReadonlySet<string>;
     workspaceCustom: boolean;
+    /** v1.23：会话预设作用域；提供时作用域外工具不参与候选评分/解锁/阻塞提示。 */
+    presetUniverse?: ReadonlySet<string> | null;
 }
 export interface ScoreResult {
     candidates: Candidate[];

@@ -63,7 +63,7 @@ export declare function extractMessageText(messages: unknown): {
  * 不依赖 Cordis 运行时（index.ts 负责事件接入），可脱离宿主在测试中驱动。
  */
 export declare class GatewayCore implements ToolGatewayService {
-    readonly apiVersion = "1.22.0";
+    readonly apiVersion = "1.23.0";
     private cfg;
     readonly auditLog: AuditLog;
     readonly metrics: Metrics;
@@ -155,13 +155,21 @@ export declare class GatewayCore implements ToolGatewayService {
     private presetAwareActive;
     /** v1.22：解析并更新会话预设 id；返回是否发生变化。 */
     private refreshSessionPreset;
+    /** v1.23：进入 PTC 直通状态（只记一次指标与审计，幂等）。 */
+    private markPtcBypass;
     /** v1.22：记录首次 restrict 前 Agent 真实可见工具（预设感知工作集锚点）。 */
     private captureSessionUniverse;
+    /**
+     * v1.23：判定会话是否为 PTC 投影（预设专属工具仅 `run_code` 程序入口）。
+     * 只统计预设专属工具（排除内部入口、根作用域与宿主豁免工具），避免真实宿主同时存在的
+     * `team_task_*` 根工具导致投影误判；优先使用宿主采集的预设映射，缺失时回退到预快照。
+     */
+    private isPtcProjection;
     /**
      * v1.22：计算会话预设真实作用域（供 resolveBase / 发现过滤 / 状态投影）。
      * 返回 null 表示不做预设过滤：
      * - 功能未启用或宿主未提供预设信息；
-     * - PTC root 投影（作用域仅暴露程序入口 `run_code`，底层原生工具经程序绑定，沿用池全集以免误隐藏）。
+     * - PTC 投影（见 isPtcProjection；v1.23 起同时进入直通模式，不施加 restrict/guard）。
      * 返回空集合表示预设确实没有任何用户工具（如未配置搜索的 chat），内部入口仍由 resolveBase 保留。
      */
     private sessionUniverseFor;

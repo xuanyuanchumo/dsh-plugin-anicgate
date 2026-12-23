@@ -71,6 +71,8 @@ export interface ScoreOptions {
   active: ReadonlySet<string>
   suspended: ReadonlySet<string>
   workspaceCustom: boolean
+  /** v1.23：会话预设作用域；提供时作用域外工具不参与候选评分/解锁/阻塞提示。 */
+  presetUniverse?: ReadonlySet<string> | null
 }
 
 export interface ScoreResult {
@@ -107,6 +109,7 @@ export function scoreCandidates(
     const rec = pool.byName.get(name)!
     if (!rec.registered) continue
     if (rec.availability !== null && !rec.availability.available) continue
+    if (opts.presetUniverse && !opts.presetUniverse.has(name)) continue
     if (opts.active.has(name) || opts.suspended.has(name)) continue
 
     const signals: SignalHit[] = []

@@ -24,7 +24,7 @@ import {
 
 export interface AgentPresetsFace {
   list?: () => Promise<readonly unknown[]>
-  acquireScope?: (id?: string) => Promise<{ key: object } & AsyncDisposable>
+  acquireScope?: (id?: string) => Promise<{ key: unknown } & AsyncDisposable>
   /** v1.22：实时 Agent 绑定的预设 id（dsh-agent-preset-registry#composedPreset）。 */
   composedPreset?: (ctx?: unknown) => string | undefined | null
   /** v1.22：会话日志记录的预设 id（dsh-agent-preset-registry#presetForSession）。 */
@@ -41,6 +41,8 @@ export interface HostToolScopeSources {
   /** v1.19：宿主插件目录提示（含仅存在于 preset/清单中的插件包名）。 */
   catalog?: readonly CatalogOwnerHint[] | null
 }
+
+const MAX_PRESET_SCOPES = 64
 
 export interface CollectedHostTools {
   defs: HostToolDef[]
@@ -189,16 +191,17 @@ export async function collectHostToolDefs(
     }
     if (Array.isArray(rows)) {
       for (const raw of rows) {
+        if (presetCount >= MAX_PRESET_SCOPES) break
         if (!raw || typeof raw !== 'object') continue
         const row = raw as { id?: unknown; broken?: unknown }
-        if (typeof row.id !== 'string' || row.id.length === 0 || typeof row.broken === 'string')
-          continue
+        if (typeof row.id !== 'string' || !PRESET_ID_RE.test(row.id)) continue
+        if (typeof row.broken === 'string') continue
         presetCount += 1
-        let lease: ({ key: object } & AsyncDisposable) | null = null
+        let lease: ({ key: unknown } & AsyncDisposable) | null = null
         try {
           lease = await presets.acquireScope(row.id)
           const key = lease?.key
-          if (key && typeof key === 'object') {
+          if (key !== undefined && key !== null) {
             const scopedDefs = readHostToolScope(tools, key)
             add(scopedDefs)
             presetTools[row.id] = scopedDefs.map((d) => d.name).slice(0, 512)
@@ -334,7 +337,11 @@ export function resolveAgentPresets(host: {
   const usable = (svc: unknown): AgentPresetsFace | null => {
     if (!svc || typeof svc !== 'object') return null
     const face = svc as AgentPresetsFace
-    return typeof face.list === 'function' && typeof face.acquireScope === 'function' ? face : null
+    // v1.23：具备官方作用域采集对（list+acquireScope）或任一预设 id 解析能力即可；仅单边函数视为不可用。
+    const canCollect = typeof face.list === 'function' && typeof face.acquireScope === 'function'
+    const canResolve =
+      typeof face.composedPreset === 'function' || typeof face.presetForSession === 'function'
+    return canCollect || canResolve ? face : null
   }
   // 先走 ctx.get；可选服务直接属性访问在部分 Cordis 版本上可能抛错，单独隔离。
   try {

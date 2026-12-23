@@ -90,6 +90,8 @@ export interface SessionView {
   budgetTools?: number
   budgetTokens?: number
   budgetDynamic?: boolean
+  /** v1.23：PTC 投影会话直通模式。 */
+  ptcBypass?: boolean
   steps: number
   lastChange: null | { step: number; reasons: ReasonItem[]; blocked: BlockedItem[]; at: number }
 }

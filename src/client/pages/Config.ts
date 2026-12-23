@@ -596,6 +596,7 @@ function ConfigPageImpl(props: {
           boolField('discoveryToolEnabled', 'discoveryToolEnabled'),
           boolField('autoBaseEnabled', 'autoBaseEnabled'),
           boolField('presetAwareEnabled', 'presetAwareEnabled'),
+          h('p', { className: 'tg-inline-note' }, t('gateway.config.presetAware.note')),
           numField('maxPoolTools', 'maxPoolTools', L.maxPoolTools.min, L.maxPoolTools.max),
         ),
         h(
@@ -610,6 +611,7 @@ function ConfigPageImpl(props: {
             L.promoteAfterCalls.min,
             L.promoteAfterCalls.max,
           ),
+          h('p', { className: 'tg-inline-note' }, t('gateway.config.dynamicBase.note')),
           h(
             'div',
             { className: 'tg-field', style: { gridColumn: '1 / -1' } },
@@ -693,6 +695,7 @@ function ConfigPageImpl(props: {
             L.dynamicBudgetReserveRatio.max,
             0.05,
           ),
+          h('p', { className: 'tg-inline-note' }, t('gateway.config.dynamicBudget.note')),
         ),
         h(
           Card,

@@ -668,23 +668,55 @@ async function main() {
   for (const record of records) {
     const m = extractMetrics(record)
     const tag = `${record.set}/${record.arm}/run${record.run}`
+    const isPtcProjection =
+      m.exposure.toolNames.length === 1 && m.exposure.toolNames[0] === 'run_code'
     check(`${tag} exposure captured four turns`, m.exposure.requestCount === 4)
     check(
       `${tag} settled tool set stable across turns 3-4`,
       m.exposure.stableAcrossTurns,
       `fp=${m.exposure.fingerprint}`,
     )
-    check(
-      `${tag} adaptive workflow echoed exactly once`,
-      m.adaptive.echoExecuted === 1,
-      `echoExecuted=${m.adaptive.echoExecuted}`,
-    )
+    if (!isPtcProjection) {
+      check(
+        `${tag} adaptive workflow echoed exactly once`,
+        m.adaptive.echoExecuted === 1,
+        `echoExecuted=${m.adaptive.echoExecuted}`,
+      )
+    }
     check(
       `${tag} probe errors empty`,
       m.adaptive.errors.length === 0 && m.guard.errors.length === 0,
       JSON.stringify([...m.adaptive.errors, ...m.guard.errors]),
     )
-    if (record.arm === 'baseline') {
+    if (isPtcProjection) {
+      // PTC presets expose only run_code (program entry); synthetic probe tools stay hidden
+      // behind the host preset scope, so both arms must show identical run_code-only exposure
+      // and the gateway must not inject gateway_tools or clamp run_code away.
+      check(
+        `${tag} ptc projection exposes run_code`,
+        m.exposure.toolNames.includes('run_code') &&
+          m.exposure.toolNamesSettled.includes('run_code'),
+        JSON.stringify(m.exposure.toolNames),
+      )
+      check(
+        `${tag} ptc projection keeps host preset scope only`,
+        !m.exposure.hasEcho &&
+          !m.exposure.hasGatewayTools &&
+          m.exposure.toolNamesSettled.length === 1 &&
+          m.exposure.toolNamesSettled[0] === 'run_code',
+        JSON.stringify(m.exposure.toolNamesSettled),
+      )
+      check(
+        `${tag} ptc probe stays within host preset scope`,
+        m.adaptive.echoExecuted === 0 && m.guard.echoExecuted === 0,
+        `adaptive=${m.adaptive.echoExecuted} guard=${m.guard.echoExecuted}`,
+      )
+      check(
+        `${tag} ptc probe stays bounded`,
+        m.adaptive.requestCount === 1 && m.guard.requestCount >= 1 && m.guard.requestCount <= 2,
+        `adaptive=${m.adaptive.requestCount} guard=${m.guard.requestCount}`,
+      )
+    } else if (record.arm === 'baseline') {
       check(
         `${tag} baseline exposes echo directly`,
         m.exposure.hasEcho && !m.exposure.hasGatewayTools,

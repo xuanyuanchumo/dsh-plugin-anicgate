@@ -20,7 +20,7 @@ import { type CatalogOwnerHint, type HostOwnershipSources } from './plugin-owner
 export interface AgentPresetsFace {
     list?: () => Promise<readonly unknown[]>;
     acquireScope?: (id?: string) => Promise<{
-        key: object;
+        key: unknown;
     } & AsyncDisposable>;
     /** v1.22：实时 Agent 绑定的预设 id（dsh-agent-preset-registry#composedPreset）。 */
     composedPreset?: (ctx?: unknown) => string | undefined | null;

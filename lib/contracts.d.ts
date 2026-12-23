@@ -233,7 +233,7 @@ export interface ToolExplain {
     nextStepHint: string;
 }
 export type AdapterMode = 'scope-restrict' | 'dispatch-proxy' | 'observe-only';
-export type ReasonType = 'session_init' | 'base_union' | 'base_restore' | 'auto_unlock' | 'feedback_unlock' | 'manual_unlock' | 'manual_deny' | 'manual_undeny' | 'suspended_unavailable' | 'tool_unregistered' | 'mode_switched' | 'restore' | 'session_evicted' | 'workspace_seed' | 'workspace_reconcile' | 'workspace_switch' | 'unmanaged_reconcile';
+export type ReasonType = 'session_init' | 'base_union' | 'base_restore' | 'auto_unlock' | 'feedback_unlock' | 'manual_unlock' | 'manual_deny' | 'manual_undeny' | 'suspended_unavailable' | 'tool_unregistered' | 'mode_switched' | 'restore' | 'session_evicted' | 'workspace_seed' | 'workspace_reconcile' | 'workspace_switch' | 'unmanaged_reconcile' | 'preset_reconcile';
 export interface Reason {
     type: ReasonType;
     tool?: string;
@@ -350,6 +350,8 @@ export interface GatewayStatus {
         budgetTokens?: number;
         /** v1.22：预算是否由动态模型计算（false 表示固定静态上限）。 */
         budgetDynamic?: boolean;
+        /** v1.23：PTC 投影会话直通模式（不施加 restrict/guard；状态供面板解释）。 */
+        ptcBypass?: boolean;
         steps: number;
         lastChange: null | {
             step: number;
@@ -591,5 +593,5 @@ export interface ToolGatewayService {
         ifMatch: number;
     }): ConfigUpdateResult;
 }
-export declare const API_VERSION = "1.22.0";
+export declare const API_VERSION = "1.23.0";
 export declare const CONTRACTS_SCHEMA_VERSION: 1;
