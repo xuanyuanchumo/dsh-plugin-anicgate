@@ -125,6 +125,7 @@
         'gateway.overview.ws.hostSynced': '已同步 {count} 个',
         'gateway.overview.ws.hostUnsupported': '宿主未提供',
         'gateway.overview.budget.used': '当前会话估算 {used} / 上限 {max} tokens',
+        'gateway.overview.budget.observing': '估算 {used} tokens（仅观测）',
         'gateway.overview.budget.over': '已超出预算',
         'gateway.overview.budget.noData': '当前未选中会话，无法计算预算占用',
         'gateway.overview.budget.dynamic': '动态预算',
@@ -134,6 +135,13 @@
         'gateway.overview.budget.promoted': '动态常驻 {count} 项',
         'gateway.overview.budget.ptcBypass':
           'PTC 投影直通：保留宿主 run_code 与程序内原生工具绑定，不施加 restrict/guard 裁剪。',
+        'gateway.overview.admission.label': '准入',
+        'gateway.overview.admission.open': '开放准入',
+        'gateway.overview.admission.legacy-cap': '兼容上限',
+        'gateway.overview.sources.base': '基础 {count}',
+        'gateway.overview.sources.manual': '手动 {count}',
+        'gateway.overview.sources.feedback': '反馈 {count}',
+        'gateway.overview.modelVisible': '可见 {count}（豁免 {exempt}）',
         'gateway.overview.feature.presetAware': '预设感知',
         'gateway.overview.feature.dynamicBase': '频率晋升',
         'gateway.overview.feature.dynamicBudget': '动态预算',
@@ -319,6 +327,7 @@
         'gateway.session.dynamicBudget': '动态预算 {tools} 工具 / {tokens} tokens',
         'gateway.session.staticBudget': '固定预算 {tools} 工具 / {tokens} tokens',
         'gateway.session.pinnedSnapshot': '常驻快照（pinnedSnapshot）',
+        'gateway.session.hostExempt': '模型可见与宿主豁免',
         'gateway.session.activeSet': '当前可见（activeSet）',
         'gateway.session.suspended': '挂起（suspended）',
         'gateway.session.denied': '禁用（denied）',
@@ -406,13 +415,15 @@
         'gateway.config.mode.dispatchProxyNote':
           'dispatch-proxy 为 v2.0 预留，当前按 scope-restrict 执行',
         'gateway.config.unmanagedPolicy.progressiveNote':
-          'progressive：未纳管工具也按需披露——自动常驻只读发现核心 + gateway_tools 搜索/激活 + 消息命中推断标签自动解锁。',
+          'progressive：未纳管工具也按需披露——自动常驻官方只读核心 + gateway_tools 搜索/激活/释放 + 隐藏调用反馈精确放行。',
+        'gateway.config.admissionPolicy.note':
+          'open：不限制激活数量，预算仅观测；legacy-cap 兼容旧上限。',
+        'gateway.config.budgetLegacySummary': '兼容预算（仅 legacy-cap 生效）',
         'gateway.config.presetAware.note':
           '预设感知：继承会话 Agent Preset 的真实工具作用域，限制基础集、发现候选与守卫边界；PTC 投影会话自动直通。',
-        'gateway.config.dynamicBase.note':
-          '频率晋升：会话内工具调用达到阈值后在本会话内并入基础集（上限 16 项，仅内存，不写配置）。',
+        'gateway.config.dynamicBase.note': '频率晋升：仅 legacy-cap 生效；open 模式无需容量晋升。',
         'gateway.config.dynamicBudget.note':
-          '动态预算：按当前基础集的工具数与 token 估算保留动态余量，静态 maxActiveTools / maxActiveTokens 始终为硬上限。',
+          '仅 legacy-cap 强制预算上限；open 模式预算为 0 并仅作观测。',
         'gateway.config.warning.restartRequired': '已保存；工作空间存储目录变更需重启宿主后生效',
         'gateway.config.runtimeOnly':
           '当前宿主未提供配置持久化能力：保存仅本次运行生效，重启后将恢复 profile 配置。',
@@ -517,6 +528,7 @@
         'gateway.overview.ws.hostSynced': '{count} synced',
         'gateway.overview.ws.hostUnsupported': 'Not provided',
         'gateway.overview.budget.used': 'Session estimate {used} / limit {max} tokens',
+        'gateway.overview.budget.observing': 'Estimate {used} tokens (observing)',
         'gateway.overview.budget.over': 'Over budget',
         'gateway.overview.budget.noData': 'No session selected; budget usage unavailable',
         'gateway.overview.budget.dynamic': 'Dynamic budget',
@@ -526,6 +538,13 @@
         'gateway.overview.budget.promoted': '{count} dynamic residents',
         'gateway.overview.budget.ptcBypass':
           'PTC projection bypass: keeps host run_code and programmatic native tool bindings intact without restrict/guard pruning.',
+        'gateway.overview.admission.label': 'Admission',
+        'gateway.overview.admission.open': 'Open',
+        'gateway.overview.admission.legacy-cap': 'Legacy cap',
+        'gateway.overview.sources.base': 'Base {count}',
+        'gateway.overview.sources.manual': 'Manual {count}',
+        'gateway.overview.sources.feedback': 'Feedback {count}',
+        'gateway.overview.modelVisible': 'Visible {count} (exempt {exempt})',
         'gateway.overview.feature.presetAware': 'Preset aware',
         'gateway.overview.feature.dynamicBase': 'Frequency promotion',
         'gateway.overview.feature.dynamicBudget': 'Dynamic budget',
@@ -717,6 +736,7 @@
         'gateway.session.dynamicBudget': 'Dynamic budget {tools} tools / {tokens} tokens',
         'gateway.session.staticBudget': 'Static budget {tools} tools / {tokens} tokens',
         'gateway.session.pinnedSnapshot': 'Pinned snapshot',
+        'gateway.session.hostExempt': 'Model visible & host exempt',
         'gateway.session.activeSet': 'Active set',
         'gateway.session.suspended': 'Suspended',
         'gateway.session.denied': 'Denied',
@@ -806,13 +826,16 @@
         'gateway.config.mode.dispatchProxyNote':
           'dispatch-proxy is reserved for v2.0 and currently executes as scope-restrict',
         'gateway.config.unmanagedPolicy.progressiveNote':
-          'progressive: unmanaged host tools are disclosed on demand — auto core base for read-only discovery + gateway_tools search/activate + inferred-tag auto unlock.',
+          'progressive: unmanaged host tools are disclosed on demand — official read-only core base + gateway_tools search/activate/deactivate + exact hidden-call feedback admission.',
+        'gateway.config.admissionPolicy.note':
+          'open: no activation cap, budgets observe only; legacy-cap is compatibility-only.',
+        'gateway.config.budgetLegacySummary': 'Legacy budget (legacy-cap only)',
         'gateway.config.presetAware.note':
           'Preset aware: inherits the session Agent Preset tool scope for base set, discovery candidates and guard boundaries; PTC projection sessions bypass automatically.',
         'gateway.config.dynamicBase.note':
-          'Frequency promotion: frequently called in-scope tools join this session base set after the threshold (up to 16, in-memory only, not written to config).',
+          'Frequency promotion: legacy-cap only; open needs no capacity promotion.',
         'gateway.config.dynamicBudget.note':
-          'Dynamic budget: reserves headroom from the current base set tool count and token estimate; static maxActiveTools / maxActiveTokens remain hard ceilings.',
+          'Budgets are enforced only in legacy-cap; open reports 0 and observes only.',
         'gateway.config.warning.restartRequired':
           'Saved; restart the host to apply the workspace store directory change',
         'gateway.config.runtimeOnly':
@@ -1952,13 +1975,25 @@
       const tokenWarnRatio = num(rawCfg.tokenWarnRatio, 0.8)
       const tokenUsed = session?.tokenEstimate ?? 0
       const ptcBypass = Boolean(session?.ptcBypass)
+      const admission =
+        session?.admissionPolicy ??
+        gw.admissionPolicy ??
+        (rawCfg.admissionPolicy === 'legacy-cap' ? 'legacy-cap' : 'open')
+      const openAdmission = admission === 'open'
+      const activationSources = session?.activationSources
+      const modelVisibleCount =
+        session?.modelVisibleCount ?? session?.visibleCount ?? session?.activeSet.length ?? 0
+      const hostExemptCount = session?.hostExemptVisibleCount ?? 0
       const effectiveTokens =
         session && !ptcBypass ? (session.budgetTokens ?? maxActiveTokens) : maxActiveTokens
       const effectiveTools =
         session && !ptcBypass ? (session.budgetTools ?? maxActiveTools) : maxActiveTools
-      const budgetDynamic = Boolean(session?.budgetDynamic)
+      const budgetDynamic = !openAdmission && Boolean(session?.budgetDynamic)
       const tokenWarn =
-        !ptcBypass && effectiveTokens > 0 && tokenUsed >= effectiveTokens * tokenWarnRatio
+        !openAdmission &&
+        !ptcBypass &&
+        effectiveTokens > 0 &&
+        tokenUsed >= effectiveTokens * tokenWarnRatio
       const featureBadges = [
         ['presetAware', rawCfg.presetAwareEnabled !== false],
         ['dynamicBase', rawCfg.dynamicBaseEnabled !== false],
@@ -2063,6 +2098,14 @@
                   kind: gw.unmanagedPolicy === 'progressive' ? 'info' : 'muted',
                 },
                 t(`gateway.policy.${gw.unmanagedPolicy ?? 'pass-through'}`),
+              ),
+              h(
+                Badge,
+                {
+                  key: 'admission',
+                  kind: openAdmission ? 'success' : 'warning',
+                },
+                t(`gateway.overview.admission.${admission}`),
               ),
             ),
             h(
@@ -2285,12 +2328,27 @@
                       Badge,
                       {
                         key: 'kind',
-                        kind: budgetDynamic ? 'info' : 'muted',
+                        kind: openAdmission ? 'success' : budgetDynamic ? 'info' : 'muted',
                       },
-                      budgetDynamic
-                        ? t('gateway.overview.budget.dynamic')
-                        : t('gateway.overview.budget.static'),
+                      openAdmission
+                        ? t('gateway.overview.admission.open')
+                        : budgetDynamic
+                          ? t('gateway.overview.budget.dynamic')
+                          : t('gateway.overview.budget.static'),
                     ),
+                    !openAdmission
+                      ? h(
+                          Badge,
+                          {
+                            key: 'visible',
+                            kind: 'muted',
+                          },
+                          t('gateway.overview.modelVisible', {
+                            count: modelVisibleCount,
+                            exempt: hostExemptCount,
+                          }),
+                        )
+                      : null,
                     ptcBypass
                       ? h(
                           Badge,
@@ -2301,7 +2359,10 @@
                           t('gateway.session.ptcBypass'),
                         )
                       : null,
-                    !ptcBypass && session.promotedTools && session.promotedTools.length > 0
+                    !openAdmission &&
+                      !ptcBypass &&
+                      session.promotedTools &&
+                      session.promotedTools.length > 0
                       ? h(
                           Badge,
                           {
@@ -2323,63 +2384,148 @@
                         },
                         t('gateway.overview.budget.ptcBypass'),
                       )
-                    : h(
-                        'div',
-                        { key: 'body' },
-                        h(
-                          'p',
-                          { key: 'line' },
-                          t('gateway.overview.budget.used', {
-                            used: tokenUsed,
-                            max: effectiveTokens,
-                          }),
-                        ),
-                        h(ProgressBar, {
-                          key: 'bar',
-                          value: tokenUsed,
-                          max: Math.max(1, effectiveTokens),
-                          warn: tokenWarn,
-                          label: 'tokens',
-                        }),
-                        h(
+                    : openAdmission
+                      ? h(
                           'div',
-                          {
-                            key: 'meta',
-                            className: 'tg-kv',
-                            style: { marginTop: '6px' },
-                          },
-                          h('span', { className: 'tg-kv-k' }, 'activeSet'),
+                          { key: 'openBody' },
                           h(
-                            'span',
-                            { className: 'tg-kv-v' },
-                            `${session.activeSet.length} / ${effectiveTools}`,
+                            'p',
+                            { key: 'line' },
+                            t('gateway.overview.budget.observing', { used: tokenUsed }),
                           ),
-                        ),
-                        h(
-                          'p',
-                          {
-                            key: 'caps',
-                            className: 'tg-inline-note',
-                          },
-                          t('gateway.overview.budget.caps', {
-                            tools: effectiveTools,
-                            tokens: effectiveTokens,
-                            maxTools: maxActiveTools,
-                            maxTokens: maxActiveTokens,
+                          h(ProgressBar, {
+                            key: 'bar',
+                            value: tokenUsed,
+                            max: Math.max(1, pool.tokenEstimateTotal, tokenUsed),
+                            warn: false,
+                            label: 'tokens',
                           }),
+                          h(
+                            'div',
+                            {
+                              key: 'meta',
+                              className: 'tg-kv',
+                              style: { marginTop: '6px' },
+                            },
+                            h('span', { className: 'tg-kv-k' }, 'modelVisible'),
+                            h(
+                              'span',
+                              { className: 'tg-kv-v' },
+                              t('gateway.overview.modelVisible', {
+                                count: modelVisibleCount,
+                                exempt: hostExemptCount,
+                              }),
+                            ),
+                          ),
+                          activationSources
+                            ? h(
+                                'div',
+                                {
+                                  key: 'sources',
+                                  className: 'tg-chips',
+                                  style: { marginTop: '6px' },
+                                },
+                                h(
+                                  Badge,
+                                  {
+                                    key: 'src-base',
+                                    kind: 'info',
+                                  },
+                                  t('gateway.overview.sources.base', {
+                                    count: activationSources.base,
+                                  }),
+                                ),
+                                h(
+                                  Badge,
+                                  {
+                                    key: 'src-manual',
+                                    kind: 'info',
+                                  },
+                                  t('gateway.overview.sources.manual', {
+                                    count: activationSources.manual,
+                                  }),
+                                ),
+                                h(
+                                  Badge,
+                                  {
+                                    key: 'src-feedback',
+                                    kind: 'info',
+                                  },
+                                  t('gateway.overview.sources.feedback', {
+                                    count: activationSources.feedback,
+                                  }),
+                                ),
+                              )
+                            : null,
+                          session.hostExemptVisibleNames &&
+                            session.hostExemptVisibleNames.length > 0
+                            ? h(
+                                'p',
+                                {
+                                  key: 'exempt',
+                                  className: 'tg-inline-note',
+                                },
+                                `hostExempt: ${session.hostExemptVisibleNames.join(', ')}`,
+                              )
+                            : null,
+                        )
+                      : h(
+                          'div',
+                          { key: 'body' },
+                          h(
+                            'p',
+                            { key: 'line' },
+                            t('gateway.overview.budget.used', {
+                              used: tokenUsed,
+                              max: effectiveTokens,
+                            }),
+                          ),
+                          h(ProgressBar, {
+                            key: 'bar',
+                            value: tokenUsed,
+                            max: Math.max(1, effectiveTokens),
+                            warn: tokenWarn,
+                            label: 'tokens',
+                          }),
+                          h(
+                            'div',
+                            {
+                              key: 'meta',
+                              className: 'tg-kv',
+                              style: { marginTop: '6px' },
+                            },
+                            h('span', { className: 'tg-kv-k' }, 'activeSet'),
+                            h(
+                              'span',
+                              { className: 'tg-kv-v' },
+                              `${session.activeSet.length} / ${effectiveTools}`,
+                            ),
+                          ),
+                          h(
+                            'p',
+                            {
+                              key: 'caps',
+                              className: 'tg-inline-note',
+                            },
+                            t('gateway.overview.budget.caps', {
+                              tools: effectiveTools,
+                              tokens: effectiveTokens,
+                              maxTools: maxActiveTools,
+                              maxTokens: maxActiveTokens,
+                            }),
+                          ),
+                          session.overBudget && !openAdmission
+                            ? h(
+                                'div',
+                                {
+                                  key: 'over',
+                                  className: 'tg-banner tg-banner--danger',
+                                  role: 'status',
+                                },
+                                t('gateway.overview.budget.over'),
+                              )
+                            : null,
                         ),
-                        session.overBudget
-                          ? h(
-                              'div',
-                              {
-                                key: 'over',
-                                className: 'tg-banner tg-banner--danger',
-                                role: 'status',
-                              },
-                              t('gateway.overview.budget.over'),
-                            )
-                          : null,
-                      ),
                 ]
               : h(
                   'p',
@@ -5881,6 +6027,24 @@
               ? h('p', { className: 'tg-muted' }, t('gateway.session.ptcBypassNote'))
               : h('div', { className: 'tg-chips' }, nameList(promoted)),
           ),
+          h(Card, { title: t('gateway.session.hostExempt') }, [
+            h(
+              'p',
+              { key: 'visible' },
+              t('gateway.overview.modelVisible', {
+                count: s.modelVisibleCount ?? s.visibleCount ?? s.activeSet.length,
+                exempt: s.hostExemptVisibleCount ?? 0,
+              }),
+            ),
+            h(
+              'div',
+              {
+                key: 'names',
+                className: 'tg-chips',
+              },
+              nameList(s.hostExemptVisibleNames ?? []),
+            ),
+          ]),
           h(
             Card,
             { title: t('gateway.session.pinnedSnapshot') },
@@ -7340,6 +7504,8 @@
                   )
                 : null,
               selectField('failMode', 'failMode', ['open', 'closed']),
+              selectField('admissionPolicy', 'admissionPolicy', ['open', 'legacy-cap']),
+              h('p', { className: 'tg-inline-note' }, t('gateway.config.admissionPolicy.note')),
               selectField('unmanagedPolicy', 'unmanagedPolicy', [
                 'progressive',
                 'pass-through',
@@ -7436,40 +7602,66 @@
             h(
               Card,
               { title: t('gateway.config.group.budget') },
-              numField(
-                'maxActiveTools',
-                'maxActiveTools',
-                L.maxActiveTools.min,
-                L.maxActiveTools.max,
+              h(
+                'p',
+                { className: 'tg-inline-note' },
+                getPath(draft, 'admissionPolicy') === 'legacy-cap'
+                  ? t('gateway.config.dynamicBudget.note')
+                  : t('gateway.config.admissionPolicy.note'),
               ),
-              numField(
-                'maxActiveTokens',
-                'maxActiveTokens',
-                L.maxActiveTokens.min,
-                L.maxActiveTokens.max,
+              h(
+                'details',
+                {
+                  open: getPath(draft, 'admissionPolicy') === 'legacy-cap',
+                  style: {
+                    gridColumn: '1 / -1',
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                    gap: '8px',
+                  },
+                },
+                h(
+                  'summary',
+                  {
+                    className: 'tg-section-title',
+                    style: { cursor: 'pointer' },
+                  },
+                  t('gateway.config.budgetLegacySummary'),
+                ),
+                numField(
+                  'maxActiveTools',
+                  'maxActiveTools',
+                  L.maxActiveTools.min,
+                  L.maxActiveTools.max,
+                ),
+                numField(
+                  'maxActiveTokens',
+                  'maxActiveTokens',
+                  L.maxActiveTokens.min,
+                  L.maxActiveTokens.max,
+                ),
+                numField(
+                  'maxUnlockPerStep',
+                  'maxUnlockPerStep',
+                  L.maxUnlockPerStep.min,
+                  L.maxUnlockPerStep.max,
+                ),
+                numField(
+                  'tokenWarnRatio',
+                  'tokenWarnRatio',
+                  L.tokenWarnRatio.min,
+                  L.tokenWarnRatio.max,
+                  0.05,
+                ),
+                boolField('dynamicBudgetEnabled', 'dynamicBudgetEnabled'),
+                numField(
+                  'dynamicBudgetReserveRatio',
+                  'dynamicBudgetReserveRatio',
+                  L.dynamicBudgetReserveRatio.min,
+                  L.dynamicBudgetReserveRatio.max,
+                  0.05,
+                ),
               ),
-              numField(
-                'maxUnlockPerStep',
-                'maxUnlockPerStep',
-                L.maxUnlockPerStep.min,
-                L.maxUnlockPerStep.max,
-              ),
-              numField(
-                'tokenWarnRatio',
-                'tokenWarnRatio',
-                L.tokenWarnRatio.min,
-                L.tokenWarnRatio.max,
-                0.05,
-              ),
-              boolField('dynamicBudgetEnabled', 'dynamicBudgetEnabled'),
-              numField(
-                'dynamicBudgetReserveRatio',
-                'dynamicBudgetReserveRatio',
-                L.dynamicBudgetReserveRatio.min,
-                L.dynamicBudgetReserveRatio.max,
-                0.05,
-              ),
-              h('p', { className: 'tg-inline-note' }, t('gateway.config.dynamicBudget.note')),
             ),
             h(
               Card,

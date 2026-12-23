@@ -83,6 +83,13 @@ export interface SessionView {
   visibleCount?: number
   visibleTokens?: number
   tokenSavedRatio?: number
+  /** v1.24：模型实际可见工具数、宿主强制可见豁免工具与激活来源分布。 */
+  modelVisibleCount?: number
+  hostExemptVisibleCount?: number
+  hostExemptVisibleNames?: string[]
+  activationSources?: { base: number; manual: number; feedback: number }
+  admissionPolicy?: 'open' | 'legacy-cap'
+  budgetEnforced?: boolean
   /** v1.22：预设感知、频率晋升与动态预算视图字段。 */
   presetId?: string
   presetToolCount?: number
@@ -103,6 +110,7 @@ export interface GatewayStatus {
     enabled: boolean
     mode: AdapterMode
     unmanagedPolicy?: UnmanagedPolicy
+    admissionPolicy?: 'open' | 'legacy-cap'
     effectiveMode?: 'scope-restrict' | 'observe-only'
     degraded: boolean
     degradedReason?: string

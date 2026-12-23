@@ -116,7 +116,7 @@ function setup(
   const current = [...(opts.defs ?? DEFS)]
   const presetId = opts.presetId === undefined ? 'minimal' : opts.presetId
   const core = new GatewayCore({
-    config: { workspace: { enabled: false }, ...config },
+    config: { workspace: { enabled: false }, admissionPolicy: 'legacy-cap', ...config },
     env: { DSH_HOME: home } as NodeJS.ProcessEnv,
     capabilities: CAPS,
     toolsSource: () => current,
@@ -181,7 +181,7 @@ describe('v1.22 config defaults and preset id resolution', () => {
 
 describe('v1.22 preset-aware base and dynamic budget models', () => {
   it('filters autoBase/explicit candidates to the session preset universe and falls back to safe web tools', () => {
-    const cfg = normalizeConfig({}).config
+    const cfg = normalizeConfig({ admissionPolicy: 'legacy-cap' }).config
     const pool = new PoolRegistry(cfg, { now: () => 1_700_000_000_000 })
     pool.rebuild(DEFS)
     pool.setInternalTools(['gateway_tools'])
@@ -209,7 +209,7 @@ describe('v1.22 preset-aware base and dynamic budget models', () => {
   })
 
   it('computes dynamic budgets from base set size/tokens with static caps and PTC relaxation', () => {
-    const cfg = normalizeConfig({}).config
+    const cfg = normalizeConfig({ admissionPolicy: 'legacy-cap' }).config
     const pool = new PoolRegistry(cfg, { now: () => 1_700_000_000_000 })
     pool.rebuild(DEFS)
     pool.setInternalTools(['gateway_tools'])

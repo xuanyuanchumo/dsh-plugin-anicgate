@@ -2,7 +2,7 @@
   "manifestVersion": "0.15",
   "id": "dsh-plugin-anicgate",
   "name": "dsh-plugin-anicgate",
-  "version": "1.23.0",
+  "version": "1.24.0",
   "license": "MIT",
   "description": "Single-package DSH plugin: dynamic, host-installed-plugin-aware tool pool with progressive disclosure by default (preset-aware minimal base set, frequency-based dynamic promotion, dynamic token/tool budget, on-demand discovery/activation gateway_tools), dynamic filtering and cache-first visibility control, plus a bundled React operations panel.",
   "facets": {
@@ -73,23 +73,51 @@
       {
         "prefix": "/api/tool-gateway",
         "routes": [
-          { "path": "/api/tool-gateway/status", "method": "GET", "name": "tool-gateway.status" },
+          {
+            "path": "/api/tool-gateway/status",
+            "method": "GET",
+            "name": "tool-gateway.status"
+          },
           {
             "path": "/api/tool-gateway/sessions",
             "method": "GET",
             "name": "tool-gateway.sessions"
           },
-          { "path": "/api/tool-gateway/pool", "method": "GET", "name": "tool-gateway.pool" },
+          {
+            "path": "/api/tool-gateway/pool",
+            "method": "GET",
+            "name": "tool-gateway.pool"
+          },
           {
             "path": "/api/tool-gateway/pool/plugins",
             "method": "GET",
             "name": "tool-gateway.pool.plugins"
           },
-          { "path": "/api/tool-gateway/explain", "method": "GET", "name": "tool-gateway.explain" },
-          { "path": "/api/tool-gateway/unlock", "method": "POST", "name": "tool-gateway.unlock" },
-          { "path": "/api/tool-gateway/deny", "method": "POST", "name": "tool-gateway.deny" },
-          { "path": "/api/tool-gateway/undeny", "method": "POST", "name": "tool-gateway.undeny" },
-          { "path": "/api/tool-gateway/audit", "method": "GET", "name": "tool-gateway.audit" },
+          {
+            "path": "/api/tool-gateway/explain",
+            "method": "GET",
+            "name": "tool-gateway.explain"
+          },
+          {
+            "path": "/api/tool-gateway/unlock",
+            "method": "POST",
+            "name": "tool-gateway.unlock"
+          },
+          {
+            "path": "/api/tool-gateway/deny",
+            "method": "POST",
+            "name": "tool-gateway.deny"
+          },
+          {
+            "path": "/api/tool-gateway/undeny",
+            "method": "POST",
+            "name": "tool-gateway.undeny"
+          },
+          {
+            "path": "/api/tool-gateway/audit",
+            "method": "GET",
+            "name": "tool-gateway.audit"
+          },
           {
             "path": "/api/tool-gateway/audit/query",
             "method": "GET",

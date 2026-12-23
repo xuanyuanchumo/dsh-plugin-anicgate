@@ -2,6 +2,43 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.24.0] - 2026-12-23
+
+v1.24 去硬预算与开放准入迭代（`feature/DSH-34-open-admission-minimal-injection`）：依据文档 20 的事故复盘，取消默认工具数量与 token 预算对工具准入的硬限制，改为“最小初始注入 + 开放准入 + 需求驱动自动放行”，修复真实 `cordis` 310 工具会话 11 槽位占满后的 `BLOCKED_BY_MAX_ACTIVE` 死锁、宿主强制可见工具被误判为 `PRESET_SCOPE_BLOCKED`、恢复会话首请求短暂泄漏全量工具三类缺口。`engines.dsh` 保持 `>=0.2.3-alpha.2` 且不设上界，全部新增宿主接口可选、只读、fail-soft。
+
+### Added
+
+- **开放准入策略**：`Config` 新增 `admissionPolicy: 'open' | 'legacy-cap'`（默认 `open`），`src/config.ts` 导出 `isOpenAdmission(cfg)`；`open` 模式 `Eligible(x) ⇒ activate(x)` 成功/幂等，不产生 `BLOCKED_BY_MAX_ACTIVE` / `BLOCKED_BY_TOKEN_BUDGET`，预算字段降级为观测；`legacy-cap` 显式保留 v1.23 硬上限语义供兼容回归。
+- **最小官方只读核心注入**：`src/pool/derive.ts` 新增 `pickOfficialCoreAutoBase`，基于宿主插件目录 `origin === 'official'` 动态标记（`PoolRegistry.setOfficialPlugins` / `ToolRecord.official`），按 read/file/search/media 角色去重选择最多 4 个只读核心（read 1、image-read 1、file-search 2），排除 write/shell/destructive/web/agent 等标签；不维护静态工具名表，不注入第三方 search/web/read 兜底。
+- **需求驱动自动放行**：隐藏调用反馈队列上限提升至 64，下一步精确放行被阻塞的工具并写入 `feedbackActivated`，不扩展同标签/同插件工具；任务文本关键词/标签候选在 `open` 下只生成 `candidateHint` 建议，不写入 `activeSet`；频率晋升仅 `legacy-cap` 保留。
+- **`gateway_tools deactivate` 与状态口径**：新增 `deactivate` 动作与 `DEACTIVATED` / `ALREADY_INACTIVE` / `INTERNAL_PROTECTED` 结果码，释放的槽位本会话不自动回填、显式 `activate` 可撤销；`activate` 支持最多 2000 个工具/次；状态新增 `admissionPolicy`、`budgetEnforced`、`modelVisibleCount`、`hostExemptVisibleCount/Names`、`activationSources{base,manual,feedback}`，`activeCount`/`visibleCount` 与模型可见口径拆分。
+- **宿主豁免与首步预置修复**：`refreshHostExemptNames` 直接采集宿主仍可见但不在期望可见集的工具（覆盖异步/未入池的 `cua_run_code`）；`open` 会话在 `agent/created` 后与首步前提前施加 restrict，首步预置包含 `base ∪ pinnedEff ∪ internalNames` 并排除 `deactivated`，避免恢复会话首请求全量泄漏。
+- **界面与文档**：总览页新增准入徽标、开放准入观测模式（无红色超预算阻断）、模型可见/宿主豁免与激活来源；会话页新增“模型可见与宿主豁免”卡片；配置页新增 `admissionPolicy` 选择并将兼容预算字段折叠到 `<details>`；中英文 i18n 同步；文档 20 从研究稿转为实现基线并同步 01/03/04/11/12/13/14/18/19/20 与 `docs/README.md`。
+
+### Changed
+
+- `GatewayCore` 版本 `VERSION`、`API_VERSION`、`package.json`、`dsh-plugin.json` 统一升至 `1.24.0`；`docs/doc-manifest.json` `setVersion=1.24`。
+- 默认 `open` 下 `effectiveToolBudget` / `effectiveTokenBudget` 为 0，`overBudget` 恒为 false，`TOKEN_WARN` 不再产生；工作空间视图仅在 `legacy-cap` 计算 `WORKSPACE_PINNED_OVER_BUDGET`。
+- `workspace/view.ts` 配置签名纳入 `admissionPolicy`，热切换该字段会使相关视图重建；`onAgentPresetSelected` 首步前重置同时清空 `deactivated` / `manualActivated` / `feedbackActivated`。
+
+### Fixed
+
+- **会话死锁**：修复真实 `cordis` 310 工具会话基础集 7 + 动态预算 11 被长文本关键词与隐藏反馈占满后，`pwsh/write/edit/apply_patch/glob/grep/subagent/workflow` 全部 `BLOCKED_BY_MAX_ACTIVE` 且无 `deactivate` 可释放的死锁。
+- **宿主豁免误判**：修复 `cua_run_code` 等宿主 own/include 强制可见工具因尚未入池在 guard 中返回 `PRESET_SCOPE_BLOCKED` 的问题；用户/工作空间禁止仍优先返回 `USER_DENIED`/`WORKSPACE_DENIED`。
+- **恢复会话泄漏**：修复会话恢复或工具清单热变化时首个 `request/header` 短暂暴露全量工具（真实取证 313 工具）的问题。
+- **长文本噪音注入**：修复任务文本包含 `github`、`知识库`、`git`、`测试`、`发布` 等词时自动注入 `mcp__github__*`、`dsh_kb_*`、`gitkb_*`、`env_*`、`runtime_*` 等无关工具的问题。
+
+### Security
+
+- 开放准入不放宽任何安全边界：`denied` / 工作空间 `denied` / `scope` / `PRESET_SCOPE_BLOCKED` / `UNAVAILABLE` / `MANUAL_ONLY` / `NOT_REGISTERED` 仍优先于激活；内部入口 `gateway_tools` / `gateway_status` 禁止 `deactivate`（`INTERNAL_PROTECTED`）；`deactivate` 仅释放本会话激活并记录 `discovery_deactivate` 审计；官方核心选择仅依据宿主目录动态来源，不信任工具自报名称或描述。
+
+### Verification
+
+- `pnpm run gate`：通过（137 文件格式化、89 文件 lint 0 警告、双 TS 工程类型检查、21 测试文件 253 条、覆盖率 Stmts 90.33% / Branch 83.67% / Funcs 92.98% / Lines 94.37%、`client.js` 319.2 KB / 320 KB、29 篇文档 0 warning、`release:check` 52 闭包文件）。
+- 沙箱 `pnpm run e2e:sandbox`：35/35 通过；真实 DSH 0.3.0-rc.4 临时 `DSH_HOME` 下 `admissionPolicy=open`、`baseTokenEstimate=1043`、`estimatedTokenSaved=11407`，配置热更新/持久化/重启保持通过。
+- 真机 `pnpm run verify:real`：34/34 通过；版本/API `1.24.0`，`admissionPolicy=open`、`baseTokenEstimate=1093`、`estimatedTokenSaved=11419`，插件目录 17 官方 + 1 已安装；真实探针确认官方核心命中 `read/read_image/glob/grep`（`baseCandidate=true`），最小基础集 5 个工具。
+- A/B 冒烟 `pnpm run eval:ab -- --runs=1 --sets=minimal`：28/28 通过；工具 token 7926→1681（cl100k，-78.79%），请求 token 31071→13492（-56.58%），自适应发现/激活/执行与未激活拦截闭环通过。
+
 ## [1.23.0] - 2026-12-23
 
 v1.23 预设作用域闭环迭代（`feature/DSH-33-preset-scope-closure`）：复核 v1.22 预设感知工作集全链路，修复作用域外工具经活跃集对账/反馈队列/关键词自动解锁旁路、真实 PTC 投影因根工具误判且 `run_code` 被全局基础集隐藏、首步前预设切换残留晋升与计数、`agentPresets` 服务晚就绪与 Symbol ScopeKey 兼容、总览预算口径仍静态五类缺口，并同步配置页/会话页/总览页与文档集。`engines.dsh` 保持 `>=0.2.3-alpha.2` 且不设上界，新增宿主调用全部可选、只读、fail-soft。

@@ -171,6 +171,7 @@ async function main() {
     enabled: true
     mode: scope-restrict
     unmanagedPolicy: progressive
+    admissionPolicy: open
     discoveryToolEnabled: true
     autoBaseEnabled: true
     statusToolEnabled: true
@@ -224,7 +225,7 @@ async function main() {
     const gw = status.json?.data?.gateway
     const caps = gw?.capabilities ?? {}
     check('GET /status served by real host', status.status === 200 && status.json?.ok === true)
-    const EXPECTED_VERSION = '1.23.0'
+    const EXPECTED_VERSION = '1.24.0'
     check(
       `gateway version/apiVersion = ${EXPECTED_VERSION}`,
       gw?.version === EXPECTED_VERSION && gw?.apiVersion === EXPECTED_VERSION,
@@ -252,11 +253,12 @@ async function main() {
     check(
       'real host runs progressive policy with token-savings projections',
       gw?.unmanagedPolicy === 'progressive' &&
+        gw?.admissionPolicy === 'open' &&
         typeof status.json?.data?.pool?.baseTokenEstimate === 'number' &&
         typeof status.json?.data?.pool?.estimatedTokenSaved === 'number' &&
         (status.json?.data?.pool?.estimatedTokenSaved ?? 0) > 0 &&
         typeof status.json?.data?.pool?.deferLoading === 'number',
-      `policy=${gw?.unmanagedPolicy} baseTokens=${status.json?.data?.pool?.baseTokenEstimate} saved=${status.json?.data?.pool?.estimatedTokenSaved} defer=${status.json?.data?.pool?.deferLoading}`,
+      `policy=${gw?.unmanagedPolicy} admission=${gw?.admissionPolicy} baseTokens=${status.json?.data?.pool?.baseTokenEstimate} saved=${status.json?.data?.pool?.estimatedTokenSaved} defer=${status.json?.data?.pool?.deferLoading}`,
     )
 
     // 2. 可选 gateway_status 工具通过 0.3 output 契约注册成功并进入工具池
@@ -357,6 +359,7 @@ async function main() {
       cfgData.revision === 1 &&
         cfgData.config?.statusToolEnabled === true &&
         cfgData.config?.unmanagedPolicy === 'progressive' &&
+        cfgData.config?.admissionPolicy === 'open' &&
         cfgData.config?.discoveryToolEnabled === true &&
         cfgData.config?.autoBaseEnabled === true &&
         cfgData.config?.workspace?.applyMode === 'next-session' &&

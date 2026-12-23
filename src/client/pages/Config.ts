@@ -581,6 +581,8 @@ function ConfigPageImpl(props: {
             ? h('p', { className: 'tg-inline-note' }, t('gateway.config.mode.dispatchProxyNote'))
             : null,
           selectField('failMode', 'failMode', ['open', 'closed']),
+          selectField('admissionPolicy', 'admissionPolicy', ['open', 'legacy-cap']),
+          h('p', { className: 'tg-inline-note' }, t('gateway.config.admissionPolicy.note')),
           selectField('unmanagedPolicy', 'unmanagedPolicy', [
             'progressive',
             'pass-through',
@@ -667,35 +669,63 @@ function ConfigPageImpl(props: {
         h(
           Card,
           { title: t('gateway.config.group.budget') },
-          numField('maxActiveTools', 'maxActiveTools', L.maxActiveTools.min, L.maxActiveTools.max),
-          numField(
-            'maxActiveTokens',
-            'maxActiveTokens',
-            L.maxActiveTokens.min,
-            L.maxActiveTokens.max,
+          h(
+            'p',
+            { className: 'tg-inline-note' },
+            getPath(draft, 'admissionPolicy') === 'legacy-cap'
+              ? t('gateway.config.dynamicBudget.note')
+              : t('gateway.config.admissionPolicy.note'),
           ),
-          numField(
-            'maxUnlockPerStep',
-            'maxUnlockPerStep',
-            L.maxUnlockPerStep.min,
-            L.maxUnlockPerStep.max,
+          h(
+            'details',
+            {
+              open: getPath(draft, 'admissionPolicy') === 'legacy-cap',
+              style: {
+                gridColumn: '1 / -1',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                gap: '8px',
+              },
+            },
+            h(
+              'summary',
+              { className: 'tg-section-title', style: { cursor: 'pointer' } },
+              t('gateway.config.budgetLegacySummary'),
+            ),
+            numField(
+              'maxActiveTools',
+              'maxActiveTools',
+              L.maxActiveTools.min,
+              L.maxActiveTools.max,
+            ),
+            numField(
+              'maxActiveTokens',
+              'maxActiveTokens',
+              L.maxActiveTokens.min,
+              L.maxActiveTokens.max,
+            ),
+            numField(
+              'maxUnlockPerStep',
+              'maxUnlockPerStep',
+              L.maxUnlockPerStep.min,
+              L.maxUnlockPerStep.max,
+            ),
+            numField(
+              'tokenWarnRatio',
+              'tokenWarnRatio',
+              L.tokenWarnRatio.min,
+              L.tokenWarnRatio.max,
+              0.05,
+            ),
+            boolField('dynamicBudgetEnabled', 'dynamicBudgetEnabled'),
+            numField(
+              'dynamicBudgetReserveRatio',
+              'dynamicBudgetReserveRatio',
+              L.dynamicBudgetReserveRatio.min,
+              L.dynamicBudgetReserveRatio.max,
+              0.05,
+            ),
           ),
-          numField(
-            'tokenWarnRatio',
-            'tokenWarnRatio',
-            L.tokenWarnRatio.min,
-            L.tokenWarnRatio.max,
-            0.05,
-          ),
-          boolField('dynamicBudgetEnabled', 'dynamicBudgetEnabled'),
-          numField(
-            'dynamicBudgetReserveRatio',
-            'dynamicBudgetReserveRatio',
-            L.dynamicBudgetReserveRatio.min,
-            L.dynamicBudgetReserveRatio.max,
-            0.05,
-          ),
-          h('p', { className: 'tg-inline-note' }, t('gateway.config.dynamicBudget.note')),
         ),
         h(
           Card,

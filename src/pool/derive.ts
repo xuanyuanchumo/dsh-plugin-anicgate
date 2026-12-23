@@ -359,6 +359,8 @@ export interface AutoBaseCandidate {
   manifestStatus?: string
   registered?: boolean
   availability?: { available: boolean } | null
+  /** v1.24：宿主官方插件工具（动态目录来源；仅官方核心参与最小初始注入）。 */
+  official?: boolean
 }
 
 export function pickAutoBase(
@@ -435,4 +437,88 @@ export function pickPresetAutoBase(
     )
     .slice(0, AUTO_BASE_PRESET_FALLBACK_MAX)
     .map((x) => x.rec.name)
+}
+
+/** v1.24：开放准入下的最小官方核心注入上限（read / 文件检索 / 图片读取角色覆盖）。 */
+export const AUTO_BASE_OPEN_MAX = 4
+/** v1.24：不允许进入最小初始注入的辅助/执行/网络/知识类标签。 */
+export const AUTO_BASE_OPEN_EXCLUDED_TAGS: readonly string[] = Object.freeze([
+  'write',
+  'shell',
+  'destructive',
+  'web',
+  'agent',
+  'task',
+  'goal',
+  'plan',
+  'schedule',
+  'code',
+  'env',
+  'runtime',
+  'knowledge',
+  'git',
+  'skill',
+  'mcp',
+  'memory',
+])
+
+type OfficialCoreRole = 'read' | 'file-search' | 'image-read'
+
+function officialCoreRole(
+  rec: AutoBaseCandidate,
+): { role: OfficialCoreRole; score: number } | null {
+  if (rec.official !== true) return null
+  if (rec.registered === false) return null
+  if (rec.manifestStatus === 'managed') return null
+  if (rec.availability && rec.availability.available === false) return null
+  if (rec.tags.some((t) => AUTO_BASE_OPEN_EXCLUDED_TAGS.includes(t))) return null
+  const read = rec.tags.includes('read')
+  const search = rec.tags.includes('search')
+  const file = rec.tags.includes('file')
+  const image = rec.tags.includes('image') || rec.tags.includes('media')
+  if (read && image) return { role: 'image-read', score: 96 }
+  if (read && file) return { role: 'read', score: 100 }
+  if (search && file) return { role: 'file-search', score: 90 }
+  if (search && (rec.tags.includes('glob') || rec.tags.includes('grep')))
+    return { role: 'file-search', score: 86 }
+  return null
+}
+
+/**
+ * v1.24：开放准入的官方核心最小注入。
+ * - 仅官方来源工具可入选，不维护静态工具名表；
+ * - 按能力角色覆盖去重：read 最多 1、image-read 最多 1、file-search 最多 2；
+ * - 排除写入/执行/网络/知识库/环境/运行时/MCP 等辅助类标签；
+ * - 无合格候选返回空（基础集仅内部入口），不回退第三方搜索/读取工具。
+ */
+export function pickOfficialCoreAutoBase(
+  all: readonly AutoBaseCandidate[],
+  universe: ReadonlySet<string> | null,
+  progressive: boolean,
+  enabled: boolean,
+): string[] {
+  if (!progressive || !enabled) return []
+  const roleCap: Record<OfficialCoreRole, number> = { read: 1, 'file-search': 2, 'image-read': 1 }
+  const roleCount: Record<OfficialCoreRole, number> = { read: 0, 'file-search': 0, 'image-read': 0 }
+  const ranked: Array<{ rec: AutoBaseCandidate; role: OfficialCoreRole; score: number }> = []
+  for (const rec of all) {
+    if (universe !== null && !universe.has(rec.name)) continue
+    const role = officialCoreRole(rec)
+    if (!role) continue
+    ranked.push({ rec, role: role.role, score: role.score })
+  }
+  ranked.sort(
+    (a, b) =>
+      b.score - a.score ||
+      cmpStr(a.rec.pluginId ?? '', b.rec.pluginId ?? '') ||
+      cmpStr(a.rec.name, b.rec.name),
+  )
+  const picked: string[] = []
+  for (const item of ranked) {
+    if (picked.length >= AUTO_BASE_OPEN_MAX) break
+    if (roleCount[item.role] >= roleCap[item.role]) continue
+    roleCount[item.role] += 1
+    picked.push(item.rec.name)
+  }
+  return picked
 }

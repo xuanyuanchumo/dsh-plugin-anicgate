@@ -80,6 +80,7 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'gateway.overview.ws.hostSynced': '已同步 {count} 个',
     'gateway.overview.ws.hostUnsupported': '宿主未提供',
     'gateway.overview.budget.used': '当前会话估算 {used} / 上限 {max} tokens',
+    'gateway.overview.budget.observing': '估算 {used} tokens（仅观测）',
     'gateway.overview.budget.over': '已超出预算',
     'gateway.overview.budget.noData': '当前未选中会话，无法计算预算占用',
     'gateway.overview.budget.dynamic': '动态预算',
@@ -89,6 +90,13 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'gateway.overview.budget.promoted': '动态常驻 {count} 项',
     'gateway.overview.budget.ptcBypass':
       'PTC 投影直通：保留宿主 run_code 与程序内原生工具绑定，不施加 restrict/guard 裁剪。',
+    'gateway.overview.admission.label': '准入',
+    'gateway.overview.admission.open': '开放准入',
+    'gateway.overview.admission.legacy-cap': '兼容上限',
+    'gateway.overview.sources.base': '基础 {count}',
+    'gateway.overview.sources.manual': '手动 {count}',
+    'gateway.overview.sources.feedback': '反馈 {count}',
+    'gateway.overview.modelVisible': '可见 {count}（豁免 {exempt}）',
     'gateway.overview.feature.presetAware': '预设感知',
     'gateway.overview.feature.dynamicBase': '频率晋升',
     'gateway.overview.feature.dynamicBudget': '动态预算',
@@ -271,6 +279,7 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'gateway.session.dynamicBudget': '动态预算 {tools} 工具 / {tokens} tokens',
     'gateway.session.staticBudget': '固定预算 {tools} 工具 / {tokens} tokens',
     'gateway.session.pinnedSnapshot': '常驻快照（pinnedSnapshot）',
+    'gateway.session.hostExempt': '模型可见与宿主豁免',
     'gateway.session.activeSet': '当前可见（activeSet）',
     'gateway.session.suspended': '挂起（suspended）',
     'gateway.session.denied': '禁用（denied）',
@@ -358,13 +367,15 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'gateway.config.mode.dispatchProxyNote':
       'dispatch-proxy 为 v2.0 预留，当前按 scope-restrict 执行',
     'gateway.config.unmanagedPolicy.progressiveNote':
-      'progressive：未纳管工具也按需披露——自动常驻只读发现核心 + gateway_tools 搜索/激活 + 消息命中推断标签自动解锁。',
+      'progressive：未纳管工具也按需披露——自动常驻官方只读核心 + gateway_tools 搜索/激活/释放 + 隐藏调用反馈精确放行。',
+    'gateway.config.admissionPolicy.note':
+      'open：不限制激活数量，预算仅观测；legacy-cap 兼容旧上限。',
+    'gateway.config.budgetLegacySummary': '兼容预算（仅 legacy-cap 生效）',
     'gateway.config.presetAware.note':
       '预设感知：继承会话 Agent Preset 的真实工具作用域，限制基础集、发现候选与守卫边界；PTC 投影会话自动直通。',
-    'gateway.config.dynamicBase.note':
-      '频率晋升：会话内工具调用达到阈值后在本会话内并入基础集（上限 16 项，仅内存，不写配置）。',
+    'gateway.config.dynamicBase.note': '频率晋升：仅 legacy-cap 生效；open 模式无需容量晋升。',
     'gateway.config.dynamicBudget.note':
-      '动态预算：按当前基础集的工具数与 token 估算保留动态余量，静态 maxActiveTools / maxActiveTokens 始终为硬上限。',
+      '仅 legacy-cap 强制预算上限；open 模式预算为 0 并仅作观测。',
     'gateway.config.warning.restartRequired': '已保存；工作空间存储目录变更需重启宿主后生效',
     'gateway.config.runtimeOnly':
       '当前宿主未提供配置持久化能力：保存仅本次运行生效，重启后将恢复 profile 配置。',
@@ -469,6 +480,7 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'gateway.overview.ws.hostSynced': '{count} synced',
     'gateway.overview.ws.hostUnsupported': 'Not provided',
     'gateway.overview.budget.used': 'Session estimate {used} / limit {max} tokens',
+    'gateway.overview.budget.observing': 'Estimate {used} tokens (observing)',
     'gateway.overview.budget.over': 'Over budget',
     'gateway.overview.budget.noData': 'No session selected; budget usage unavailable',
     'gateway.overview.budget.dynamic': 'Dynamic budget',
@@ -478,6 +490,13 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'gateway.overview.budget.promoted': '{count} dynamic residents',
     'gateway.overview.budget.ptcBypass':
       'PTC projection bypass: keeps host run_code and programmatic native tool bindings intact without restrict/guard pruning.',
+    'gateway.overview.admission.label': 'Admission',
+    'gateway.overview.admission.open': 'Open',
+    'gateway.overview.admission.legacy-cap': 'Legacy cap',
+    'gateway.overview.sources.base': 'Base {count}',
+    'gateway.overview.sources.manual': 'Manual {count}',
+    'gateway.overview.sources.feedback': 'Feedback {count}',
+    'gateway.overview.modelVisible': 'Visible {count} (exempt {exempt})',
     'gateway.overview.feature.presetAware': 'Preset aware',
     'gateway.overview.feature.dynamicBase': 'Frequency promotion',
     'gateway.overview.feature.dynamicBudget': 'Dynamic budget',
@@ -669,6 +688,7 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'gateway.session.dynamicBudget': 'Dynamic budget {tools} tools / {tokens} tokens',
     'gateway.session.staticBudget': 'Static budget {tools} tools / {tokens} tokens',
     'gateway.session.pinnedSnapshot': 'Pinned snapshot',
+    'gateway.session.hostExempt': 'Model visible & host exempt',
     'gateway.session.activeSet': 'Active set',
     'gateway.session.suspended': 'Suspended',
     'gateway.session.denied': 'Denied',
@@ -756,13 +776,16 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'gateway.config.mode.dispatchProxyNote':
       'dispatch-proxy is reserved for v2.0 and currently executes as scope-restrict',
     'gateway.config.unmanagedPolicy.progressiveNote':
-      'progressive: unmanaged host tools are disclosed on demand — auto core base for read-only discovery + gateway_tools search/activate + inferred-tag auto unlock.',
+      'progressive: unmanaged host tools are disclosed on demand — official read-only core base + gateway_tools search/activate/deactivate + exact hidden-call feedback admission.',
+    'gateway.config.admissionPolicy.note':
+      'open: no activation cap, budgets observe only; legacy-cap is compatibility-only.',
+    'gateway.config.budgetLegacySummary': 'Legacy budget (legacy-cap only)',
     'gateway.config.presetAware.note':
       'Preset aware: inherits the session Agent Preset tool scope for base set, discovery candidates and guard boundaries; PTC projection sessions bypass automatically.',
     'gateway.config.dynamicBase.note':
-      'Frequency promotion: frequently called in-scope tools join this session base set after the threshold (up to 16, in-memory only, not written to config).',
+      'Frequency promotion: legacy-cap only; open needs no capacity promotion.',
     'gateway.config.dynamicBudget.note':
-      'Dynamic budget: reserves headroom from the current base set tool count and token estimate; static maxActiveTools / maxActiveTokens remain hard ceilings.',
+      'Budgets are enforced only in legacy-cap; open reports 0 and observes only.',
     'gateway.config.warning.restartRequired':
       'Saved; restart the host to apply the workspace store directory change',
     'gateway.config.runtimeOnly':

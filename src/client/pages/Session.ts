@@ -148,6 +148,17 @@ function SessionPageImpl(props: {
           ? h('p', { className: 'tg-muted' }, t('gateway.session.ptcBypassNote'))
           : h('div', { className: 'tg-chips' }, nameList(promoted)),
       ),
+      h(Card, { title: t('gateway.session.hostExempt') }, [
+        h(
+          'p',
+          { key: 'visible' },
+          t('gateway.overview.modelVisible', {
+            count: s.modelVisibleCount ?? s.visibleCount ?? s.activeSet.length,
+            exempt: s.hostExemptVisibleCount ?? 0,
+          }),
+        ),
+        h('div', { key: 'names', className: 'tg-chips' }, nameList(s.hostExemptVisibleNames ?? [])),
+      ]),
       h(
         Card,
         { title: t('gateway.session.pinnedSnapshot') },

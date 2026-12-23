@@ -88,7 +88,7 @@ export function composeWorkspaceView(
   pool: PoolSnapshot,
   cfg: Config,
 ): WorkspaceView {
-  const cfgSig = `${cfg.maxBaseTools}|${cfg.allowEmptyBase}|${cfg.baseTools.join(',')}|${cfg.maxActiveTools}|${cfg.maxActiveTokens}`
+  const cfgSig = `${cfg.admissionPolicy ?? 'open'}|${cfg.maxBaseTools}|${cfg.allowEmptyBase}|${cfg.baseTools.join(',')}|${cfg.maxActiveTools}|${cfg.maxActiveTokens}`
   // 缓存键必须包含 profile 内容摘要：storeRevision 由管理器单调递增，但测试/预览可能合成同 revision 不同内容的 profile
   const profSig = prof ? sha256Hex(canonicalize(prof)).slice(0, 16) : '-'
   const cacheKey = `${index ?? 'inherit'}|${prof?.key ?? '-'}|${prof?.revision ?? 0}|${profSig}|${storeRevision}|${pool.version}|${pool.signature}|${cfgSig}`
@@ -156,7 +156,9 @@ export function composeWorkspaceView(
     names.reduce((s, n) => s + (pool.byName.get(n)?.tokens ?? 0), 0)
   const seedTokens = tokensOf(seed)
   const allTokens = pool.totalTokens
-  const overBudget = seed.length > cfg.maxActiveTools || seedTokens > cfg.maxActiveTokens
+  const overBudget =
+    cfg.admissionPolicy === 'legacy-cap' &&
+    (seed.length > cfg.maxActiveTools || seedTokens > cfg.maxActiveTokens)
   if (overBudget) conflicts.push({ tool: '*', code: 'WORKSPACE_PINNED_OVER_BUDGET' })
 
   const unmatched = { plugins: [] as string[], tools: [] as string[], tags: [] as string[] }
@@ -252,7 +254,9 @@ export function mergeDeferredWorkspaceView(
     seedTokens,
     allTokens,
     savedRatio: allTokens > 0 ? Math.round((1 - seedTokens / allTokens) * 1000) / 1000 : 0,
-    overBudget: seed.length > cfg.maxActiveTools || seedTokens > cfg.maxActiveTokens,
+    overBudget:
+      cfg.admissionPolicy === 'legacy-cap' &&
+      (seed.length > cfg.maxActiveTools || seedTokens > cfg.maxActiveTokens),
     baseExcluded,
   }
 }

@@ -14,6 +14,8 @@ export interface ToolRecord {
   /** 宿主 ToolDefinition.deferLoading === true（仅观测，不改变策略）。 */
   deferLoading: boolean
   readonly pluginId: string | null
+  /** v1.24：插件是否为宿主官方来源（由 plugin-catalog origin/official 动态注入，不维护静态名单）。 */
+  official?: boolean
   registered: boolean
   manifest: Readonly<ToolManifest> | null
   manifestStatus: ManifestStatus
@@ -83,6 +85,11 @@ export interface SessionState {
   workspaceOverBudget: boolean
   /** v1.22：调用频率晋升的动态常驻工具（与 baseSet 合并，受 denied/workspace/scope/universe 约束）。 */
   promotedTools: Set<string>
+  /** v1.24：显式 deactivate 的工具，本会话不再自动回填（显式 activate 可清除）。 */
+  deactivated?: Set<string>
+  /** v1.24：来源观测集合（用于状态面板区分 base/manual/feedback 激活来源）。 */
+  manualActivated?: Set<string>
+  feedbackActivated?: Set<string>
   /** v1.22：最近一步按动态预算（含 PTC 放宽）计算出的有效预算，用于状态投影与 gateway_tools 准入。 */
   effectiveToolBudget: number
   effectiveTokenBudget: number
@@ -110,6 +117,9 @@ export interface SessionStatePatch {
   pinnedSnapshot?: string[]
   workspaceOverBudget?: boolean
   promotedTools?: Set<string>
+  deactivated?: Set<string>
+  manualActivated?: Set<string>
+  feedbackActivated?: Set<string>
   effectiveToolBudget?: number
   effectiveTokenBudget?: number
 }

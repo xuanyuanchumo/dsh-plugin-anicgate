@@ -82,7 +82,7 @@ function makeCore(
   const home = mkdtempSync(join(tmpdir(), 'tg-core-'))
   tmpDirs.push(home)
   const core = new GatewayCore({
-    config,
+    config: { admissionPolicy: 'legacy-cap', ...config },
     env: { DSH_HOME: home } as NodeJS.ProcessEnv,
     capabilities,
     toolsSource: () => DEFS,
@@ -217,8 +217,8 @@ describe('pre-step / workspace scenario A,B with a,b,c,d plugins', () => {
 
     // 状态 / 解释
     const status = core.status('A2')
-    expect(status.gateway.version).toBe('1.23.0')
-    expect(status.gateway.apiVersion).toBe('1.23.0')
+    expect(status.gateway.version).toBe('1.24.0')
+    expect(status.gateway.apiVersion).toBe('1.24.0')
     expect(status.pool.total).toBe(6)
     expect(status.pool.managed).toBe(6)
     expect(status.session?.workspace).toMatchObject({
@@ -665,7 +665,10 @@ describe('v1.9 reliability & compatibility', () => {
     const home = mkdtempSync(join(tmpdir(), 'tg-core-deg-'))
     tmpDirs.push(home)
     const core = new GatewayCore({
-      config: { workspace: { autoPull: { mode: 'off' } } },
+      config: {
+        admissionPolicy: 'legacy-cap',
+        workspace: { autoPull: { mode: 'off' } },
+      },
       env: { DSH_HOME: home } as NodeJS.ProcessEnv,
       capabilities: CAPS,
       toolsSource: () => DEFS,
@@ -751,6 +754,7 @@ describe('v1.9 reliability & compatibility', () => {
     tmpDirs.push(home)
     const core = new GatewayCore({
       config: {
+        admissionPolicy: 'legacy-cap',
         mode: 'scope-restrict',
         workspace: {
           autoPull: { mode: 'auto', minCalls: 2, minSessions: 2, idleDemoteDays: 14 },

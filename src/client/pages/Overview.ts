@@ -84,14 +84,27 @@ function OverviewPageImpl(props: {
   const tokenWarnRatio = num(rawCfg.tokenWarnRatio, 0.8)
   const tokenUsed = session?.tokenEstimate ?? 0
   const ptcBypass = Boolean(session?.ptcBypass)
+  // v1.24：开放准入下预算仅作观测，不显示上限配额、告警或超预算。
+  const admission =
+    session?.admissionPolicy ??
+    gw.admissionPolicy ??
+    (rawCfg.admissionPolicy === 'legacy-cap' ? 'legacy-cap' : 'open')
+  const openAdmission = admission === 'open'
+  const activationSources = session?.activationSources
+  const modelVisibleCount =
+    session?.modelVisibleCount ?? session?.visibleCount ?? session?.activeSet.length ?? 0
+  const hostExemptCount = session?.hostExemptVisibleCount ?? 0
   // v1.23：预算仪表优先使用会话当步有效动态预算（受静态上限约束），PTC 直通不显示预算占用。
   const effectiveTokens =
     session && !ptcBypass ? (session.budgetTokens ?? maxActiveTokens) : maxActiveTokens
   const effectiveTools =
     session && !ptcBypass ? (session.budgetTools ?? maxActiveTools) : maxActiveTools
-  const budgetDynamic = Boolean(session?.budgetDynamic)
+  const budgetDynamic = !openAdmission && Boolean(session?.budgetDynamic)
   const tokenWarn =
-    !ptcBypass && effectiveTokens > 0 && tokenUsed >= effectiveTokens * tokenWarnRatio
+    !openAdmission &&
+    !ptcBypass &&
+    effectiveTokens > 0 &&
+    tokenUsed >= effectiveTokens * tokenWarnRatio
   const featureBadges: Array<[string, boolean]> = [
     ['presetAware', rawCfg.presetAwareEnabled !== false],
     ['dynamicBase', rawCfg.dynamicBaseEnabled !== false],
@@ -178,6 +191,11 @@ function OverviewPageImpl(props: {
               kind: gw.unmanagedPolicy === 'progressive' ? 'info' : 'muted',
             },
             t(`gateway.policy.${gw.unmanagedPolicy ?? 'pass-through'}`),
+          ),
+          h(
+            Badge,
+            { key: 'admission', kind: openAdmission ? 'success' : 'warning' },
+            t(`gateway.overview.admission.${admission}`),
           ),
         ),
         h('div', { className: 'tg-chips', style: { marginTop: '8px' } }, capItems),
@@ -373,15 +391,33 @@ function OverviewPageImpl(props: {
                 { key: 'badges', className: 'tg-row-actions', style: { marginBottom: '6px' } },
                 h(
                   Badge,
-                  { key: 'kind', kind: budgetDynamic ? 'info' : 'muted' },
-                  budgetDynamic
-                    ? t('gateway.overview.budget.dynamic')
-                    : t('gateway.overview.budget.static'),
+                  {
+                    key: 'kind',
+                    kind: openAdmission ? 'success' : budgetDynamic ? 'info' : 'muted',
+                  },
+                  openAdmission
+                    ? t('gateway.overview.admission.open')
+                    : budgetDynamic
+                      ? t('gateway.overview.budget.dynamic')
+                      : t('gateway.overview.budget.static'),
                 ),
+                !openAdmission
+                  ? h(
+                      Badge,
+                      { key: 'visible', kind: 'muted' },
+                      t('gateway.overview.modelVisible', {
+                        count: modelVisibleCount,
+                        exempt: hostExemptCount,
+                      }),
+                    )
+                  : null,
                 ptcBypass
                   ? h(Badge, { key: 'ptc', kind: 'warning' }, t('gateway.session.ptcBypass'))
                   : null,
-                !ptcBypass && session.promotedTools && session.promotedTools.length > 0
+                !openAdmission &&
+                  !ptcBypass &&
+                  session.promotedTools &&
+                  session.promotedTools.length > 0
                   ? h(
                       Badge,
                       { key: 'promoted', kind: 'muted' },
@@ -397,56 +433,118 @@ function OverviewPageImpl(props: {
                     { key: 'ptcNote', className: 'tg-muted' },
                     t('gateway.overview.budget.ptcBypass'),
                   )
-                : h(
-                    'div',
-                    { key: 'body' },
-                    h(
-                      'p',
-                      { key: 'line' },
-                      t('gateway.overview.budget.used', {
-                        used: tokenUsed,
-                        max: effectiveTokens,
-                      }),
-                    ),
-                    h(ProgressBar, {
-                      key: 'bar',
-                      value: tokenUsed,
-                      max: Math.max(1, effectiveTokens),
-                      warn: tokenWarn,
-                      label: 'tokens',
-                    }),
-                    h(
+                : openAdmission
+                  ? h(
                       'div',
-                      { key: 'meta', className: 'tg-kv', style: { marginTop: '6px' } },
-                      h('span', { className: 'tg-kv-k' }, 'activeSet'),
+                      { key: 'openBody' },
                       h(
-                        'span',
-                        { className: 'tg-kv-v' },
-                        `${session.activeSet.length} / ${effectiveTools}`,
+                        'p',
+                        { key: 'line' },
+                        t('gateway.overview.budget.observing', { used: tokenUsed }),
                       ),
-                    ),
-                    h(
-                      'p',
-                      { key: 'caps', className: 'tg-inline-note' },
-                      t('gateway.overview.budget.caps', {
-                        tools: effectiveTools,
-                        tokens: effectiveTokens,
-                        maxTools: maxActiveTools,
-                        maxTokens: maxActiveTokens,
+                      h(ProgressBar, {
+                        key: 'bar',
+                        value: tokenUsed,
+                        max: Math.max(1, pool.tokenEstimateTotal, tokenUsed),
+                        warn: false,
+                        label: 'tokens',
                       }),
+                      h(
+                        'div',
+                        { key: 'meta', className: 'tg-kv', style: { marginTop: '6px' } },
+                        h('span', { className: 'tg-kv-k' }, 'modelVisible'),
+                        h(
+                          'span',
+                          { className: 'tg-kv-v' },
+                          t('gateway.overview.modelVisible', {
+                            count: modelVisibleCount,
+                            exempt: hostExemptCount,
+                          }),
+                        ),
+                      ),
+                      activationSources
+                        ? h(
+                            'div',
+                            { key: 'sources', className: 'tg-chips', style: { marginTop: '6px' } },
+                            h(
+                              Badge,
+                              { key: 'src-base', kind: 'info' },
+                              t('gateway.overview.sources.base', { count: activationSources.base }),
+                            ),
+                            h(
+                              Badge,
+                              { key: 'src-manual', kind: 'info' },
+                              t('gateway.overview.sources.manual', {
+                                count: activationSources.manual,
+                              }),
+                            ),
+                            h(
+                              Badge,
+                              { key: 'src-feedback', kind: 'info' },
+                              t('gateway.overview.sources.feedback', {
+                                count: activationSources.feedback,
+                              }),
+                            ),
+                          )
+                        : null,
+                      session.hostExemptVisibleNames && session.hostExemptVisibleNames.length > 0
+                        ? h(
+                            'p',
+                            { key: 'exempt', className: 'tg-inline-note' },
+                            `hostExempt: ${session.hostExemptVisibleNames.join(', ')}`,
+                          )
+                        : null,
+                    )
+                  : h(
+                      'div',
+                      { key: 'body' },
+                      h(
+                        'p',
+                        { key: 'line' },
+                        t('gateway.overview.budget.used', {
+                          used: tokenUsed,
+                          max: effectiveTokens,
+                        }),
+                      ),
+                      h(ProgressBar, {
+                        key: 'bar',
+                        value: tokenUsed,
+                        max: Math.max(1, effectiveTokens),
+                        warn: tokenWarn,
+                        label: 'tokens',
+                      }),
+                      h(
+                        'div',
+                        { key: 'meta', className: 'tg-kv', style: { marginTop: '6px' } },
+                        h('span', { className: 'tg-kv-k' }, 'activeSet'),
+                        h(
+                          'span',
+                          { className: 'tg-kv-v' },
+                          `${session.activeSet.length} / ${effectiveTools}`,
+                        ),
+                      ),
+                      h(
+                        'p',
+                        { key: 'caps', className: 'tg-inline-note' },
+                        t('gateway.overview.budget.caps', {
+                          tools: effectiveTools,
+                          tokens: effectiveTokens,
+                          maxTools: maxActiveTools,
+                          maxTokens: maxActiveTokens,
+                        }),
+                      ),
+                      session.overBudget && !openAdmission
+                        ? h(
+                            'div',
+                            {
+                              key: 'over',
+                              className: 'tg-banner tg-banner--danger',
+                              role: 'status',
+                            },
+                            t('gateway.overview.budget.over'),
+                          )
+                        : null,
                     ),
-                    session.overBudget
-                      ? h(
-                          'div',
-                          {
-                            key: 'over',
-                            className: 'tg-banner tg-banner--danger',
-                            role: 'status',
-                          },
-                          t('gateway.overview.budget.over'),
-                        )
-                      : null,
-                  ),
             ]
           : h('p', { key: 'empty', className: 'tg-muted' }, t('gateway.overview.budget.noData')),
         cfgErr

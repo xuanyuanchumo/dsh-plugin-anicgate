@@ -119,6 +119,7 @@ function setup(
   const core = new GatewayCore({
     config: {
       workspace: { enabled: false },
+      admissionPolicy: 'legacy-cap',
       ...config,
     },
     env: { DSH_HOME: home } as NodeJS.ProcessEnv,
@@ -412,7 +413,7 @@ describe('v1.20 progressive core behavior', () => {
       'INVALID_ARGS',
     )
     expect(
-      core.handleGatewayTools(id, { action: 'activate', tools: Array(9).fill('readFile') }).error
+      core.handleGatewayTools(id, { action: 'activate', tools: Array(2001).fill('readFile') }).error
         ?.code,
     ).toBe('INVALID_ARGS')
     expect(
