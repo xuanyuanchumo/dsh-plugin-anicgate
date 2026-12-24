@@ -118,6 +118,25 @@ const NUM_SPECS: readonly NumSpec[] = [
     max: L.metrics.churnWarnPer20Steps.max,
     integer: true,
   },
+  // v1.28：持久化配置（与服务端 CONFIG_LIMITS.persistence 同源）
+  {
+    path: 'persistence.sessionTtlHours',
+    min: L.persistence.sessionTtlHours.min,
+    max: L.persistence.sessionTtlHours.max,
+    integer: true,
+  },
+  {
+    path: 'persistence.maxSessionSnapshots',
+    min: L.persistence.maxSessionSnapshots.min,
+    max: L.persistence.maxSessionSnapshots.max,
+    integer: true,
+  },
+  {
+    path: 'persistence.flushDebounceMs',
+    min: L.persistence.flushDebounceMs.min,
+    max: L.persistence.flushDebounceMs.max,
+    integer: true,
+  },
   {
     path: 'workspace.maxWorkspaces',
     min: L.workspace.maxWorkspaces.min,
@@ -856,6 +875,33 @@ function ConfigPageImpl(props: {
             1,
             t('gateway.config.idleDemoteNote'),
           ),
+        ),
+        // v1.28：持久化与缓存策略分组（运行期热切换即时生效）
+        h(
+          Card,
+          { title: t('gateway.config.group.persistence') },
+          boolField('persistence.enabled', 'persistence.enabled'),
+          boolField('persistence.cacheEnabled', 'persistence.cacheEnabled'),
+          boolField('persistence.auditEnabled', 'persistence.auditEnabled'),
+          numField(
+            'persistence.sessionTtlHours',
+            'persistence.sessionTtlHours',
+            L.persistence.sessionTtlHours.min,
+            L.persistence.sessionTtlHours.max,
+          ),
+          numField(
+            'persistence.maxSessionSnapshots',
+            'persistence.maxSessionSnapshots',
+            L.persistence.maxSessionSnapshots.min,
+            L.persistence.maxSessionSnapshots.max,
+          ),
+          numField(
+            'persistence.flushDebounceMs',
+            'persistence.flushDebounceMs',
+            L.persistence.flushDebounceMs.min,
+            L.persistence.flushDebounceMs.max,
+          ),
+          h('p', { className: 'tg-inline-note' }, t('gateway.config.persistence.note')),
         ),
       ),
       h(

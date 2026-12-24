@@ -88,6 +88,21 @@ export declare const CONFIG_LIMITS: {
             readonly max: 20;
         };
     };
+    /** v1.28：本地状态持久化范围（服务端校验与面板表单共用单一事实来源）。 */
+    readonly persistence: {
+        readonly sessionTtlHours: {
+            readonly min: 1;
+            readonly max: 720;
+        };
+        readonly maxSessionSnapshots: {
+            readonly min: 16;
+            readonly max: 4096;
+        };
+        readonly flushDebounceMs: {
+            readonly min: 50;
+            readonly max: 5000;
+        };
+    };
     readonly workspace: {
         readonly maxWorkspaces: {
             readonly min: 1;

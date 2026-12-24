@@ -79,7 +79,7 @@ import { hashKey, sessionHash } from '../workspace/usage.js'
 import { mergeDeferredWorkspaceView } from '../workspace/view.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.27.0'
+const VERSION = '1.28.0'
 const HINT_CAP = 16
 const PROBE_BASE_MS = 60_000
 const PROBE_MAX_MS = 600_000
@@ -295,7 +295,9 @@ export class GatewayCore implements ToolGatewayService {
   private readonly pendingTasks = new Set<Promise<unknown>>()
   /** v1.25：状态持久化存储（stateDir 缺省时为 null，所有写盘路径自动降级为纯内存）。 */
   private readonly stateStore: StateStore | null
-  private stateLoaded = false
+  /** v1.28：持久化存储实际完成加载尝试（成功或降级失败）；禁用态保持 false，支持运行期热启用后加载。 */
+  private persistenceLoaded = false
+  private persistenceLoading: Promise<void> | null = null
   private stateStoreDegraded: 'none' | 'backup' | 'reset' = 'none'
   private readonly disposeBudgetMs: number
   private poolCacheTimer: ReturnType<typeof setTimeout> | null = null
@@ -413,15 +415,28 @@ export class GatewayCore implements ToolGatewayService {
     return this.inited
   }
 
-  private async initPersistence(): Promise<void> {
-    if (!this.stateStore || this.stateLoaded) return
-    if (!this.cfg.persistence.enabled) {
-      this.stateLoaded = true
-      return
-    }
+  /**
+   * v1.28：持久化加载入口（幂等，不抛错）。
+   * - 禁用态直接返回且不置 loaded：运行期经 patchConfig 热启用时可再次进入并真正从磁盘加载；
+   * - 并发调用复用同一在途 Promise，避免重复读盘/重复恢复。
+   */
+  private initPersistence(): Promise<void> {
+    if (!this.stateStore) return Promise.resolve()
+    if (!this.cfg.persistence.enabled) return Promise.resolve()
+    if (this.persistenceLoaded) return Promise.resolve()
+    if (this.persistenceLoading) return this.persistenceLoading
+    this.persistenceLoading = this.loadPersistence().finally(() => {
+      this.persistenceLoading = null
+    })
+    return this.persistenceLoading
+  }
+
+  private async loadPersistence(): Promise<void> {
+    const store = this.stateStore
+    if (!store) return
     try {
-      const res = await this.stateStore.load()
-      this.stateLoaded = true
+      const res = await store.load()
+      this.persistenceLoaded = true
       this.stateStoreDegraded = res.degraded
       if (res.degraded !== 'none') {
         this.metrics.inc('state_store_degraded_total')
@@ -432,22 +447,30 @@ export class GatewayCore implements ToolGatewayService {
         })
       }
       if (this.cfg.persistence.cacheEnabled) {
-        const cache = this.stateStore.getPoolCache()
+        const cache = store.getPoolCache()
         if (cache) this.pool.loadCache(cache)
       }
       if (this.cfg.persistence.auditEnabled) {
-        const restored = this.auditLog.restore(this.stateStore.getAudit())
+        const restored = this.auditLog.restore(store.getAudit())
         if (restored > 0) this.metrics.inc('audit_restored_total', undefined, restored)
       }
-      // 审计采用按需 provider，避免每次 push 复制整表；仅在 flush 时序列化。
-      this.stateStore.setAuditProvider(() =>
-        this.cfg.persistence.enabled && this.cfg.persistence.auditEnabled
-          ? this.auditLog.allEvents()
-          : [],
-      )
+      // 审计按需 provider，避免每次 push 复制整表；仅在 flush 时序列化。
+      // v1.28：auditEnabled=false 时保留加载时的磁盘审计快照，不以空数组覆盖历史；热开启后由 syncPersistenceConfig 合并。
+      const loadedAudit = store.getAudit()
+      store.setAuditProvider(() => {
+        if (!this.cfg.persistence.enabled) return []
+        if (this.cfg.persistence.auditEnabled) return this.auditLog.allEvents()
+        return loadedAudit
+      })
+      // v1.28：运行期热启用时可能已有活跃会话：以内存实时状态为准，禁止磁盘旧快照回盖，并把当前状态纳入待落盘。
+      const live = this.sessions.list()
+      for (const entry of live) {
+        entry.runtime.restoreChecked = true
+        this.persistSessionEntry(entry)
+      }
       if (res.loaded) this.metrics.inc('state_store_loaded_total', undefined, res.sessions)
     } catch (err) {
-      this.stateLoaded = true
+      this.persistenceLoaded = true
       this.stateStoreDegraded = 'reset'
       this.metrics.inc('state_store_load_failed_total')
       this.recordError('state_store_load', err)
@@ -456,19 +479,19 @@ export class GatewayCore implements ToolGatewayService {
 
   /** v1.25：审计/会话状态变化 → 防抖落盘（未加载完成前不写，避免覆盖磁盘旧状态）。 */
   private scheduleStatePersist(): void {
-    if (!this.stateStore || !this.stateLoaded || !this.cfg.persistence.enabled) return
+    if (!this.stateStore || !this.persistenceLoaded || !this.cfg.persistence.enabled) return
     this.stateStore.touch()
   }
 
   /** v1.25：池元数据/token 缓存变化 → 更新状态存储并防抖落盘。 */
   private schedulePoolCachePersist(): void {
-    if (!this.stateStore || !this.stateLoaded || !this.cfg.persistence.enabled) return
+    if (!this.stateStore || !this.persistenceLoaded || !this.cfg.persistence.enabled) return
     if (!this.cfg.persistence.cacheEnabled) return
     // v1.26：合并同一批 rebuild/declare 的缓存变更，避免每次 miss 都 exportCache（O(N²) 拷贝）。
     if (this.poolCacheTimer) return
     this.poolCacheTimer = setTimeout(() => {
       this.poolCacheTimer = null
-      if (!this.stateStore || !this.stateLoaded || !this.cfg.persistence.enabled) return
+      if (!this.stateStore || !this.persistenceLoaded || !this.cfg.persistence.enabled) return
       if (!this.cfg.persistence.cacheEnabled) return
       try {
         this.stateStore.setPoolCache(this.pool.exportCache())
@@ -482,7 +505,7 @@ export class GatewayCore implements ToolGatewayService {
   }
 
   private persistSessionEntry(entry: SessionEntry): void {
-    if (!this.stateStore || !this.stateLoaded || !this.cfg.persistence.enabled) return
+    if (!this.stateStore || !this.persistenceLoaded || !this.cfg.persistence.enabled) return
     try {
       const snap = sessionToSnapshot(entry.state, entry.runtime.callCounts, this.now())
       this.stateStore.putSession(snap)
@@ -496,7 +519,7 @@ export class GatewayCore implements ToolGatewayService {
   private restoreSessionIfPossible(entry: SessionEntry): void {
     const rt = entry.runtime
     if (rt.restoreChecked) return
-    if (!this.stateStore || !this.stateLoaded || !this.cfg.persistence.enabled) return
+    if (!this.stateStore || !this.persistenceLoaded || !this.cfg.persistence.enabled) return
     rt.restoreChecked = true
     const snap = this.stateStore.getSession(entry.agentId)
     if (!snap) return
@@ -541,9 +564,10 @@ export class GatewayCore implements ToolGatewayService {
     }
   }
 
-  /** v1.10：冷启动预热/面板桥等待存储加载完成（幂等，不抛错）。 */
-  ready(): Promise<void> {
-    return this.init()
+  /** v1.10：冷启动预热/面板桥等待存储加载完成（幂等，不抛错）；v1.28：同时等待持久化热启用加载完成。 */
+  async ready(): Promise<void> {
+    await this.init()
+    await this.initPersistence()
   }
 
   private track<T>(task: Promise<T>): Promise<T> {
@@ -567,10 +591,53 @@ export class GatewayCore implements ToolGatewayService {
   applyNormalizedConfig(next: Config, revision: number): void {
     const workspaceChanged = JSON.stringify(this.cfg.workspace) !== JSON.stringify(next.workspace)
     const modeChanged = this.effectiveModeOf(this.cfg) !== this.effectiveModeOf(next)
+    const prevPersistence = this.cfg.persistence
     this.cfg = next
     this.configRevision = revision
     this.pool.setConfig(next)
     this.onConfigApplied(workspaceChanged, modeChanged)
+    this.syncPersistenceConfig(prevPersistence)
+  }
+
+  /**
+   * v1.28：持久化配置热切换闭环。
+   * - 禁用态 → 启用：异步加载磁盘状态（已存在的活跃会话以内存为准，不回盖）；
+   * - 启用 → 禁用：先把已累积的脏状态尽力落盘一次，再停止后续写盘；
+   * - cacheEnabled / auditEnabled 热开启：从已加载状态生效，避免必须重启。
+   */
+  private syncPersistenceConfig(prev: Config['persistence']): void {
+    if (this.disposed) return
+    const next = this.cfg.persistence
+    if (next.enabled && !this.persistenceLoaded && !this.persistenceLoading) {
+      void this.track(this.initPersistence())
+      return
+    }
+    if (!next.enabled && prev.enabled && this.persistenceLoaded && this.stateStore) {
+      void this.track(
+        this.stateStore.flush().catch((err: unknown) => {
+          this.metrics.inc('state_flush_failed_total')
+          this.recordError('state_flush', err)
+        }),
+      )
+      return
+    }
+    if (!next.enabled || !this.persistenceLoaded || !this.stateStore) return
+    if (next.cacheEnabled && !prev.cacheEnabled) {
+      const cache = this.stateStore.getPoolCache()
+      if (cache) this.pool.loadCache(cache)
+    }
+    if (next.auditEnabled && !prev.auditEnabled) {
+      // 热开启审计落盘：合并内存审计与加载时的磁盘审计，避免任一方向相互覆盖。
+      try {
+        const restored = this.auditLog.restore([
+          ...this.auditLog.allEvents(),
+          ...this.stateStore.getAudit(),
+        ])
+        if (restored > 0) this.metrics.inc('audit_restored_total', undefined, restored)
+      } catch (err) {
+        this.recordError('audit_restore', err)
+      }
+    }
   }
 
   /** v1.9：dispatch-proxy 尚未实现（v2.0 路线），执行层明确回退为 scope-restrict，避免状态与实际不一致。 */
@@ -3131,12 +3198,14 @@ export class GatewayCore implements ToolGatewayService {
         persistence: {
           configured: this.stateStore !== null,
           enabled: Boolean(this.stateStore && this.cfg.persistence.enabled),
-          loaded: this.stateLoaded,
+          loaded: this.persistenceLoaded,
           degraded: this.stateStoreDegraded,
           cacheEnabled: Boolean(this.cfg.persistence.cacheEnabled),
           auditEnabled: Boolean(this.cfg.persistence.auditEnabled),
           snapshots:
-            this.stateStore && this.stateLoaded ? this.stateStore.loadResultInfo().sessions : 0,
+            this.stateStore && this.persistenceLoaded
+              ? this.stateStore.loadResultInfo().sessions
+              : 0,
           ...(this.stateStore
             ? (() => {
                 const s = this.stateStore.stats()
@@ -3647,7 +3716,7 @@ export class GatewayCore implements ToolGatewayService {
         this.recordError('usage_flush', err)
       }),
     ]
-    if (this.stateStore && this.stateLoaded && this.cfg.persistence.enabled) {
+    if (this.stateStore && this.persistenceLoaded && this.cfg.persistence.enabled) {
       flushes.push(
         (async (): Promise<void> => {
           try {

@@ -41,6 +41,12 @@ export const CONFIG_LIMITS = {
     stepBufferSize: { min: 100, max: 10000 },
     churnWarnPer20Steps: { min: 1, max: 20 },
   },
+  /** v1.28：本地状态持久化范围（服务端校验与面板表单共用单一事实来源）。 */
+  persistence: {
+    sessionTtlHours: { min: 1, max: 720 },
+    maxSessionSnapshots: { min: 16, max: 4096 },
+    flushDebounceMs: { min: 50, max: 5000 },
+  },
   workspace: {
     maxWorkspaces: { min: 1, max: 256 },
     maxPinnedTools: { min: 1, max: 1024 },

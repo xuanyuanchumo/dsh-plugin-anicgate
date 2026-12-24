@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// scripts/verify-real.mjs — 真机集成验证：真实 DSH 桌面运行时（0.3.0-rc.4）+ 隔离 DSH_HOME 的完整 web profile
+// scripts/verify-real.mjs — 真机集成验证：真实 DSH 桌面运行时（0.3.0-rc.5+）+ 隔离 DSH_HOME 的完整 web profile
 // 覆盖：插件组合顺序、真实宿主能力探测、gateway_status 工具注册（output 契约）、客户端模块下发、配置覆盖、卸载清理。
 import { execFile, spawn } from 'node:child_process'
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
@@ -140,6 +140,16 @@ async function main() {
     // 0. 构建产物存在（真机加载的是产物而非 src）
     check('lib/index.js built', existsSync(join(root, 'lib', 'index.js')))
     check('client.js built', existsSync(join(root, 'client.js')))
+    // v1.28：真机下发的前端产物需包含诊断标签页与 /diagnostics 绑定
+    const bundleText = existsSync(join(root, 'client.js'))
+      ? readFileSync(join(root, 'client.js'), 'utf8')
+      : ''
+    check(
+      'client.js bundle exposes diagnostics tab and diagnostics API binding',
+      bundleText.includes('gateway.tab.diagnostics') &&
+        bundleText.includes('/api/tool-gateway/diagnostics'),
+      `bundle=${bundleText.length}b`,
+    )
     const versionOut = await dsh(['--version'])
     const hostVersion =
       /\b(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\b/u.exec(
@@ -231,7 +241,7 @@ async function main() {
       'GET /diagnostics returns observability snapshot on real host',
       diagnostics.status === 200 &&
         diagnostics.json?.ok === true &&
-        diagData?.version === '1.27.0' &&
+        diagData?.version === '1.28.0' &&
         Array.isArray(diagData?.errors) &&
         Array.isArray(diagData?.logs) &&
         Array.isArray(diagData?.steps?.recent) &&
@@ -243,7 +253,7 @@ async function main() {
       /^[0-9a-f]{8}$/u.test(diagnostics.headers.get('x-request-id') ?? ''),
       diagnostics.headers.get('x-request-id') ?? 'missing',
     )
-    const EXPECTED_VERSION = '1.27.0'
+    const EXPECTED_VERSION = '1.28.0'
     check(
       `gateway version/apiVersion = ${EXPECTED_VERSION}`,
       gw?.version === EXPECTED_VERSION && gw?.apiVersion === EXPECTED_VERSION,

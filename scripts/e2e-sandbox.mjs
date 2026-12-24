@@ -250,6 +250,16 @@ async function main() {
       /^[0-9a-f]{8}$/u.test(diagnostics.headers.get('x-request-id') ?? ''),
       diagnostics.headers.get('x-request-id') ?? 'missing',
     )
+    // v1.28：面板产物必须包含诊断标签页与 /diagnostics 绑定，避免后端已就绪而 UI 未闭环
+    const bundleText = existsSync(join(root, 'client.js'))
+      ? readFileSync(join(root, 'client.js'), 'utf8')
+      : ''
+    check(
+      'panel bundle exposes diagnostics tab and diagnostics API binding',
+      bundleText.includes('gateway.tab.diagnostics') &&
+        bundleText.includes('/api/tool-gateway/diagnostics'),
+      `bundle=${bundleText.length}b`,
+    )
 
     const sessions = await http(base, 'GET', '/api/tool-gateway/sessions')
     check(

@@ -216,6 +216,8 @@ export const API = {
   audit: '/api/tool-gateway/audit',
   config: '/api/tool-gateway/config',
   workspaces: '/api/tool-gateway/workspaces',
+  /** v1.28：诊断可观测快照（指标 / 错误聚合 / 步骤摘要 / 最近日志 / 持久化统计）。 */
+  diagnostics: '/api/tool-gateway/diagnostics',
 } as const
 
 export function workspacePath(idx: string): string {

@@ -64,10 +64,15 @@ if (!output.includes('meta: () => ({') || !output.includes('stylesheets:')) {
   process.exit(1)
 }
 writeFileSync(targetPath, output, 'utf8')
+// v1.28：bundle 已由 esbuild 压缩（minify: 'esbuild'），不再执行 vp fmt 展开压缩结果，
+// 避免格式化把体积重新推回 320 KB 预算之上；ModuleLoader 契约与全局名均由上面的外层模板保证。
 try {
-  execFileSync(process.execPath, [vpBin, 'fmt', 'client.js'], { cwd: root, stdio: 'inherit' })
-} catch (err) {
-  console.warn(`vp fmt skipped: ${err instanceof Error ? err.message : String(err)}`)
+  execFileSync(process.execPath, [vpBin, 'fmt', '--check', 'client.js'], {
+    cwd: root,
+    stdio: 'ignore',
+  })
+} catch {
+  // 压缩产物不要求满足源码风格检查；格式化仅用于源码仓库
 }
 
 const written = readFileSync(targetPath, 'utf8')

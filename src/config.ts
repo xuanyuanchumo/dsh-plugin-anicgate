@@ -340,12 +340,8 @@ const DEFAULT_WORKSPACE: WorkspaceConfig = {
   },
 }
 
-/** v1.25：持久化配置范围（仅服务端校验使用，避免增大客户端 bundle）。 */
-const PERSISTENCE_LIMITS = {
-  sessionTtlHours: { min: 1, max: 720 },
-  maxSessionSnapshots: { min: 16, max: 4096 },
-  flushDebounceMs: { min: 50, max: 5000 },
-} as const
+/** v1.28：持久化配置范围统一来自 shared/limits.ts 的 CONFIG_LIMITS.persistence（单一事实来源）。 */
+const PERSISTENCE_LIMITS = CONFIG_LIMITS.persistence
 
 const DEFAULT_PERSISTENCE: PersistenceConfig = {
   enabled: true,

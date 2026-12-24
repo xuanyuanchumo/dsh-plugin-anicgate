@@ -2,7 +2,7 @@
 
 > 单包 DSH 插件：**工作空间最小工具集 + 渐进披露 + 动态筛选 + 缓存优先**，并内置只读优先的 React 运维面板与宿主侧 HTTP 桥。
 >
-> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查，并以真实 DSH 0.3.0-rc.4 随包官方文档补齐 0.3 API 契约；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7～v1.27 已在真实 DSH 0.3.0-rc.4 桌面宿主完成沙箱与真机验证。
+> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查，并以真实 DSH 0.3.0-rc.5 随包官方文档/类型复核 0.3 API 契约；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7～v1.28 已在真实 DSH 0.3.0-rc.5 桌面宿主完成沙箱与真机验证。
 
 ## 特性
 
@@ -14,8 +14,19 @@
 - **工具池按插件分组（v1.19 动态目录版）**：按 `pluginId`（显式优先 + 宿主插件目录实时元数据 + 无静态表运行时动态归属）分组折叠收纳，未归属组排最后；v1.19 起网关只读采集宿主 `pluginInventory` / `pluginManager` / `loader` 动态构建插件目录（不内置静态清单、超时/上限/图标白名单/fail-soft、不泄漏本地路径、处理服务晚就绪），组头展示图标/本地化标题/包名/版本/来源徽标/描述并支持插件筛选与标题/包名搜索；工具实测 7 个第三方插件 84 个工具 0 未归属；组内表格 460px 独立滚动、按“插件组”分页不拆散同组；真实宿主下通过 `agentPresets.acquireScope` 与活跃 Agent 作用域合并采集根作用域之外的内置工具。
 - **面板稳定与 GitHub 信息卡片（v1.18）**：2s 后台状态轮询完全静默（不切刷新按钮忙碌态、状态签名不变不更新），页面数据 15s 低频同步 + 响应签名去重 + `memo`/稳定回调，解决切换总览/工作空间等页面时的界面闪烁与表单属性抖动；顶栏 GitHub 卡片展示项目名、`GitHub · xuanyuanchumo`、动态版本胶囊、外链箭头并适配 480px 与减弱动效。
 - **审计服务端闭环**：`/audit/query` 提供 kind/tool/actor/workspace/reasonCode/q/时间范围过滤、排序、分页、统计与分面；`/audit/export` 支持 JSON/CSV（≤5000 条、truncated 标记、RFC 4180 转义与公式注入防护）；面板提供统计卡、筛选、事件详情与导出下载。
-- **运维面板**：六标签（Overview / Workspaces / Pool / Session / Audit / Config），支持策略矩阵、预览、乐观锁保存（`If-Match`）、审计与只读解释；面板失败仅丢 UI，不影响网关策略。`.tg-root` 为独立纵向滚动容器（适配宿主固定视口高度，长内容不被裁切）；工具池/审计统一客户端分页（默认 20 条/页，可选 20/50/100，页码窗口 + 首末页 + 摘要，搜索/筛选/改页大小自动回第 1 页）；表格最小宽度 720px，窄屏在容器内横向滚动且可聚焦，长详情换行并保留 `title` 全文；总览五卡片快捷入口、工具池↔审计按工具预筛选、会话/工作空间互跳与无会话一键绑定。样式经宿主 `ModuleLoader meta.stylesheets` 安装并只使用官方语义 token（明暗主题自适应、0.5px 中性描边、hover 媒体守卫、减动效与移动端触控尺寸）；语言切换即时重渲染；插件管理页展示 `locale/en.json`、`locale/zh.json` 与 36×36 透明底 `icon.svg`。
+- **运维面板**：七标签（Overview / Workspaces / Pool / Session / Audit / Diagnostics / Config，v1.28 新增诊断页），支持策略矩阵、预览、乐观锁保存（`If-Match`）、审计与只读解释；面板失败仅丢 UI，不影响网关策略。`.tg-root` 为独立纵向滚动容器（适配宿主固定视口高度，长内容不被裁切）；工具池/审计统一客户端分页（默认 20 条/页，可选 20/50/100，页码窗口 + 首末页 + 摘要，搜索/筛选/改页大小自动回第 1 页）；表格最小宽度 720px，窄屏在容器内横向滚动且可聚焦，长详情换行并保留 `title` 全文；总览五卡片快捷入口、工具池↔审计按工具预筛选、会话/工作空间互跳与无会话一键绑定。样式经宿主 `ModuleLoader meta.stylesheets` 安装并只使用官方语义 token（明暗主题自适应、0.5px 中性描边、hover 媒体守卫、减动效与移动端触控尺寸）；语言切换即时重渲染；插件管理页展示 `locale/en.json`、`locale/zh.json` 与 36×36 透明底 `icon.svg`。
 - **安全边界**：HTTP 桥仅本机回环 + 同源 + 桌面标记校验（加密 socket 默认端口感知与严格 JSON Content-Type）；写路由令牌桶限流；请求体上限、超时、统一错误码信封与可选字段路径 `errors`；`bridge.enabled=false` 热禁用即时 503；工作空间存储默认 4 MiB / 256 档案（按池规模动态放宽列表上限并保留 4096 项安全护栏）、状态文件 8 MiB + 校验和 + `.bak`、`lstat` 拒绝符号链接与非普通文件、POSIX `0700/0600` 权限；GET 304 在途缓存失效时无条件重取（v1.11）；词表超量/非法键/控制字符拒绝（v1.12）；配置/工作空间热更新保留有效视图、`frozenView` 延迟放宽与每步重算超预算（v1.13）；隐藏调用统一返回结构化 `ToolErrorInfo`（`name=GatewayHiddenToolError` + `code`），宿主事件监听器全量防抛（v1.14）。
+
+## v1.28 持久化热启停与诊断面板闭环摘要
+
+v1.28（`feature/v1.28-persistence-lifecycle-diagnostics-ui`，`API_VERSION=1.28.0`）修复持久化运行期热切换与可观测 UI 闭环缺口；`engines.dsh` 仍为 `>=0.2.3-alpha.2` 且不设上界，零运行时依赖，不依赖宿主新 API。
+
+- **持久化热启停状态机**：启动时禁用持久化、运行期经 `PUT /config` 启用时按需加载磁盘状态（单飞 Promise，`ready()`/`dispose()` 等待在途加载）；启用→禁用先 `flush()` 一次再停写；`persistence.loaded` 仅在真正加载尝试后为 `true`；`cacheEnabled`/`auditEnabled` 热开启即时生效，`auditEnabled=false` 时保留加载到的历史审计快照，热开启时与内存审计合并恢复。
+- **活跃会话内存优先**：热启用时对现存会话置 `restoreChecked=true` 并立即标记待落盘，磁盘旧快照不再回盖在途会话状态；仅加载完成后新建会话按快照恢复。
+- **配置范围单一事实来源**：`CONFIG_LIMITS.persistence`（`sessionTtlHours 1..720`、`maxSessionSnapshots 16..4096`、`flushDebounceMs 50..5000`）同时驱动服务端校验与面板配置页「持久化」分组（3 开关 + 3 数值项）。
+- **诊断与观测页**：新增「诊断」标签页消费 `GET /api/tool-gateway/diagnostics`——日志统计/最近日志（级别筛选、共享分页、抑制标注）、错误聚合、最近 20 步摘要、持久化写盘统计、指标计数器（最多 24 项）；内容签名去重 + `AbortController` 取消 + 首错重试/陈旧快照提示；中英双语与纯令牌响应式样式。
+- **测试与文档**：新增 `test/v128.test.ts` 6 条；新增研究文档 `24-持久化热启停与诊断面板闭环研究.md`，文档集 33 篇同步至 v1.28；沙箱/真机脚本新增面板产物诊断绑定检查。
+- **客户端产物压缩**：v1.27 的 `client.js` 已贴满 320 KB 体积预算，v1.28 将面板构建切换为 `minify: 'oxc'` 并跳过格式化展开（`vite.config.ts` fmt 忽略生成物），`client.js` 从 344.7 KB 降至 **181.4 KB**（gzip 49.5 KB），预算护栏维持 320 KB 不变。
 
 ## v1.27 统一日志与错误观测体系摘要
 
