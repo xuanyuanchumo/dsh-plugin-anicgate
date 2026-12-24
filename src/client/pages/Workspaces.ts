@@ -32,11 +32,11 @@ import type {
   WorkspaceDetail,
   WorkspaceDetailTool,
   WorkspaceListResponse,
-  WorkspaceMode,
   WorkspacePreview,
-  WorkspaceScope,
   WorkspaceSummary,
 } from '../types.js'
+import { ScopeEditor } from './workspaces/scope-editor.js'
+import { WorkspaceListBar } from './workspaces/list-bar.js'
 import {
   PROFILE_MAX_DENIED,
   PROFILE_MAX_PINNED,
@@ -44,282 +44,23 @@ import {
   SCOPE_MAX_TAGS,
   SCOPE_MAX_TOOLS,
 } from '../../shared/limits.js'
-
-interface Draft {
-  mode: WorkspaceMode
-  scope: WorkspaceScope
-  pinned: string[]
-  denied: string[]
-  autoPullMode: AutoPullMode
-}
-
-interface Limits {
-  maxPinned: number
-  maxDenied: number
-  maxActiveTools: number
-  maxActiveTokens: number
-  maxBaseTools: number
-  allowEmptyBase: boolean
-  baseTools: string[]
-  applyMode: 'next-session' | 'immediate'
-}
-
-const DEFAULT_LIMITS: Limits = {
-  maxPinned: 32,
-  maxDenied: PROFILE_MAX_DENIED,
-  maxActiveTools: 60,
-  maxActiveTokens: 12000,
-  maxBaseTools: 24,
-  allowEmptyBase: true,
-  baseTools: [],
-  applyMode: 'next-session',
-}
-const ROW_H = 36
-const VIEWPORT_H = 480
-
-function cmpStr(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0
-}
-
-function emptyScope(): WorkspaceScope {
-  return { restrict: false, allowPlugins: [], allowTools: [], allowTags: [] }
-}
-
-function cloneDraft(d: Draft): Draft {
-  return {
-    mode: d.mode,
-    scope: {
-      restrict: d.scope.restrict,
-      allowPlugins: [...d.scope.allowPlugins],
-      allowTools: [...d.scope.allowTools],
-      allowTags: [...d.scope.allowTags],
-    },
-    pinned: [...d.pinned],
-    denied: [...d.denied],
-    autoPullMode: d.autoPullMode,
-  }
-}
-
-function draftFromDetail(d: WorkspaceDetail): Draft {
-  // v1.10：优先使用后端返回的已保存原始配置，避免丢失冲突/不可用/范围外条目以及 inherit 保留配置
-  const saved = d.saved
-  const scopeSrc = saved?.scope ?? d.scope
-  const scope = scopeSrc
-    ? {
-        restrict: scopeSrc.restrict === true,
-        allowPlugins: [...(scopeSrc.allowPlugins ?? [])],
-        allowTools: [...(scopeSrc.allowTools ?? [])],
-        allowTags: [...(scopeSrc.allowTags ?? [])],
-      }
-    : emptyScope()
-  return {
-    mode: d.mode,
-    scope,
-    pinned: saved
-      ? [...saved.pinned]
-      : d.tools.filter((x) => x.state === 'pinned').map((x) => x.name),
-    denied: saved
-      ? [...saved.denied]
-      : d.tools.filter((x) => x.state === 'denied').map((x) => x.name),
-    autoPullMode: d.autoPull.mode,
-  }
-}
-
-function symDiff(a: string[], b: string[]): string[] {
-  const setA = new Set(a)
-  const setB = new Set(b)
-  const out: string[] = []
-  for (const x of setA) if (!setB.has(x)) out.push(x)
-  for (const x of setB) if (!setA.has(x)) out.push(x)
-  return out
-}
-
-function countChanges(base: Draft | null, draft: Draft | null): number {
-  if (!base || !draft) return 0
-  let n = 0
-  if (base.mode !== draft.mode) n += 1
-  if (base.autoPullMode !== draft.autoPullMode) n += 1
-  if (JSON.stringify(base.scope) !== JSON.stringify(draft.scope)) n += 1
-  n += symDiff(base.pinned, draft.pinned).length + symDiff(base.denied, draft.denied).length
-  return n
-}
-
-function normalizeScope(s: WorkspaceScope): WorkspaceScope {
-  const uniq = (arr: string[]): string[] => Array.from(new Set(arr)).sort()
-  return {
-    restrict: s.restrict,
-    allowPlugins: uniq(s.allowPlugins),
-    allowTools: uniq(s.allowTools),
-    allowTags: uniq(s.allowTags),
-  }
-}
-
-function patchFromDraft(d: Draft): {
-  mode: WorkspaceMode
-  scope: WorkspaceScope
-  pinned: string[]
-  denied: string[]
-  autoPull: { mode: AutoPullMode }
-} {
-  return {
-    mode: d.mode,
-    scope: normalizeScope(d.scope),
-    pinned: d.pinned.filter((n) => !d.denied.includes(n)),
-    denied: d.denied.filter((n) => !d.pinned.includes(n)),
-    autoPull: { mode: d.autoPullMode },
-  }
-}
-
-function inDraftScope(tool: WorkspaceDetailTool, scope: WorkspaceScope): boolean {
-  if (!scope.restrict) return true
-  if (scope.allowTools.includes(tool.name)) return true
-  if (tool.pluginId !== null && scope.allowPlugins.includes(tool.pluginId)) return true
-  return tool.tags.some((tag) => scope.allowTags.includes(tag))
-}
-
-/**
- * 与网关 workspace/view.ts + policy/base.ts 同构的本地预览（纯函数，不落盘）。
- * v1.10：对齐 denied 排除、resolveBase（显式顺序 + hint 候选 + 截断 + allowEmptyBase 兜底）与预算语义。
- */
-function computePreview(detail: WorkspaceDetail, draft: Draft, limits: Limits): WorkspacePreview {
-  const tools = detail.tools
-  const byName = new Map(tools.map((x) => [x.name, x]))
-  const active = draft.mode === 'custom'
-  const effScope = active ? draft.scope : emptyScope()
-  const denied = new Set(active ? draft.denied : [])
-  const conflicts: WorkspacePreview['conflicts'] = []
-
-  const allowedNames = new Set<string>()
-  for (const tool of tools) {
-    if (!tool.available) continue
-    if (active && denied.has(tool.name)) continue
-    if (!inDraftScope(tool, effScope)) continue
-    allowedNames.add(tool.name)
-  }
-
-  const pinnedEff: string[] = []
-  if (active) {
-    for (const name of draft.pinned) {
-      const tool = byName.get(name)
-      if (!tool) {
-        conflicts.push({ tool: name, code: 'TOOL_NOT_IN_POOL' })
-        continue
-      }
-      if (denied.has(name)) {
-        conflicts.push({ tool: name, code: 'WORKSPACE_PINNED_DENIED' })
-        continue
-      }
-      if (!inDraftScope(tool, effScope)) {
-        conflicts.push({ tool: name, code: 'WORKSPACE_PINNED_OUT_OF_SCOPE' })
-        continue
-      }
-      if (!tool.available) {
-        conflicts.push({ tool: name, code: 'WORKSPACE_PINNED_UNAVAILABLE' })
-        continue
-      }
-      if (!pinnedEff.includes(name)) pinnedEff.push(name)
-    }
-  }
-
-  // v1.20：WorkspaceDetailTool.baseCandidate 直接来自服务端 resolveBase 的最终常驻集
-  // （含内部入口、显式 base、hint、progressive autoBase 与 allowEmptyBase 兜底），本地草稿不再复刻规则，
-  // 只叠加可用性/范围/禁止筛选，消除 progressive 模式下本地预览与服务端预览漂移。
-  const baseSet = tools
-    .filter((tool) => tool.baseCandidate === true && tool.available)
-    .map((tool) => tool.name)
-
-  const seen = new Set(pinnedEff)
-  const seed = [...pinnedEff]
-  for (const name of baseSet) {
-    if (seen.has(name)) continue
-    if (!allowedNames.has(name)) continue
-    seed.push(name)
-    seen.add(name)
-  }
-  const baseCount = seed.length - pinnedEff.length
-  const seedTokens = seed.reduce((sum, name) => sum + (byName.get(name)?.tokens ?? 0), 0)
-  const allTokens = tools.reduce((sum, tool) => sum + (tool.tokens ?? 0), 0)
-  if (seed.length > limits.maxActiveTools || seedTokens > limits.maxActiveTokens) {
-    conflicts.push({ tool: '*', code: 'WORKSPACE_PINNED_OVER_BUDGET' })
-  }
-  const eligibleCount = Math.max(0, allowedNames.size - pinnedEff.length - baseCount)
-  let unmatched = { plugins: [] as string[], tools: [] as string[], tags: [] as string[] }
-  if (active && draft.scope.restrict) {
-    const pluginIds = new Set<string>()
-    const tags = new Set<string>()
-    for (const tool of tools) {
-      if (tool.pluginId) pluginIds.add(tool.pluginId)
-      for (const tag of tool.tags) tags.add(tag)
-    }
-    const uniq = (arr: string[]): string[] => Array.from(new Set(arr))
-    unmatched = {
-      plugins: uniq(draft.scope.allowPlugins).filter((p) => !pluginIds.has(p)),
-      tools: uniq(draft.scope.allowTools).filter((n) => !byName.has(n)),
-      tags: uniq(draft.scope.allowTags).filter((tag) => !tags.has(tag)),
-    }
-  }
-  const deniedCount = active
-    ? tools.filter((tool) => denied.has(tool.name) && tool.available).length
-    : 0
-  return {
-    pinnedCount: pinnedEff.length,
-    deniedCount,
-    eligibleCount,
-    seedCount: seed.length,
-    seedTokens,
-    allTokens,
-    savedRatio: allTokens > 0 ? Math.round((1 - seedTokens / allTokens) * 1000) / 1000 : 0,
-    conflicts,
-    unmatched,
-  }
-}
-
-type Uniform = 'eligible' | 'pinned' | 'denied' | 'mixed'
-
-function groupStateOf(tools: WorkspaceDetailTool[], draft: Draft): Uniform {
-  if (tools.length === 0) return 'eligible'
-  let pinned = 0
-  let denied = 0
-  for (const tool of tools) {
-    if (draft.denied.includes(tool.name)) denied += 1
-    else if (draft.pinned.includes(tool.name)) pinned += 1
-  }
-  if (pinned === tools.length) return 'pinned'
-  if (denied === tools.length) return 'denied'
-  if (pinned === 0 && denied === 0) return 'eligible'
-  return 'mixed'
-}
-
-function stateOf(name: string, draft: Draft): 'eligible' | 'pinned' | 'denied' {
-  if (draft.denied.includes(name)) return 'denied'
-  if (draft.pinned.includes(name)) return 'pinned'
-  return 'eligible'
-}
-
-interface VRow {
-  kind: 'group' | 'tool'
-  plugin: string
-  groupSize: number
-  tool?: WorkspaceDetailTool
-}
-
-function draftDiff(
-  base: Draft,
-  draft: Draft,
-): Array<{ field: string; before: string; after: string }> {
-  const out: Array<{ field: string; before: string; after: string }> = []
-  const push = (field: string, a: unknown, b: unknown): void => {
-    const sa = JSON.stringify(a)
-    const sb = JSON.stringify(b)
-    if (sa !== sb) out.push({ field, before: sa, after: sb })
-  }
-  push('mode', base.mode, draft.mode)
-  push('scope', base.scope, draft.scope)
-  push('pinned', base.pinned, draft.pinned)
-  push('denied', base.denied, draft.denied)
-  push('autoPull.mode', base.autoPullMode, draft.autoPullMode)
-  return out
-}
+import {
+  DEFAULT_LIMITS,
+  ROW_H,
+  VIEWPORT_H,
+  cloneDraft,
+  cmpStr,
+  computePreview,
+  countChanges,
+  draftDiff,
+  draftFromDetail,
+  groupStateOf,
+  patchFromDraft,
+  stateOf,
+  type Draft,
+  type Limits,
+  type VRow,
+} from './workspaces/model.js'
 
 function WorkspacesPageImpl(props: {
   refreshKey: number
@@ -877,80 +618,15 @@ function WorkspacesPageImpl(props: {
   const currentSessionWs = props.status.session?.workspace?.index ?? ''
   const editing = draft !== null
 
-  const listArea =
-    list === null && listErr === null
-      ? h(Skeleton, { cards: 2 })
-      : listErr
-        ? h(ErrorBox, { code: listErr, onRetry: () => setLocalKey((k) => k + 1) })
-        : (list ?? []).length === 0
-          ? h(Empty, { text: t('gateway.ws.none') })
-          : h(
-              'div',
-              {
-                className: 'tg-ws-toolbar',
-                role: 'group',
-                'aria-label': t('gateway.tab.workspaces'),
-              },
-              (list ?? []).map((w) =>
-                h(
-                  'button',
-                  {
-                    key: w.index,
-                    type: 'button',
-                    className: 'tg-ws-pill',
-                    'aria-pressed': w.index === selected,
-                    title: w.hostWorkspace
-                      ? `${w.hostWorkspace.title} · ${w.pathTail}`
-                      : w.pathTail,
-                    onClick: () => requestSwitch(w.index),
-                  },
-                  h('span', null, `${w.index} · ${w.hostWorkspace?.title || w.pathTail || '—'}`),
-                  h(
-                    Badge,
-                    { kind: w.configured ? 'success' : 'muted' },
-                    w.configured ? t('gateway.ws.configured') : t('gateway.ws.unconfigured'),
-                  ),
-                  w.hostWorkspace
-                    ? h(
-                        Badge,
-                        {
-                          kind: 'info',
-                          title: t('gateway.ws.hostWorkspaceTitle', {
-                            id: w.hostWorkspace.id,
-                            sessions: w.hostWorkspace.sessionCount,
-                          }),
-                        },
-                        t('gateway.ws.hostWorkspace'),
-                      )
-                    : null,
-                  w.sessionCount > 0
-                    ? h(
-                        Badge,
-                        { kind: 'muted' },
-                        t('gateway.ws.sessionCount', { count: w.sessionCount }),
-                      )
-                    : null,
-                  currentSessionWs === w.index
-                    ? h(Badge, { kind: 'info' }, t('gateway.ws.current'))
-                    : null,
-                  w.pendingSuggestions > 0
-                    ? h(Badge, { kind: 'info' }, `+${w.pendingSuggestions}`)
-                    : null,
-                ),
-              ),
-              hostSync
-                ? h(
-                    'span',
-                    {
-                      className: 'tg-muted tg-ws-hostsync',
-                      'data-ws-hostsync': hostSync.supported ? 'supported' : 'unsupported',
-                    },
-                    hostSync.supported
-                      ? t('gateway.ws.hostSync.supported', { count: hostSync.synced })
-                      : t('gateway.ws.hostSync.unsupported'),
-                  )
-                : null,
-            )
+  const listArea = h(WorkspaceListBar, {
+    list,
+    listErr,
+    selected,
+    currentSessionWs,
+    hostSync,
+    onSwitch: requestSwitch,
+    onRetry: () => setLocalKey((k) => k + 1),
+  })
 
   let editor: unknown = null
   if (selected !== '' && detailErr)
@@ -1024,109 +700,6 @@ function WorkspacesPageImpl(props: {
           ),
         )
       : null
-
-    const scopePlugins = Array.from(new Set([...pluginIds, ...d.scope.allowPlugins])).sort()
-    const scopeTools = Array.from(new Set([...allToolNames, ...d.scope.allowTools])).sort()
-    const scopeTags = Array.from(new Set([...allTags, ...d.scope.allowTags])).sort()
-    const pluginSet = new Set(pluginIds)
-    const toolSet = new Set(allToolNames)
-    const tagSet = new Set(allTags)
-    const scopeChip = (value: string, matched: boolean): Array<ReactElement | null> => [
-      h('span', { key: 'v' }, value),
-      matched
-        ? null
-        : h(
-            'span',
-            { key: 'u' },
-            ' ',
-            h(Badge, { kind: 'warning' }, t('gateway.ws.scope.unmatched')),
-          ),
-    ]
-    const scopeBlock = h(
-      'details',
-      { key: 'scope', className: 'tg-scope', open: d.scope.restrict },
-      h('summary', null, t('gateway.ws.scope')),
-      h(
-        'label',
-        { className: 'tg-chip' },
-        h('input', {
-          type: 'checkbox',
-          checked: d.scope.restrict,
-          onChange: (ev: { target: { checked: boolean } }) =>
-            setDraft((prev) =>
-              prev ? { ...prev, scope: { ...prev.scope, restrict: ev.target.checked } } : prev,
-            ),
-        }),
-        t('gateway.ws.scope.restrict'),
-      ),
-      d.scope.restrict &&
-        d.scope.allowPlugins.length + d.scope.allowTools.length + d.scope.allowTags.length === 0
-        ? h('p', { className: 'tg-error', role: 'alert' }, t('gateway.ws.scope.invalid'))
-        : null,
-      h(
-        'div',
-        { className: 'tg-scope-group' },
-        h('div', { className: 'tg-scope-group-title' }, t('gateway.ws.scope.plugins')),
-        h(
-          'div',
-          { className: 'tg-chips' },
-          scopePlugins.map((id) =>
-            h(
-              'label',
-              { key: id, className: 'tg-chip' },
-              h('input', {
-                type: 'checkbox',
-                checked: d.scope.allowPlugins.includes(id),
-                onChange: () => toggleScope('allowPlugins', id),
-              }),
-              ...scopeChip(id, pluginSet.has(id)),
-            ),
-          ),
-        ),
-      ),
-      h(
-        'div',
-        { className: 'tg-scope-group' },
-        h('div', { className: 'tg-scope-group-title' }, t('gateway.ws.scope.tools')),
-        h(
-          'div',
-          { className: 'tg-chips', style: { maxHeight: '120px', overflow: 'auto' } },
-          scopeTools.map((n) =>
-            h(
-              'label',
-              { key: n, className: 'tg-chip' },
-              h('input', {
-                type: 'checkbox',
-                checked: d.scope.allowTools.includes(n),
-                onChange: () => toggleScope('allowTools', n),
-              }),
-              ...scopeChip(n, toolSet.has(n)),
-            ),
-          ),
-        ),
-      ),
-      h(
-        'div',
-        { className: 'tg-scope-group' },
-        h('div', { className: 'tg-scope-group-title' }, t('gateway.ws.scope.tags')),
-        h(
-          'div',
-          { className: 'tg-chips' },
-          scopeTags.map((tag) =>
-            h(
-              'label',
-              { key: tag, className: 'tg-chip' },
-              h('input', {
-                type: 'checkbox',
-                checked: d.scope.allowTags.includes(tag),
-                onChange: () => toggleScope('allowTags', tag),
-              }),
-              ...scopeChip(tag, tagSet.has(tag)),
-            ),
-          ),
-        ),
-      ),
-    )
 
     const renderRow = (row: VRow, i: number): ReactElement => {
       const style = { top: `${i * ROW_H}px` }
@@ -1451,7 +1024,19 @@ function WorkspacesPageImpl(props: {
                 : null,
             )
           : null,
-        d.mode === 'custom' ? scopeBlock : null,
+        d.mode === 'custom'
+          ? h(ScopeEditor, {
+              scope: d.scope,
+              pluginIds,
+              allToolNames,
+              allTags,
+              onRestrictChange: (checked: boolean) =>
+                setDraft((prev) =>
+                  prev ? { ...prev, scope: { ...prev.scope, restrict: checked } } : prev,
+                ),
+              onToggle: toggleScope,
+            })
+          : null,
         h('div', { className: 'tg-muted', style: { marginBottom: '6px' } }, t('gateway.ws.kbHint')),
         rows.length === 0
           ? h(Empty, { text: t('gateway.pool.empty') })

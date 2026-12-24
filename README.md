@@ -2,7 +2,7 @@
 
 > 单包 DSH 插件：**工作空间最小工具集 + 渐进披露 + 动态筛选 + 缓存优先**，并内置只读优先的 React 运维面板与宿主侧 HTTP 桥。
 >
-> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查，并以真实 DSH 0.3.0-rc.5 随包官方文档/类型复核 0.3 API 契约；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7～v1.29 已在真实 DSH 0.3.0-rc.5 桌面宿主完成沙箱与真机验证。
+> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查，并以真实 DSH 0.3.0-rc.5 随包官方文档/类型复核 0.3 API 契约；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7～v1.30 已在真实 DSH 0.3.0-rc.5 桌面宿主完成沙箱与真机验证。
 
 ## 特性
 
@@ -17,6 +17,14 @@
 - **审计服务端闭环**：`/audit/query` 提供 kind/tool/actor/workspace/reasonCode/q/时间范围过滤、排序、分页、统计与分面；`/audit/export` 支持 JSON/CSV（≤5000 条、truncated 标记、RFC 4180 转义与公式注入防护）；面板提供统计卡、筛选、事件详情与导出下载。
 - **运维面板**：七标签（Overview / Workspaces / Pool / Session / Audit / Diagnostics / Config，v1.28 新增诊断页），支持策略矩阵、预览、乐观锁保存（`If-Match`）、审计与只读解释；面板失败仅丢 UI，不影响网关策略。`.tg-root` 为独立纵向滚动容器（适配宿主固定视口高度，长内容不被裁切）；工具池/审计统一客户端分页（默认 20 条/页，可选 20/50/100，页码窗口 + 首末页 + 摘要，搜索/筛选/改页大小自动回第 1 页）；表格最小宽度 720px，窄屏在容器内横向滚动且可聚焦，长详情换行并保留 `title` 全文；总览五卡片快捷入口、工具池↔审计按工具预筛选、会话/工作空间互跳与无会话一键绑定。样式经宿主 `ModuleLoader meta.stylesheets` 安装并只使用官方语义 token（明暗主题自适应、0.5px 中性描边、hover 媒体守卫、减动效与移动端触控尺寸）；语言切换即时重渲染；插件管理页展示 `locale/en.json`、`locale/zh.json` 与 36×36 透明底 `icon.svg`。
 - **安全边界**：HTTP 桥仅本机回环 + 同源 + 桌面标记校验（加密 socket 默认端口感知与严格 JSON Content-Type）；写路由令牌桶限流；请求体上限、超时、统一错误码信封与可选字段路径 `errors`；`bridge.enabled=false` 热禁用即时 503；工作空间存储默认 4 MiB / 256 档案（按池规模动态放宽列表上限并保留 4096 项安全护栏）、状态文件 8 MiB + 校验和 + `.bak`、`lstat` 拒绝符号链接与非普通文件、POSIX `0700/0600` 权限；GET 304 在途缓存失效时无条件重取（v1.11）；词表超量/非法键/控制字符拒绝（v1.12）；配置/工作空间热更新保留有效视图、`frozenView` 延迟放宽与每步重算超预算（v1.13）；隐藏调用统一返回结构化 `ToolErrorInfo`（`name=GatewayHiddenToolError` + `code`），宿主事件监听器全量防抛（v1.14）。
+
+## v1.30 网关核心模块化与文件行数治理摘要
+
+v1.30（`feature/v1.30-core-modularization`，`API_VERSION=1.30.0`）按领域边界与职责边界拆分超大单文件，公开 API、策略语义、配置/状态契约与运行时行为保持不变；`engines.dsh` 仍为 `>=0.2.3-alpha.2` 且不设上界，零运行时依赖，不依赖宿主新 API。
+
+- **网关核心纯函数域拆分**：`src/gateway/core.ts` 从 3705 行降至 3009 行，抽出 7 个无状态模块——`preset-scope.ts`（预设感知/预设官方工具集推导/PTC 投影/universe）、`hidden-verdict.ts`（隐藏调用阻断判定）、`explain.ts`（工具解释投影）、`discover.ts`（发现搜索/列表与文本净化）、`tools-command.ts`（`gateway_tools` 五类 action 编排接口）、`pool-view.ts`（池条目/插件投影）、`status-builder.ts`（状态投影）；队列入队、指标、审计、持久化等副作用仍集中在 `GatewayCore`，阻断码优先级与 G-15 根作用域剔除逻辑保持一致。
+- **面板工作空间页分层**：`src/client/pages/Workspaces.ts` 从 1507 行降至约 1120 行，抽出 `workspaces/model.ts`（草稿/限制/本地同构预览/差异/分组纯模型）、`workspaces/list-bar.ts`（列表工具条）、`workspaces/scope-editor.ts`（scope 折叠编辑区）；虚拟滚动、键盘导航、150ms 去抖服务端预览与本地回退语义不变。
+- **行数护栏与测试**：新增 `test/v130.test.ts` 8 条（拆分边界与行数上限、版本一致性、抽取纯函数行为、工作空间纯模型）；27 个测试文件 301 条用例全部通过，`e2e:sandbox` 39/39、`verify:real` 37/37（真实 DSH 0.3.0-rc.5，版本 `1.30.0/1.30.0`）；新增研究文档 26 号，文档集 35 篇同步至 v1.30，详见 `docs/网关端规范/26-网关核心模块化与文件行数治理研究.md`。
 
 ## v1.29 预设官方工具集最小常驻集摘要
 

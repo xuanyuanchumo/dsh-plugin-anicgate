@@ -2,9 +2,15 @@
 
 > Single-package DeepSeek Harness (DSH) plugin: workspace-scoped minimal tool sets, progressive disclosure, dynamic filtering and cache-first visibility control, with a bundled React operations panel and host-side HTTP bridge.
 >
-> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.4 through v1.27 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
+> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.30 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
 
 [中文 README](./README.md) · [Documentation set](./docs/README.md) · [Changelog](./CHANGELOG.md)
+
+## v1.30 gateway core modularization and file-size governance
+
+- **Pure domain extraction**: `src/gateway/core.ts` shrinks from 3705 to 3009 lines by extracting seven stateless modules: `preset-scope.ts` (preset awareness, preset official toolset derivation, PTC projection, session universe), `hidden-verdict.ts` (hidden-call block verdict), `explain.ts` (tool explain projection), `discover.ts` (discovery search/list and text sanitization), `tools-command.ts` (`gateway_tools` action orchestration interface), `pool-view.ts` (pool entries/plugins projection) and `status-builder.ts` (status projection). Side effects (feedback queue, metrics, audit, persistence) stay in `GatewayCore`; block-code precedence and G-15 root-scope exclusion are unchanged.
+- **Panel layering**: `src/client/pages/Workspaces.ts` shrinks from 1507 to about 1120 lines by extracting `workspaces/model.ts` (draft/limits/isomorphic preview/diff/grouping pure model), `workspaces/list-bar.ts` (workspace list toolbar) and `workspaces/scope-editor.ts` (scope fold editor); virtual scrolling, keyboard navigation, 150ms debounced server preview and local fallback are unchanged.
+- **Guards & tests**: new `test/v130.test.ts` (8 tests) covers split boundaries, line-count ceilings, version consistency, extracted pure behavior and workspace model; 27 test files / 301 tests pass, `e2e:sandbox` 39/39 and `verify:real` 37/37 on real DSH 0.3.0-rc.5 (`1.30.0/1.30.0`); new research doc 26 and 35 docs synced to v1.30.
 
 ## v1.27 unified logging and error observability
 

@@ -2,6 +2,32 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.30.0] - 2026-12-24
+
+v1.30 网关核心模块化与文件行数治理迭代（`feature/v1.30-core-modularization`）：按领域边界与职责边界拆分超大单文件，将 `GatewayCore` 的纯判定/投影域与工作空间面板纯模型/展示组件抽出为独立模块，公开 API、策略语义、配置/状态契约与运行时行为保持不变。`engines.dsh` 保持 `>=0.2.3-alpha.2` 不设上界，零运行时依赖、不依赖宿主新 API。
+
+### Added
+
+- **网关核心纯函数域** `src/gateway/`：新增 `preset-scope.ts`（`isPresetAwareActive`/`isPresetToolsetBaseEnabled`/`derivePresetToolset`（G-15 剔除 `I ∪ hostRootTools`）/`isPtcProjectionModel`/`deriveSessionUniverse`）、`hidden-verdict.ts`（`computeHiddenCallVerdict`：阻断码优先级与反馈入队判定，无副作用）、`explain.ts`（`buildToolExplain`）、`discover.ts`（`sanitizeDiscoverText`/`expandQueryTerms`/`searchDiscoverItems`/`listDiscoverItems`）、`tools-command.ts`（`runGatewayToolsCommand` 与 `GatewayToolsCommandHost`/`DiscoveryOutcome`，迁移五类 action、`PTC_BYPASS`/参数校验/legacy 预算与激活/停用结果回传）、`pool-view.ts`（`buildPoolEntries`/`buildPoolPlugins`）、`status-builder.ts`（`buildGatewayStatus` 与 `STATUS_HINT_CAP=16`）。
+- **面板工作空间页分层** `src/client/pages/workspaces/`：新增 `model.ts`（`Draft`/`Limits`/`DEFAULT_LIMITS`/`ROW_H`/`VIEWPORT_H`/`cmpStr`/`emptyScope`/`cloneDraft`/`draftFromDetail`/`symDiff`/`countChanges`/`normalizeScope`/`patchFromDraft`/`inDraftScope`/`computePreview`/`groupStateOf`/`stateOf`/`VRow`/`draftDiff`）、`list-bar.ts`（`WorkspaceListBar` 列表工具条）、`scope-editor.ts`（`ScopeEditor` scope 折叠编辑区）。
+- **护栏测试** `test/v130.test.ts` 8 条：拆分边界与行数上限（`core.ts ≤ 3100`、`Workspaces.ts ≤ 1250`、10 个新文件 ≤ 400 行、核心不再重复定义已迁移实现）、版本一致性（`1.30.0`）、抽取纯函数行为（G-15 剔除/预快照回退/开关、阻断码优先级/PTC bypass/入队语义、文本净化/同义词扩展）、工作空间纯模型（草稿变更/补丁/差异、本地同构预览冲突与三态分组）。
+
+### Changed
+
+- **核心拆分与清理** `src/gateway/core.ts`：`hiddenCallVerdict`/`explain`/`searchGatewayTools`/`listGatewayTools`/`runGatewayTools`（经 `toolsCommandHost()` 适配）/`poolEntries`/`poolPlugins`/`status`/`presetToolsetFor` 等改为委托纯模块；`feedbackQueue.push`、`hidden_call_blocked`、`discovery_activate_total`/`discovery_deactivate_total` 与 `discovery_activate`/`discovery_deactivate` 审计仍由核心统一执行；移除未使用导入；文件行数 3705 → 3009。
+- **工作空间页拆分** `src/client/pages/Workspaces.ts`：删除顶部纯模型与列表工具条/scope 编辑器内联 JSX，改为引用 `workspaces/*`；清理未使用导入；文件行数 1507 → 约 1120。
+- **版本统一**：`package.json`、`dsh-plugin.json`、`src/contracts.ts`（`API_VERSION`）、`GatewayCore.VERSION`、`scripts/verify-real.mjs` 期望版本统一至 `1.30.0`；`test/core.test.ts`、`test/v127.test.ts`、`test/v129.test.ts` 版本断言同步。
+- **文档集同步**：新增研究文档 `docs/网关端规范/26-网关核心模块化与文件行数治理研究.md`，文档集 35 篇（00～26 + 插件端 00～06 + 总览）同步至 v1.30；02 增模块化增量、06 增测试增量、09 增 TS-09 行数治理进度、11 增模块化不变量 M-1～M-5、12 增模块边界数据结构、README/README.en/docs README/00 索引与 CHANGELOG 增 v1.30 摘要，`doc-manifest.json` `setVersion=1.30` 并新增 `gateway-26`。
+
+### Fixed
+
+- **超大单文件与纯逻辑不可独立验证（G-16～G-21）**：核心与面板按领域边界拆分，纯判定/投影/预览模型可脱离宿主与 DOM 直接单测；未改动任何策略公式、阻断码优先级、副作用顺序或同构预览语义，杜绝拆分漂移。
+- **行数治理无回归护栏**：`test/v130.test.ts` 固化行数上限与拆分边界断言。
+
+### Security
+
+- 无新增路由、配置项、持久化字段、定时器或监听器；纯模块无状态且不缓存配置引用，热更新无残留；不扩大权限边界，阻断码优先级与宿主豁免/G-15 剔除逻辑保持一致；`client.js` 182.7 KB（≤320 KB 预算），构建闭包重算 `SHA256SUMS` 通过。
+
 ## [1.29.0] - 2026-12-24
 
 v1.29 预设官方工具集最小常驻集迭代（`feature/v1.29-preset-toolset-base`）：解决「当前会话使用 Agent 预设时，预设包含的工具（含频繁调用的 `pwsh`）不在最小可见集、被守卫报 `NOT_ACTIVE`」问题——动态获取会话所用 Agent 预设包含的官方工具集（宿主 `agentPresets.acquireScope(presetId)` 采集的 `hostPresetTools[presetId]`）作为该会话的最小常驻集并入 `baseSet`，其余（根作用域第三方/社区插件、MCP、CUA own/include 等）保持现有 progressive 动态发现/激活与隐藏调用反馈方案。`engines.dsh` 保持 `>=0.2.3-alpha.2` 不设上界，零运行时依赖、不依赖宿主新 API。
