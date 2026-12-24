@@ -272,10 +272,12 @@ describe('v1.28 persistence lifecycle hot toggle', () => {
       join(process.cwd(), 'src', 'client', 'pages', 'Diagnostics.ts'),
       'utf8',
     )
-    const config = await fs.readFile(
-      join(process.cwd(), 'src', 'client', 'pages', 'Config.ts'),
-      'utf8',
-    )
+    const config =
+      (await fs.readFile(join(process.cwd(), 'src', 'client', 'pages', 'Config.ts'), 'utf8')) +
+      (await fs.readFile(
+        join(process.cwd(), 'src', 'client', 'pages', 'config', 'form.ts'),
+        'utf8',
+      ))
     expect(app).toContain("'diagnostics'")
     expect(app).toContain('DiagnosticsPage')
     expect(page).toContain('API.diagnostics')

@@ -4,62 +4,18 @@ import { t } from '../i18n/dict.js'
 import { API, apiGet, errorText, isAborted } from '../api.js'
 import { Button, Card, Empty, ErrorBox, Pagination, Skeleton, type ToastMessage } from '../ui.js'
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '../pagination.js'
-import type { AuditEvent, AuditExportResult, AuditQueryResult } from '../types.js'
+import type { AuditExportResult, AuditQueryResult } from '../types.js'
 
-const TIME_RANGES = ['all', '15m', '1h', '24h', '7d', '30d'] as const
-type TimeRange = (typeof TIME_RANGES)[number]
-const RANGE_MS: Record<Exclude<TimeRange, 'all'>, number> = {
-  '15m': 15 * 60_000,
-  '1h': 60 * 60_000,
-  '24h': 24 * 60 * 60_000,
-  '7d': 7 * 24 * 60 * 60_000,
-  '30d': 30 * 24 * 60 * 60_000,
-}
-const ACTORS = ['policy', 'user', 'guard', 'system'] as const
-
-interface Filters {
-  kind: string
-  tool: string
-  actor: string
-  workspace: string
-  reasonCode: string
-  q: string
-  timeRange: TimeRange
-}
-
-function filterParams(f: Filters): URLSearchParams {
-  const params = new URLSearchParams()
-  if (f.kind.trim() !== '') params.set('kind', f.kind.trim())
-  if (f.tool.trim() !== '') params.set('tool', f.tool.trim())
-  if (f.actor !== '') params.set('actor', f.actor)
-  if (f.workspace !== '') params.set('workspace', f.workspace)
-  if (f.reasonCode !== '') params.set('reasonCode', f.reasonCode)
-  if (f.q.trim() !== '') params.set('q', f.q.trim())
-  if (f.timeRange !== 'all') params.set('since', String(Date.now() - RANGE_MS[f.timeRange]))
-  return params
-}
-
-function eventDetailText(ev: AuditEvent): string {
-  if (!ev.detail) return '—'
-  const entries = Object.entries(ev.detail)
-  return entries.length > 0 ? entries.map(([k, v]) => `${k}=${String(v)}`).join(' ') : '—'
-}
-
-function formatTime(ts: number): string {
-  try {
-    return new Date(ts).toLocaleString()
-  } catch {
-    return String(ts)
-  }
-}
-
-function formatIso(ts: number): string {
-  try {
-    return new Date(ts).toISOString()
-  } catch {
-    return String(ts)
-  }
-}
+import {
+  filterParams,
+  eventDetailText,
+  formatTime,
+  formatIso,
+  type FilterKey,
+  type Filters,
+  type TimeRange,
+} from './audit/model.js'
+import { AuditFilterBar, AuditStats } from './audit/filter-bar.js'
 
 function AuditPageImpl(props: {
   refreshKey: number
@@ -162,6 +118,17 @@ function AuditPageImpl(props: {
     setPage(1)
   }
 
+  const setFilter = (key: FilterKey, value: string): void => {
+    if (key === 'kind') setKind(value)
+    else if (key === 'tool') setTool(value)
+    else if (key === 'actor') setActor(value)
+    else if (key === 'workspace') setWorkspace(value)
+    else if (key === 'reasonCode') setReasonCode(value)
+    else if (key === 'q') setQ(value)
+    else if (key === 'timeRange') setTimeRange(value as TimeRange)
+    setPage(1)
+  }
+
   const runExport = (format: 'csv' | 'json'): void => {
     if (exporting !== null) return
     setExporting(format)
@@ -197,10 +164,6 @@ function AuditPageImpl(props: {
       .finally(() => setExporting(null))
   }
 
-  const facets = result?.facets
-  const workspaceOptions = facets?.workspaces ?? []
-  const reasonOptions = facets?.reasonCodes ?? []
-
   return h(
     'div',
     null,
@@ -212,243 +175,17 @@ function AuditPageImpl(props: {
           ? h(Button, { variant: 'ghost', onClick: props.onOpenPool }, t('gateway.audit.openPool'))
           : undefined,
       },
-      result
-        ? h(
-            'div',
-            { className: 'tg-audit-stats' },
-            h(
-              'div',
-              { className: 'tg-audit-stat' },
-              h('div', { className: 'tg-audit-stat-k' }, t('gateway.audit.summary.stored')),
-              h(
-                'div',
-                { className: 'tg-audit-stat-v', 'data-audit-stat': 'stored' },
-                String(result.stats.stored),
-              ),
-            ),
-            h(
-              'div',
-              { className: 'tg-audit-stat' },
-              h('div', { className: 'tg-audit-stat-k' }, t('gateway.audit.summary.matched')),
-              h(
-                'div',
-                { className: 'tg-audit-stat-v', 'data-audit-stat': 'matched' },
-                String(result.total),
-              ),
-            ),
-            h(
-              'div',
-              { className: 'tg-audit-stat' },
-              h('div', { className: 'tg-audit-stat-k' }, t('gateway.audit.summary.dropped')),
-              h(
-                'div',
-                { className: 'tg-audit-stat-v', 'data-audit-stat': 'dropped' },
-                String(result.stats.dropped),
-              ),
-            ),
-            h(
-              'div',
-              { className: 'tg-audit-stat' },
-              h('div', { className: 'tg-audit-stat-k' }, t('gateway.audit.summary.retention')),
-              h(
-                'div',
-                { className: 'tg-audit-stat-v', 'data-audit-stat': 'retention' },
-                t('gateway.audit.summary.days', { days: result.stats.retentionDays }),
-              ),
-            ),
-            h(
-              'div',
-              { className: 'tg-audit-stat' },
-              h('div', { className: 'tg-audit-stat-k' }, t('gateway.audit.summary.maxEntries')),
-              h('div', { className: 'tg-audit-stat-v' }, String(result.stats.maxEntries)),
-            ),
-          )
-        : null,
-      h(
-        'div',
-        { className: 'tg-audit-filters' },
-        h(
-          'label',
-          { className: 'tg-audit-field', style: { flex: '2 1 220px' } },
-          h('span', null, t('gateway.audit.filterQ')),
-          h('input', {
-            className: 'tg-input',
-            placeholder: t('gateway.audit.filterQPlaceholder'),
-            value: q,
-            onChange: (ev: { target: { value: string } }) => {
-              setQ(ev.target.value)
-              setPage(1)
-            },
-          }),
-        ),
-        h(
-          'label',
-          { className: 'tg-audit-field' },
-          h('span', null, t('gateway.audit.filterKind')),
-          h('input', {
-            className: 'tg-input',
-            list: 'tg-audit-kinds',
-            placeholder: t('gateway.audit.filterKindPlaceholder'),
-            value: kind,
-            onChange: (ev: { target: { value: string } }) => {
-              setKind(ev.target.value)
-              setPage(1)
-            },
-          }),
-          h(
-            'datalist',
-            { id: 'tg-audit-kinds' },
-            (facets?.kinds ?? []).map((f) =>
-              h('option', { key: f.value, value: f.value }, String(f.count)),
-            ),
-          ),
-        ),
-        h(
-          'label',
-          { className: 'tg-audit-field' },
-          h('span', null, t('gateway.audit.filterTool')),
-          h('input', {
-            className: 'tg-input',
-            list: 'tg-audit-tools',
-            placeholder: t('gateway.audit.filterToolPlaceholder'),
-            value: tool,
-            onChange: (ev: { target: { value: string } }) => {
-              setTool(ev.target.value)
-              setPage(1)
-            },
-          }),
-          h(
-            'datalist',
-            { id: 'tg-audit-tools' },
-            (facets?.tools ?? []).map((f) =>
-              h('option', { key: f.value, value: f.value }, String(f.count)),
-            ),
-          ),
-        ),
-        h(
-          'label',
-          { className: 'tg-audit-field' },
-          h('span', null, t('gateway.audit.filterActor')),
-          h(
-            'select',
-            {
-              className: 'tg-select',
-              value: actor,
-              onChange: (ev: { target: { value: string } }) => {
-                setActor(ev.target.value)
-                setPage(1)
-              },
-            },
-            h('option', { key: 'all', value: '' }, t('gateway.audit.allActors')),
-            ACTORS.map((a) => h('option', { key: a, value: a }, t(`gateway.audit.actor.${a}`))),
-          ),
-        ),
-        h(
-          'label',
-          { className: 'tg-audit-field' },
-          h('span', null, t('gateway.audit.filterWorkspace')),
-          h(
-            'select',
-            {
-              className: 'tg-select',
-              value: workspace,
-              onChange: (ev: { target: { value: string } }) => {
-                setWorkspace(ev.target.value)
-                setPage(1)
-              },
-            },
-            h('option', { key: 'all', value: '' }, t('gateway.audit.allWorkspaces')),
-            workspace !== '' && !workspaceOptions.some((w) => w.value === workspace)
-              ? h('option', { key: 'current', value: workspace }, workspace)
-              : null,
-            workspaceOptions.map((w) =>
-              h(
-                'option',
-                { key: w.value, value: w.value },
-                t('gateway.audit.optionWithCount', { value: w.value, count: w.count }),
-              ),
-            ),
-          ),
-        ),
-        h(
-          'label',
-          { className: 'tg-audit-field' },
-          h('span', null, t('gateway.audit.filterReasonCode')),
-          h(
-            'select',
-            {
-              className: 'tg-select',
-              value: reasonCode,
-              onChange: (ev: { target: { value: string } }) => {
-                setReasonCode(ev.target.value)
-                setPage(1)
-              },
-            },
-            h('option', { key: 'all', value: '' }, t('gateway.audit.allReasonCodes')),
-            reasonCode !== '' && !reasonOptions.some((r) => r.value === reasonCode)
-              ? h('option', { key: 'current', value: reasonCode }, reasonCode)
-              : null,
-            reasonOptions.map((r) =>
-              h(
-                'option',
-                { key: r.value, value: r.value },
-                t('gateway.audit.optionWithCount', { value: r.value, count: r.count }),
-              ),
-            ),
-          ),
-        ),
-        h(
-          'label',
-          { className: 'tg-audit-field', style: { flex: '0 1 140px' } },
-          h('span', null, t('gateway.audit.filterTime')),
-          h(
-            'select',
-            {
-              className: 'tg-select',
-              value: timeRange,
-              onChange: (ev: { target: { value: string } }) => {
-                setTimeRange(ev.target.value as TimeRange)
-                setPage(1)
-              },
-            },
-            TIME_RANGES.map((r) => h('option', { key: r, value: r }, t(`gateway.audit.time.${r}`))),
-          ),
-        ),
-        h(
-          'div',
-          { className: 'tg-audit-actions' },
-          h(
-            Button,
-            { variant: 'default', onClick: () => setLocalKey((k) => k + 1) },
-            t('gateway.nav.refresh'),
-          ),
-          hasFilters
-            ? h(
-                Button,
-                { variant: 'ghost', onClick: clearFilters },
-                t('gateway.audit.clearFilters'),
-              )
-            : null,
-          h(
-            Button,
-            {
-              variant: 'default',
-              disabled: exporting !== null,
-              onClick: () => runExport('csv'),
-            },
-            exporting === 'csv' ? t('gateway.audit.exporting') : t('gateway.audit.exportCsv'),
-          ),
-          h(
-            Button,
-            {
-              variant: 'default',
-              disabled: exporting !== null,
-              onClick: () => runExport('json'),
-            },
-            exporting === 'json' ? t('gateway.audit.exporting') : t('gateway.audit.exportJson'),
-          ),
-        ),
-      ),
+      result ? h(AuditStats, { result }) : null,
+      h(AuditFilterBar, {
+        value: filters,
+        facets: result?.facets,
+        hasFilters,
+        exporting,
+        onField: setFilter,
+        onClear: clearFilters,
+        onRefresh: () => setLocalKey((k) => k + 1),
+        onExport: runExport,
+      }),
       h('p', { className: 'tg-inline-note' }, t('gateway.audit.note')),
       error ? h(ErrorBox, { code: error, onRetry: () => setLocalKey((k) => k + 1) }) : null,
       result === null && !error
