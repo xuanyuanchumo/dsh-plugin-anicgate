@@ -2,9 +2,19 @@
 
 > Single-package DeepSeek Harness (DSH) plugin: workspace-scoped minimal tool sets, progressive disclosure, dynamic filtering and cache-first visibility control, with a bundled React operations panel and host-side HTTP bridge.
 >
-> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.31 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
+> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.32 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
 
 [中文 README](./README.md) · [Documentation set](./docs/README.md) · [Changelog](./CHANGELOG.md)
+
+## v1.32 common-standard file-size governance and domain re-splitting
+
+- **Workspace patch pure domain**: `src/workspace/patch.ts` holds `cloneScope`/`validatePatch`/`applyWorkspacePatch`/`isProfileTooLarge`/`isTightening`; `workspace/view.ts` shrinks 642 -> 375 lines and re-exports the patch API.
+- **Panel presentation data domains**: `src/client/panel-css.ts` holds `PANEL_CSS`; `src/client/icons.ts` holds `GatewayIcon`/`ExternalLinkIcon`/`GithubIcon`; `client/ui.ts` shrinks 760 -> 495 lines with compatibility re-exports.
+- **State codec pure domain**: `src/storage/state-codec.ts` holds snapshot/state interfaces plus `sessionToSnapshot`/`isValidSessionSnapshot`/`sanitizeSessionSnapshot`/`parseStateFile`/`checksumOf`/`snapshotDigest`; `state-store.ts` shrinks 734 -> 377 lines while `StateStore` keeps atomic writes, debounce and cleanup state machine unchanged.
+- **Host plugin catalog normalize pure domain**: `src/host/plugin-catalog-normalize.ts` holds catalog caps, localized text/icon sanitization, inventory/bundles/loader aggregation, catalog sanitize and empty catalog; `plugin-catalog.ts` shrinks 631 -> 224 lines and keeps service resolution/timeout collection.
+- **Contracts split by domain**: `src/contracts.ts` shrinks 768 -> 11 lines as a barrel over `contracts/core.ts`/`workspace.ts`/`gateway.ts`/`pool.ts`/`audit-config.ts`/`diagnostics.ts` (`API_VERSION` lives in diagnostics); cross-domain imports are `import type` only.
+- **HTTP route table pure domain**: `src/bridge/route-table.ts` holds path constants, context/reply types, parameter parsing, workspaces prefix dispatch and `EXACT_GROUPS`/`EXACT_BY_PATH`; `bridge/routes.ts` shrinks 865 -> 372 lines and keeps `createBridge`/`registerBridge`/`bridgeRoutes` with compatibility re-exports.
+- **Guards**: new `test/v132.test.ts` (9 tests) covers line ceilings, duplicate-implementation removal, compatibility re-exports, version sync and patch/state-codec/plugin-catalog/route-table/ui/contracts behavior; new research doc 28 and 37 docs synced to v1.32.
 
 ## v1.31 second-round file splitting and pure data/validation domains
 

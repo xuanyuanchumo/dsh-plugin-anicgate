@@ -1,8 +1,8 @@
-import type { AutoPullMode, WorkspaceDetail, WorkspaceMode, WorkspacePatch, WorkspacePreview, WorkspaceProfile, WorkspaceScope, WorkspaceSummary } from '../contracts.js';
+import type { WorkspaceDetail, WorkspaceMode, WorkspacePreview, WorkspaceProfile, WorkspaceScope, WorkspaceSummary } from '../contracts.js';
 import type { Config } from '../config.js';
 import type { PoolSnapshot, ToolRecord } from '../model/types.js';
 import { type WorkspaceIndexEntry, type WorkspaceView } from './types.js';
-export declare function cloneScope(scope: WorkspaceScope): WorkspaceScope;
+export { applyWorkspacePatch, cloneScope, isProfileTooLarge, isTightening, validatePatch, type ApplyPatchContext, type PatchValidation, } from './patch.js';
 export declare function inScope(rec: Pick<ToolRecord, 'name' | 'pluginId' | 'tags'>, scope: WorkspaceScope): boolean;
 /** 测试辅助：清空视图缓存。 */
 export declare function clearViewCache(): void;
@@ -26,23 +26,5 @@ export interface UsageWindowRow {
     sessions: number;
 }
 export declare function projectDetail(entry: WorkspaceIndexEntry, prof: WorkspaceProfile | null, view: WorkspaceView, pool: PoolSnapshot, cfg: Config, usage: ReadonlyMap<string, UsageWindowRow>, sessionCount: number): WorkspaceDetail;
-export interface PatchValidation {
-    ok: boolean;
-    message?: string;
-    patch?: WorkspacePatch;
-}
-/** 校验 WorkspacePatch 白名单与边界（错误信息仅含字段路径，不回显值）。 */
-export declare function validatePatch(input: unknown, cfg: Config, poolSize?: number): PatchValidation;
-export interface ApplyPatchContext {
-    key: string;
-    roots: string[];
-    now: number;
-    defaultAutoPullMode: AutoPullMode;
-}
-/** 纯函数应用 patch（12 A13 第 [1][3] 步）：数组整体替换、保留已有条目的 source/since。 */
-export declare function applyWorkspacePatch(current: WorkspaceProfile | null, patch: WorkspacePatch, ctx: ApplyPatchContext): WorkspaceProfile;
-export declare function isProfileTooLarge(profile: WorkspaceProfile): boolean;
-/** 收紧判定：新增 denied ∪ scope 缩小 ∪ 删除（相对该 profile 上一版本）；仅此需下一步对账移除。 */
-export declare function isTightening(prev: WorkspaceProfile | null, next: WorkspaceProfile | null): boolean;
 export declare function sortProfilesByIndex(entries: WorkspaceIndexEntry[]): WorkspaceIndexEntry[];
 export declare function modeOrDefault(mode: WorkspaceMode | undefined): WorkspaceMode;

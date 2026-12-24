@@ -5,10 +5,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { GatewayServiceFace } from './service.js';
 import { type BridgeConfig } from './config.js';
-import { DESKTOP_MARKER, TokenBucket } from './http.js';
-export declare const API_BASE = "/api/tool-gateway";
-export declare const WORKSPACES_BASE = "/api/tool-gateway/workspaces";
-export type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+import { TokenBucket, DESKTOP_MARKER } from './http.js';
+import { type BridgePersistence } from './route-table.js';
+export { API_BASE, WORKSPACES_BASE, type Method, type BridgePersistence, type BridgePersistenceInfo, type BridgePersistenceResult, } from './route-table.js';
 export { DEFAULT_BRIDGE_CONFIG, normalizeBridgeConfig, type BridgeConfig } from './config.js';
 /** 宿主 webServer 路由对象（DSH WebRoute 的兼容子集）。 */
 export interface WebRoute {
@@ -19,18 +18,6 @@ export interface WebRoute {
 }
 export interface WebServerFace {
     register?: (route: WebRoute) => () => void;
-}
-export interface BridgePersistenceInfo {
-    supported: boolean;
-}
-export interface BridgePersistenceResult {
-    persisted: boolean;
-    reason?: 'unavailable' | 'failed';
-}
-/** v1.16：可选配置持久化适配器（index.ts 按宿主 configEditor 能力注入）。 */
-export interface BridgePersistence {
-    info(): BridgePersistenceInfo;
-    persist(nextConfig: Record<string, unknown>): Promise<BridgePersistenceResult>;
 }
 export interface BridgeDeps {
     getService: () => GatewayServiceFace | null | undefined;

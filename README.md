@@ -2,7 +2,7 @@
 
 > 单包 DSH 插件：**工作空间最小工具集 + 渐进披露 + 动态筛选 + 缓存优先**，并内置只读优先的 React 运维面板与宿主侧 HTTP 桥。
 >
-> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查，并以真实 DSH 0.3.0-rc.5 随包官方文档/类型复核 0.3 API 契约；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7～v1.31 已在真实 DSH 0.3.0-rc.5 桌面宿主完成沙箱与真机验证。
+> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查，并以真实 DSH 0.3.0-rc.5 随包官方文档/类型复核 0.3 API 契约；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7～v1.32 已在真实 DSH 0.3.0-rc.5 桌面宿主完成沙箱与真机验证。
 
 ## 特性
 
@@ -17,6 +17,18 @@
 - **审计服务端闭环**：`/audit/query` 提供 kind/tool/actor/workspace/reasonCode/q/时间范围过滤、排序、分页、统计与分面；`/audit/export` 支持 JSON/CSV（≤5000 条、truncated 标记、RFC 4180 转义与公式注入防护）；面板提供统计卡、筛选、事件详情与导出下载。
 - **运维面板**：七标签（Overview / Workspaces / Pool / Session / Audit / Diagnostics / Config，v1.28 新增诊断页），支持策略矩阵、预览、乐观锁保存（`If-Match`）、审计与只读解释；面板失败仅丢 UI，不影响网关策略。`.tg-root` 为独立纵向滚动容器（适配宿主固定视口高度，长内容不被裁切）；工具池/审计统一客户端分页（默认 20 条/页，可选 20/50/100，页码窗口 + 首末页 + 摘要，搜索/筛选/改页大小自动回第 1 页）；表格最小宽度 720px，窄屏在容器内横向滚动且可聚焦，长详情换行并保留 `title` 全文；总览五卡片快捷入口、工具池↔审计按工具预筛选、会话/工作空间互跳与无会话一键绑定。样式经宿主 `ModuleLoader meta.stylesheets` 安装并只使用官方语义 token（明暗主题自适应、0.5px 中性描边、hover 媒体守卫、减动效与移动端触控尺寸）；语言切换即时重渲染；插件管理页展示 `locale/en.json`、`locale/zh.json` 与 36×36 透明底 `icon.svg`。
 - **安全边界**：HTTP 桥仅本机回环 + 同源 + 桌面标记校验（加密 socket 默认端口感知与严格 JSON Content-Type）；写路由令牌桶限流；请求体上限、超时、统一错误码信封与可选字段路径 `errors`；`bridge.enabled=false` 热禁用即时 503；工作空间存储默认 4 MiB / 256 档案（按池规模动态放宽列表上限并保留 4096 项安全护栏）、状态文件 8 MiB + 校验和 + `.bak`、`lstat` 拒绝符号链接与非普通文件、POSIX `0700/0600` 权限；GET 304 在途缓存失效时无条件重取（v1.11）；词表超量/非法键/控制字符拒绝（v1.12）；配置/工作空间热更新保留有效视图、`frozenView` 延迟放宽与每步重算超预算（v1.13）；隐藏调用统一返回结构化 `ToolErrorInfo`（`name=GatewayHiddenToolError` + `code`），宿主事件监听器全量防抛（v1.14）。
+
+## v1.32 常见标准行数治理与领域再拆分摘要
+
+v1.32（`feature/v1.32-file-split`，`API_VERSION=1.32.0`）围绕「单文件代码行数需符合常见开发标准——沿着清晰的领域边界和职责边界进行拆分」，第三批对 6 个 630～870 行核心文件按领域边界拆分，公开导出通过兼容再导出保留，运行时行为、策略语义与配置/状态契约不变；`engines.dsh` 仍为 `>=0.2.3-alpha.2` 无上界、零运行时依赖、无新增宿主 API。
+
+- **工作空间 patch 纯域**：`src/workspace/patch.ts` 承载 `cloneScope`/`validatePatch`/`applyWorkspacePatch`/`isProfileTooLarge`/`isTightening`；`workspace/view.ts` 642 → 375 行并再导出 patch API。
+- **面板展示数据域**：`src/client/panel-css.ts` 承载 `PANEL_CSS`，`src/client/icons.ts` 承载 `GatewayIcon`/`ExternalLinkIcon`/`GithubIcon`；`client/ui.ts` 760 → 495 行并兼容再导出。
+- **状态编解码纯域**：`src/storage/state-codec.ts` 承载快照/状态接口与 `sessionToSnapshot`/`isValidSessionSnapshot`/`sanitizeSessionSnapshot`/`parseStateFile`/`checksumOf`/`snapshotDigest`；`state-store.ts` 734 → 377 行，`StateStore` 写盘/防抖/清理状态机不变。
+- **宿主插件目录规范化纯域**：`src/host/plugin-catalog-normalize.ts` 承载目录上限、文本/图标清洗、三类快照聚合、目录 sanitize 与空目录构造；`plugin-catalog.ts` 631 → 224 行并保留服务解析/超时采集。
+- **契约按领域分区**：`src/contracts.ts` 768 → 11 行 barrel，拆为 `contracts/core.ts`/`workspace.ts`/`gateway.ts`/`pool.ts`/`audit-config.ts`/`diagnostics.ts`（`API_VERSION` 位于 diagnostics）；跨域只用 `import type`。
+- **HTTP 路由表纯域**：`src/bridge/route-table.ts` 承载路径常量、上下文/响应类型、参数解析、workspaces 前缀分发与 `EXACT_GROUPS`/`EXACT_BY_PATH`；`bridge/routes.ts` 865 → 372 行，保留 `createBridge`/`registerBridge`/`bridgeRoutes` 与兼容再导出。
+- **护栏与测试**：新增 `test/v132.test.ts` 9 条（行数上限、重复实现清理、兼容再导出、版本一致性、patch/state-codec/plugin-catalog/route-table/ui/contracts 行为）；新增研究文档 28 号，文档集 37 篇同步至 v1.32，详见 `docs/网关端规范/28-常见标准行数治理与领域再拆分研究.md`。
 
 ## v1.31 第二批单文件拆分与数据/校验域抽离摘要
 
