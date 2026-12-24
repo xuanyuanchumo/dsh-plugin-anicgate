@@ -2,6 +2,34 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.34.0] - 2026-12-24
+
+v1.34 第四批面板页面职责拆分（`feature/v1.34-file-split`）：继续沿领域/职责边界拆分 3 个 500～700 行面板页面，页面容器、纯模型、派生视图与展示卡片分层，DOM/i18n/状态机/请求与清理行为零漂移；`engines.dsh` 保持 `>=0.2.3-alpha.2` 无上界、零新增运行时依赖、无新增宿主 API/路由/配置项/持久化字段。
+
+### Added
+
+- **审计页纯模型/展示域**：`src/client/pages/audit/model.ts`（60 行）、`src/client/pages/audit/filter-bar.ts`（235 行：`AuditStats`/`AuditFilterBar`）。
+- **配置页表单域**：`src/client/pages/config/form.ts`（433 行：`ConfigForm` 字段渲染器/常驻集多选/分组表单）。
+- **总览页视图/卡片域**：`src/client/pages/overview/view.ts`（361 行：`OverviewView`）、`src/client/pages/overview/budget.ts`（277 行：`BudgetCard`/`StabilityCard`）。
+- **护栏测试** `test/v134.test.ts` 5 条：8 文件行数上限与导出可调用、原页面去重复实现与组合、版本 `1.34.0` 一致性、`filterParams` 过滤边界、审计窗口/详情/时间格式化。
+
+### Changed
+
+- `src/client/pages/Audit.ts` 623 → 360 行：保留取数/导出/分页/展开状态机与页面组合，新增 `setFilter` 统一更新过滤字段并重置页码。
+- `src/client/pages/Config.ts` 685 → 268 行：保留草稿/If-Match 保存/冲突重载/持久化降级/保存栏与包裹布局，清理迁出后未使用导入。
+- `src/client/pages/Overview.ts` 596 → 57 行：仅保留配置拉取与降级重试 hooks，渲染交 `OverviewView`。
+- `test/v129.test.ts` Config 源码静态断言改为 `Config.ts + config/form.ts` 聚合。
+- **版本统一**：`package.json`、`dsh-plugin.json`、`src/contracts/diagnostics.ts`（`API_VERSION`）、`GatewayCore.VERSION`、`scripts/verify-real.mjs` 统一 `1.34.0`；`test/core/v127/v129/v130/v131/v132/v133.test.ts` 版本断言同步。
+- **文档集同步**：新增 `docs/网关端规范/30-第四批面板页面职责拆分与展示域抽离研究.md`，文档集 39 篇同步至 v1.34；02/06/09/11/12 增 v1.34 增量章节，README/README.en/docs README/00 索引与 CHANGELOG 增 v1.34 摘要，`doc-manifest.json` `setVersion=1.34` 并新增 `gateway-30`。
+
+### Fixed
+
+- **第四批面板页面职责混杂（G-40～G-42）**：审计纯模型/统计/过滤条、配置字段渲染器与表单、总览派生视图与预算/稳定度卡片从页面组件抽离，保持 DOM/i18n/状态机/请求与清理行为零漂移。
+
+### Security
+
+- 安全与隐私边界不变：`filterParams` 仍 trim 后经 `URLSearchParams` 编码；配置保存仍通过 `apiWrite` 携带 If-Match，不绕过 409 冲突保护；子展示组件不直接访问网络/存储；零新增运行时依赖，`engines.dsh` 无上界。
+
 ## [1.33.0] - 2026-12-24
 
 v1.33 第三批常见标准行数治理（`feature/v1.33-file-split`）：围绕「单文件代码行数需符合常见开发标准——沿着清晰的领域边界和职责边界进行拆分」，对 5 个 500～900 行核心文件按领域边界跨层再拆分；公开导出以兼容再导出保留，运行时行为、策略语义与配置/状态契约不变。`engines.dsh` 保持 `>=0.2.3-alpha.2` 不设上界，零运行时依赖、无新增宿主 API/路由/配置项/持久化字段/定时器/监听器。

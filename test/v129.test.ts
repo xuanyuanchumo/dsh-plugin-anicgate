@@ -593,7 +593,9 @@ describe('v1.29 panel and contract bindings', () => {
   it('wires the preset toolset switch and session badge into panel sources and contracts', async () => {
     const { readFileSync: read } = await import('node:fs')
     const root = process.cwd()
-    const configPage = read(join(root, 'src/client/pages/Config.ts'), 'utf8')
+    const configPage =
+      read(join(root, 'src/client/pages/Config.ts'), 'utf8') +
+      read(join(root, 'src/client/pages/config/form.ts'), 'utf8')
     expect(configPage).toContain(
       "boolField('presetToolsetBaseEnabled', 'presetToolsetBaseEnabled')",
     )
@@ -622,12 +624,12 @@ describe('v1.29 panel and contract bindings', () => {
       read(join(root, 'src/contracts/gateway.ts'), 'utf8') +
       read(join(root, 'src/contracts/diagnostics.ts'), 'utf8')
     expect(contracts).toContain('presetToolsetApplied?: boolean')
-    expect(contracts).toContain("API_VERSION = '1.33.0'")
+    expect(contracts).toContain("API_VERSION = '1.34.0'")
     const index = read(join(root, 'src/index.ts'), 'utf8')
     expect(index).toContain('presetToolsetBaseEnabled')
     const dshPlugin = JSON.parse(read(join(root, 'dsh-plugin.json'), 'utf8')) as {
       version: string
     }
-    expect(dshPlugin.version).toBe('1.33.0')
+    expect(dshPlugin.version).toBe('1.34.0')
   })
 })

@@ -2,9 +2,16 @@
 
 > Single-package DeepSeek Harness (DSH) plugin: workspace-scoped minimal tool sets, progressive disclosure, dynamic filtering and cache-first visibility control, with a bundled React operations panel and host-side HTTP bridge.
 >
-> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.33 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
+> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.34 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
 
 [中文 README](./README.md) · [Documentation set](./docs/README.md) · [Changelog](./CHANGELOG.md)
+
+## v1.34 fourth-round panel page responsibility split and presentation-domain extraction
+
+- **Audit page**: `pages/audit/model.ts` holds time ranges/actors, `Filters`/`FilterKey`, `filterParams`/`eventDetailText`/`formatTime`/`formatIso`; `pages/audit/filter-bar.ts` holds `AuditStats`/`AuditFilterBar` presentational components; `Audit.ts` shrinks 623 -> 360 lines keeping fetch/export/pagination/expand state machine.
+- **Config page**: `pages/config/form.ts` holds `ConfigForm` field renderers, base-tool multi-select and grouped form; `Config.ts` shrinks 685 -> 268 lines keeping draft/If-Match save/conflict reload/persistence fallback/save bar.
+- **Overview page**: `pages/overview/view.ts` holds `CAP_KEYS`/derived metrics/capability, pool and workspace cards; `pages/overview/budget.ts` holds `BudgetCard`/`StabilityCard`; `Overview.ts` shrinks 596 -> 57 lines keeping config fetch and degraded retry hooks only.
+- **Guards**: new `test/v134.test.ts` (5 tests) covers line ceilings for 8 files, page composition/no duplicate implementation, version sync `1.34.0`, `filterParams` boundaries and audit enums/detail/time formatting; `v129` source assertions aggregate `config/form.ts`; new research doc 30, 39 docs synced to v1.34.
 
 ## v1.33 third-round common-standard file-size governance and cross-layer re-splitting
 
