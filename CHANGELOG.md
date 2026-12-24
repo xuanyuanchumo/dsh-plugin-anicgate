@@ -2,6 +2,39 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.32.0] - 2026-12-24
+
+v1.32 常见标准行数治理（`feature/v1.32-file-split`）：围绕「单文件代码行数需符合常见开发标准——沿着清晰的领域边界和职责边界进行拆分」，第三批抽离 12 个领域文件并把 `contracts.ts` 收口为 6 领域 barrel；公开导出以兼容再导出保留，运行时行为、策略语义与配置/状态契约不变。`engines.dsh` 保持 `>=0.2.3-alpha.2` 不设上界，零运行时依赖、无新增宿主 API/路由/配置项/持久化字段/定时器/监听器。
+
+### Added
+
+- **工作空间 patch 纯域** `src/workspace/patch.ts`（289 行）：`cloneScope`/`PatchValidation`/`validatePatch`/`ApplyPatchContext`/`applyWorkspacePatch`/`isProfileTooLarge`/`isTightening` 与 `PATCH_KEYS`/`SCOPE_KEYS`/`PLUGIN_ID_RE`/`TAG_RE`。
+- **面板展示数据域** `src/client/panel-css.ts`（212 行，`PANEL_CSS`）与 `src/client/icons.ts`（66 行，`GatewayIcon`/`ExternalLinkIcon`/`GithubIcon`）。
+- **状态编解码纯域** `src/storage/state-codec.ts`（400 行）：`STATE_FILE`/`STATE_BACKUP_FILE`/`STATE_SCHEMA_VERSION`/`MAX_STATE_BYTES`/`MAX_AUDIT_EVENTS`/`MAX_LOAD_SESSIONS`/`STALE_TMP_MS`/`TMP_PREFIX`/`ADAPTIVE_DEBOUNCE_MAX_MS`、`SessionSnapshot`/`PersistedStateData`/`StateLoadResult`/`StateStoreStats`/`StateFileEnvelope`、`sessionToSnapshot`/`isValidSessionSnapshot`/`sanitizeSessionSnapshot`/`snapshotDigest`/`checksumOf`/`parseStateFile`。
+- **宿主插件目录规范化纯域** `src/host/plugin-catalog-normalize.ts`（436 行）：`OFFICIAL_SCOPE_PREFIX`、目录上限常量、`HostPluginCatalogRecord`/`HostPluginCatalog`/`MutableRecord`、`readLocalizedPluginText`/`sanitizePluginIcon`/`ensureRecord`/`applyInventorySnapshot`/`applyBundles`/`applyLoaderEntries`/`sanitizeHostPluginCatalog`/`emptyHostPluginCatalog`。
+- **契约领域文件** `src/contracts/core.ts`（41）、`workspace.ts`（170）、`gateway.ts`（233）、`pool.ts`（55）、`audit-config.ts`（153）、`diagnostics.ts`（128，含 `API_VERSION`/`CONTRACTS_SCHEMA_VERSION`）。
+- **HTTP 路由表纯域** `src/bridge/route-table.ts`（524 行）：`API_BASE`/`WORKSPACES_BASE`/`Method`/`BridgePersistence*`/`BridgeError`/`RouteContext`/`Reply`/`EndpointDef`/`ExactGroup`/`WorkspaceClass`、参数解析、`handleWorkspaces`、`buildExactGroups`/`EXACT_GROUPS`/`EXACT_BY_PATH`。
+- **护栏测试** `test/v132.test.ts` 9 条：12 个主文件行数上限与 6 个契约领域 ≤ 250 行、原文件不再重复定义、兼容再导出文本断言、版本一致性 `1.32.0`、patch/state-codec/plugin-catalog/route-table/ui/contracts 行为。
+
+### Changed
+
+- `src/workspace/view.ts` 642 → 375 行：删除 patch 块与重复常量，导入 `cloneScope` 并再导出 `applyWorkspacePatch`/`cloneScope`/`isProfileTooLarge`/`isTightening`/`validatePatch` 与类型。
+- `src/client/ui.ts` 760 → 495 行：移除内联样式与图标，末尾再导出 `PANEL_CSS` 与 3 个图标组件。
+- `src/storage/state-store.ts` 734 → 377 行：保留 `readSafe`/`STALE_TMP_RE`/`StateStore`，导入并再导出编解码符号。
+- `src/host/plugin-catalog.ts` 631 → 224 行：保留 `withDeadline`/`resolveHostCatalogSources`/`collectHostPluginCatalog` 与兼容再导出。
+- `src/contracts.ts` 768 → 11 行：收口为 6 行 `export *` barrel，`./types` 导出键与类型声明不变。
+- `src/bridge/routes.ts` 865 → 372 行：保留 `BridgeDeps`/`createBridge`/`bridgeRoutes`/`registerBridge`/`withTimeout` 与兼容再导出。
+- **版本统一**：`package.json`、`dsh-plugin.json`、`src/contracts/diagnostics.ts`（`API_VERSION`）、`GatewayCore.VERSION`、`scripts/verify-real.mjs` 统一 `1.32.0`；`test/core.test.ts`、`v127/v129/v130/v131.test.ts` 版本断言同步。
+- **文档集同步**：新增 `docs/网关端规范/28-常见标准行数治理与领域再拆分研究.md`，文档集 37 篇（00～28 + 插件端 00～06 + 总览）同步至 v1.32；02/06/09/11/12 增 v1.32 增量章节（含不变量 M-11～M-15），README/README.en/docs README/00 索引与 CHANGELOG 增 v1.32 摘要，`doc-manifest.json` `setVersion=1.32` 并新增 `gateway-28`。
+
+### Fixed
+
+- **第三批大文件职责混杂（G-29～G-34）**：patch 校验/收紧判定、面板样式/图标、状态编解码、插件目录规范化、类型契约、路由表从大文件抽离并可直接单测；保持行为零漂移与公开导出兼容。
+
+### Security
+
+- 拆分保持既有安全边界不变：`validatePatch` 仍拒绝 `__proto__`/`constructor`/`prototype` 键且错误信息只含字段路径；`sanitizeHostPluginCatalog` 仍执行来源/阶段白名单与图标 data URL 白名单；`StateStore` 仍保持 8 MiB 上限 + 校验和先验后清洗；HTTP 路由表迁移不改变回环/Host/同源/桌面标记校验与独立读写令牌桶；新增模块未引入宿主/Node 依赖到浏览器侧，零新增运行时依赖，`engines.dsh` 无上界。
+
 ## [1.31.0] - 2026-12-24
 
 v1.31 第二批单文件拆分（`feature/v1.31-file-split`）：延续「单文件代码行数——沿着清晰的领域边界和职责边界进行拆分」，从 7 个 800～1200 行主文件中抽离 8 个纯数据/纯校验/展示领域模块；公开导出以兼容再导出保留，运行时行为、策略语义与配置/状态契约不变。`engines.dsh` 保持 `>=0.2.3-alpha.2` 不设上界，零运行时依赖、无新增宿主 API/路由/配置项/持久化字段/定时器/监听器。

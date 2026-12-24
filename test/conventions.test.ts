@@ -46,7 +46,7 @@ describe('engineering conventions (static)', () => {
     // 宿主 main 插槽经 display:contents 把 .tg-root 暴露为 flex 主面板的直接 flex item：
     // width:auto + margin:auto 会按各标签内容固有宽度收缩，必须显式 width:100% + min-width:0。
     // 宿主 centerCol/frame 为固定视口高度且 overflow:hidden，.tg-root 必须自身成为纵向滚动容器。
-    const ui = await fs.readFile(join(SRC_ROOT, 'client', 'ui.ts'), 'utf8')
+    const ui = await fs.readFile(join(SRC_ROOT, 'client', 'panel-css.ts'), 'utf8')
     const rootRule = ui.match(/\.tg-root\s*\{[^}]*\}/)?.[0] ?? ''
     expect(rootRule).toMatch(/\bwidth:\s*100%/)
     expect(rootRule).toMatch(/\bmin-width:\s*0/)
@@ -81,7 +81,7 @@ describe('engineering conventions (static)', () => {
   })
 
   it('keeps panel CSS on official theme tokens and host-managed meta stylesheets', async () => {
-    const ui = await fs.readFile(join(SRC_ROOT, 'client', 'ui.ts'), 'utf8')
+    const ui = await fs.readFile(join(SRC_ROOT, 'client', 'panel-css.ts'), 'utf8')
     const marker = 'export const PANEL_CSS = `'
     const start = ui.indexOf(marker)
     expect(start, 'PANEL_CSS declaration').toBeGreaterThanOrEqual(0)
@@ -183,7 +183,7 @@ describe('engineering conventions (static)', () => {
     expect(host).toContain('target.editor.edit')
     expect(host).toContain("reason: 'unavailable'")
     expect(host).toContain("reason: 'failed'")
-    const routes = await fs.readFile(join(SRC_ROOT, 'bridge', 'routes.ts'), 'utf8')
+    const routes = await fs.readFile(join(SRC_ROOT, 'bridge', 'route-table.ts'), 'utf8')
     expect(routes).toContain('persistence.persist')
     expect(routes).toContain('WORKSPACE_STORE_DIR_RESTART_REQUIRED')
     const config = await fs.readFile(join(SRC_ROOT, 'client', 'pages', 'Config.ts'), 'utf8')

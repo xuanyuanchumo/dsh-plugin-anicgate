@@ -63,11 +63,11 @@ const changeTop = read('CHANGELOG.md')
 if (!changeTop?.includes(version))
   fail(`CHANGELOG top heading does not mention ${version}: ${changeTop ?? '(none)'}`)
 
-const contracts = read('src/contracts.ts')
+const contracts = read('src/contracts/diagnostics.ts')
 const core = read('src/gateway/core.ts')
 const verifyReal = read('scripts/verify-real.mjs')
 for (const [label, text, re] of [
-  ['src/contracts.ts API_VERSION', contracts, /export const API_VERSION = '([^']+)'/u],
+  ['src/contracts/diagnostics.ts API_VERSION', contracts, /export const API_VERSION = '([^']+)'/u],
   ['src/gateway/core.ts VERSION', core, /const VERSION = '([^']+)'/u],
   ['scripts/verify-real.mjs EXPECTED_VERSION', verifyReal, /EXPECTED_VERSION = '([^']+)'/u],
 ]) {

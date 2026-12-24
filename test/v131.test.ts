@@ -111,13 +111,13 @@ describe('v1.31 file split governance', () => {
     expect(owners).not.toContain('export function containsIdentifier')
   })
 
-  it('keeps version strings in sync for 1.31.0', () => {
+  it('keeps version strings in sync for 1.31.x baseline', () => {
     const pkg = JSON.parse(read('package.json')) as { version: string }
     const manifest = JSON.parse(read('dsh-plugin.json')) as { version: string }
-    expect(pkg.version).toBe('1.31.0')
-    expect(manifest.version).toBe('1.31.0')
-    expect(read('src/contracts.ts')).toContain("API_VERSION = '1.31.0'")
-    expect(read('src/gateway/core.ts')).toContain("const VERSION = '1.31.0'")
+    expect(pkg.version).toBe('1.32.0')
+    expect(manifest.version).toBe('1.32.0')
+    expect(read('src/contracts/diagnostics.ts')).toContain("API_VERSION = '1.32.0'")
+    expect(read('src/gateway/core.ts')).toContain("const VERSION = '1.32.0'")
   })
 })
 
