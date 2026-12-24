@@ -2,9 +2,18 @@
 
 > Single-package DeepSeek Harness (DSH) plugin: workspace-scoped minimal tool sets, progressive disclosure, dynamic filtering and cache-first visibility control, with a bundled React operations panel and host-side HTTP bridge.
 >
-> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.32 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
+> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.33 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
 
 [中文 README](./README.md) · [Documentation set](./docs/README.md) · [Changelog](./CHANGELOG.md)
+
+## v1.33 third-round common-standard file-size governance and cross-layer re-splitting
+
+- **Bridge route domains**: `src/bridge/route-types.ts`/`route-parsers.ts`/`route-workspaces.ts` hold path constants, method/context/reply types and `BridgeError`, request parameter parsers and workspaces prefix dispatch; `route-table.ts` shrinks 524 -> 250 lines with compatibility re-exports.
+- **Derive word-table data domain**: `src/pool/derive-data.ts` holds `STOPWORDS`/`RISKY_TERMS`; `pool/derive.ts` shrinks 524 -> 349 lines with inference/scoring algorithms unchanged.
+- **Config three-layer split**: `src/config/types.ts` holds config type contracts, `config/validate.ts` holds key checks, pickers and workspace/bridge section validation; `config.ts` shrinks 895 -> 432 lines and keeps `normalizeConfig`/`exportConfig` with type re-exports.
+- **Usage pure model domain**: `src/workspace/usage-model.ts` holds day/hash keys, suppress backoff, auto-pull eligibility and outcome types, `UsageRow`/`sanitizeRow`; `usage.ts` shrinks 511 -> 405 lines and keeps `WorkspaceUsageTracker` with `export *` re-exports.
+- **Host owner types/collector split**: `src/host/owner-types.ts` and `host/owner-collect.ts` hold read-only host shapes, plugin ID normalization, comment stripping, fiber evidence collection and candidate aggregation; `plugin-owners.ts` shrinks 668 -> 442 lines and keeps ownership matching with compatibility re-exports.
+- **Guards**: new `test/v133.test.ts` (7 tests) covers line ceilings, compatibility re-exports, version sync and bridge parser/derive tables/config validation/usage model/owner collector behavior; new research doc 29 and 38 docs synced to v1.33.
 
 ## v1.32 common-standard file-size governance and domain re-splitting
 

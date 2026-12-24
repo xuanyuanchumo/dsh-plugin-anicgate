@@ -2,6 +2,37 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.33.0] - 2026-12-24
+
+v1.33 第三批常见标准行数治理（`feature/v1.33-file-split`）：围绕「单文件代码行数需符合常见开发标准——沿着清晰的领域边界和职责边界进行拆分」，对 5 个 500～900 行核心文件按领域边界跨层再拆分；公开导出以兼容再导出保留，运行时行为、策略语义与配置/状态契约不变。`engines.dsh` 保持 `>=0.2.3-alpha.2` 不设上界，零运行时依赖、无新增宿主 API/路由/配置项/持久化字段/定时器/监听器。
+
+### Added
+
+- **桥接路由三域**：`src/bridge/route-types.ts`（67 行）、`src/bridge/route-parsers.ts`（115 行）、`src/bridge/route-workspaces.ts`（144 行）。
+- **推断词表数据域**：`src/pool/derive-data.ts`（184 行，`STOPWORDS`/`RISKY_TERMS`）。
+- **配置类型/校验域**：`src/config/types.ts`（89 行）、`src/config/validate.ts`（399 行）。
+- **使用统计纯模型域**：`src/workspace/usage-model.ts`（131 行）。
+- **宿主归属类型/采集域**：`src/host/owner-types.ts`（63 行）、`src/host/owner-collect.ts`（203 行）。
+- **护栏测试** `test/v133.test.ts` 7 条：行数上限、兼容再导出、版本一致性 `1.33.0`、桥接解析、词表推断、配置校验、usage 模型与归属采集行为。
+
+### Changed
+
+- `src/bridge/route-table.ts` 524 → 250 行：保留 `buildExactGroups`/`EXACT_GROUPS`/`EXACT_BY_PATH`，兼容再导出 `route-types`/`route-workspaces`。
+- `src/pool/derive.ts` 524 → 349 行：词表外置，推断/打分算法与公开常量不变。
+- `src/config.ts` 895 → 432 行：类型外置、分节校验外置，保留 `normalizeConfig`/`exportConfig` 与类型再导出。
+- `src/workspace/usage.ts` 511 → 405 行：纯模型外置并 `export *` 再导出，`WorkspaceUsageTracker` 状态机不变。
+- `src/host/plugin-owners.ts` 668 → 442 行：类型与只读采集外置并再导出，归属匹配算法不变。
+- **版本统一**：`package.json`、`dsh-plugin.json`、`src/contracts/diagnostics.ts`（`API_VERSION`）、`GatewayCore.VERSION`、`scripts/verify-real.mjs` 统一 `1.33.0`；`test/core.test.ts`、`v127/v129/v130/v131/v132.test.ts` 版本断言同步。
+- **文档集同步**：新增 `docs/网关端规范/29-第三批常见标准行数治理与跨层再拆分研究.md`，文档集 38 篇（00～29 + 插件端 00～06 + 总览）同步至 v1.33；02/06/09/11/12 增 v1.33 增量章节，README/README.en/docs README/00 索引与 CHANGELOG 增 v1.33 摘要，`doc-manifest.json` `setVersion=1.33` 并新增 `gateway-29`。
+
+### Fixed
+
+- **第四批大文件职责混杂（G-35～G-39）**：路由类型/解析/前缀分发、词表数据、配置类型/校验、使用统计模型、宿主归属类型/采集从大文件抽离并可直接单测；保持行为零漂移与公开导出兼容。
+
+### Security
+
+- 安全边界保持不变：`parseToolName` 仍以 `TOOL_NAME_RE` 白名单校验工具名，`parseLimit` 仍夹取上下界；`config/validate` 仍拒绝 `__proto__`/`constructor`/`prototype` 与未知字段；`usage-model` 仅落不可逆会话哈希前缀；`owner-collect` 对宿主 getter/toString/getEffects 全部 try/catch 降级并保留 600 KB/600 标签/400 候选上限；零新增运行时依赖，`engines.dsh` 无上界。
+
 ## [1.32.0] - 2026-12-24
 
 v1.32 常见标准行数治理（`feature/v1.32-file-split`）：围绕「单文件代码行数需符合常见开发标准——沿着清晰的领域边界和职责边界进行拆分」，第三批抽离 12 个领域文件并把 `contracts.ts` 收口为 6 领域 barrel；公开导出以兼容再导出保留，运行时行为、策略语义与配置/状态契约不变。`engines.dsh` 保持 `>=0.2.3-alpha.2` 不设上界，零运行时依赖、无新增宿主 API/路由/配置项/持久化字段/定时器/监听器。
