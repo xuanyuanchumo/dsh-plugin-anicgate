@@ -2,9 +2,19 @@
 
 > Single-package DeepSeek Harness (DSH) plugin: workspace-scoped minimal tool sets, progressive disclosure, dynamic filtering and cache-first visibility control, with a bundled React operations panel and host-side HTTP bridge.
 >
-> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.30 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
+> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.31 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
 
 [中文 README](./README.md) · [Documentation set](./docs/README.md) · [Changelog](./CHANGELOG.md)
+
+## v1.31 second-round file splitting and pure data/validation domains
+
+- **Config defaults domain**: `src/config/defaults.ts` now holds `DEFAULT_SYNONYMS` and default config (`DEFAULT_WORKSPACE`/`DEFAULT_PERSISTENCE`/`DEFAULT_CONFIG`); `src/config.ts` shrinks 1172 -> 898 lines and re-exports the defaults.
+- **Pool validation domain**: `src/pool/tool-def.ts` holds manifest/availability validation, `normalizeKeyword`, `buildKeywords` and `HostToolDef`; `src/pool/pool.ts` shrinks 1023 -> 861 lines and re-exports the validation API.
+- **i18n data domain**: `messages.zh.ts` / `messages.en.ts` hold the zh/en message tables; `dict.ts` shrinks 1003 -> 84 lines and keeps the locale runtime.
+- **Gateway visible-set domain**: `src/gateway/visible-set.ts` holds `computeVisibleSet`/`mergeVisibleNames`/`addPassThroughScopeVisible`/`buildHostUniverseKey`/`buildDenyKey`/`readHostVisibleNamesFromTools`; `src/gateway/core.ts` shrinks 3009 -> 2932 lines with thin delegates and unchanged state writes/side effects.
+- **Panel layering**: `workspaces/matrix-row.ts` holds the tri-state `MatrixRow` component (`Workspaces.ts` 1115 -> 994 lines); `pages/config/model.ts` holds draft path helpers, `NUM_SPECS` and `normalizeNumberDraft` (`Config.ts` 913 -> 686 lines).
+- **Host ownership evidence domain**: `src/host/owner-evidence.ts` holds identifier/registration/label/literal/backtick evidence and prefix scoring pure functions; `plugin-owners.ts` shrinks 843 -> 669 lines and keeps 4 compatibility re-exports.
+- **Guards**: new `test/v131.test.ts` (10 tests) covers line ceilings, duplicate-implementation removal, compatibility re-exports, version sync and pure-domain behavior; 3 static dictionary assertions now aggregate the three i18n files; new research doc 27 and 36 docs synced to v1.31.
 
 ## v1.30 gateway core modularization and file-size governance
 

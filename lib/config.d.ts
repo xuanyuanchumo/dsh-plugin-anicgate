@@ -1,5 +1,6 @@
 import type { AdapterMode, AutoPullMode, UnmanagedPolicy } from './contracts.js';
 import { type BridgeConfig } from './bridge/config.js';
+export { DEFAULT_CONFIG, DEFAULT_SYNONYMS } from './config/defaults.js';
 export interface WorkspaceConfig {
     enabled: boolean;
     matchMode: 'exact' | 'nearest-ancestor';
@@ -87,9 +88,6 @@ export interface Config {
     /** 单包内置面板桥配置（仅宿主提供 webServer 时生效）。 */
     bridge: BridgeConfig;
 }
-/** 内置中英同义词表（标签 → 同义词；每项最多 16 词；用于动态推断未纳管工具与消息打分）。 */
-export declare const DEFAULT_SYNONYMS: Readonly<Record<string, readonly string[]>>;
-export declare const DEFAULT_CONFIG: Config;
 /** v1.24：默认开放准入；仅显式 legacy-cap 保留旧硬上限语义。 */
 export declare function isOpenAdmission(cfg: Pick<Config, 'admissionPolicy'>): boolean;
 export interface ConfigResult {

@@ -190,7 +190,11 @@ describe('engineering conventions (static)', () => {
     expect(config).toContain('env.persistence?.supported === false')
     expect(config).toContain('gateway.config.runtimeOnly')
     expect(config).toContain('gateway.config.persistFailedToast')
-    const dict = await fs.readFile(join(SRC_ROOT, 'client', 'i18n', 'dict.ts'), 'utf8')
+    // v1.31：词典拆分为 dict.ts + messages.zh.ts + messages.en.ts，聚合读取保持 zh+en 断言语义
+    const dict =
+      (await fs.readFile(join(SRC_ROOT, 'client', 'i18n', 'dict.ts'), 'utf8')) +
+      (await fs.readFile(join(SRC_ROOT, 'client', 'i18n', 'messages.zh.ts'), 'utf8')) +
+      (await fs.readFile(join(SRC_ROOT, 'client', 'i18n', 'messages.en.ts'), 'utf8'))
     for (const key of [
       'gateway.config.runtimeOnly',
       'gateway.config.runtimeOnlyToast',

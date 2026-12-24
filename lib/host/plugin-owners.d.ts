@@ -23,6 +23,7 @@
  *
  * 所有输入都来自可选宿主服务；任何字段缺失、访问抛错、超大源码都安全降级。
  */
+export { containsIdentifier, hasRegistrationStyleMatch, hasToolDefinitionLiteral, hasToolLabelEvidence, } from './owner-evidence.js';
 export interface HostEffectLike {
     label?: unknown;
     children?: readonly HostEffectLike[];
@@ -100,28 +101,6 @@ export declare function resolveHostOwnershipSources(host: {
     loader?: unknown;
     registry?: unknown;
 }): HostOwnershipSources;
-/** 在文本中查找精确标识符边界匹配（避免 `read` 命中 `thread`）。 */
-export declare function containsIdentifier(text: string, needle: string): boolean;
-/**
- * 识别注册式命名标识符（通用命名约定启发式，不绑定具体插件/工具）：
- * - `register` 前缀允许直接匹配（`registerWaitAgent` / `registerListAgents`）；
- * - 其余泛动词必须带工具语义后缀（`applyReadTool` / `applyApplyPatchTool` / `createRunCodeTransport`），
- *   拒绝 `createSkill`、`makeReadImage`、`createReadStream`、`createWriteStream` 这类普通业务 helper。
- */
-export declare function hasRegistrationStyleMatch(corpus: string, toolName: string): boolean;
-/**
- * effect 标签里的工具名证据：要求工具名位于标签尾部（标识符段），并带注册语义或结构化的
- * `插件.工具名` 形态。这样 `tool-pwsh-persistent`、`skill-filesystem watcher`、
- * `ctx.on("fs/edit-intent")`、`clue agent read route` 这类描述性标签不会被误判为工具注册证据。
- */
-export declare function hasToolLabelEvidence(label: string, toolName: string): boolean;
-/**
- * 源码中是否存在工具定义字面量：
- * - 对象属性 `name: 'tool'` / `toolName: "tool"`；
- * - 工具名常量 `const TOOL_NAME = 'tool'` / `const CONNECTOR_TOOL = 'tool'`。
- * 要求引号闭合（避免 `name: "tool:identity"` 这类前缀误命中）。
- */
-export declare function hasToolDefinitionLiteral(corpus: string, toolName: string): boolean;
 /**
  * v1.19：把宿主插件清单（无运行时 fiber 证据的包）合并进候选；已有运行时候选优先。
  * 仅纳入当前启用或 active 的插件，避免禁用/失败插件抢占前缀匹配。
