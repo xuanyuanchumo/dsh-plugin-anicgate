@@ -73,7 +73,7 @@ export declare function extractMessageText(messages: unknown): {
  * 不依赖 Cordis 运行时（index.ts 负责事件接入），可脱离宿主在测试中驱动。
  */
 export declare class GatewayCore implements ToolGatewayService {
-    readonly apiVersion = "1.29.0";
+    readonly apiVersion = "1.30.0";
     private cfg;
     readonly auditLog: AuditLog;
     readonly metrics: Metrics;
@@ -195,17 +195,11 @@ export declare class GatewayCore implements ToolGatewayService {
      * 仅保留合法 presets id / 工具名并限制数量；映射变化时让会话在下一步按新作用域重算基础集。
      */
     setHostPresetTools(map: Record<string, readonly string[]> | null | undefined, rootTools?: readonly string[] | null): void;
-    /** v1.22：宿主是否具备预设感知条件（注入了 preset 解析器或已有预设作用域映射）。 */
+    /** v1.30：组装预设作用域纯函数域输入（宿主作用域快照 + 内部入口 + 开关）。 */
+    private presetSources;
+    /** v1.22：宿主是否具备预设感知条件（委托 preset-scope 纯函数域）。 */
     private presetAwareActive;
-    /**
-     * v1.29：会话 Agent Preset 包含的官方工具集（最小常驻集锚点）。
-     * - 优先取宿主采集的预设映射 `hostPresetTools[presetId]`（acquireScope 隔离作用域的工具名，已校验/去重/限长）；
-     *   v1.29 修订：真实宿主 `acquireScope(presetId)` 的作用域会同时返回根级插件工具（第三方/社区插件、网关内部入口
-     *   等，见 A/B 沙箱实测），因此必须剔除内部入口与根作用域 `hostRootTools`，只保留预设自身包含的官方工具集；
-     * - 映射缺失但根作用域已知时，用「首次 restrict 前快照 − 根作用域 − 宿主豁免 − 内部入口」近似预设专属工具；
-     * - 根作用域尚未采集（hostRootTools 为空）时保守返回空，避免把根级第三方插件工具误并入最小常驻集；
-     *   随后 `setHostPresetTools` 会为首步前会话触发重预置补全。
-     */
+    /** v1.29：会话 Agent Preset 包含的官方工具集（最小常驻集锚点，委托 preset-scope 纯函数域）。 */
     private presetToolsetFor;
     /** v1.29：当前配置下是否启用「预设官方工具集作为最小常驻集」（open 准入 + progressive + 开关开启）。 */
     private presetToolsetBaseActive;
@@ -216,17 +210,11 @@ export declare class GatewayCore implements ToolGatewayService {
     /** v1.22：记录首次 restrict 前 Agent 真实可见工具（预设感知工作集锚点）。 */
     private captureSessionUniverse;
     /**
-     * v1.23：判定会话是否为 PTC 投影（预设专属工具仅 `run_code` 程序入口）。
-     * 只统计预设专属工具（排除内部入口、根作用域与宿主豁免工具），避免真实宿主同时存在的
-     * `team_task_*` 根工具导致投影误判；优先使用宿主采集的预设映射，缺失时回退到预快照。
+     * v1.23：判定会话是否为 PTC 投影（预设专属工具仅 `run_code` 程序入口；委托 preset-scope 纯函数域）。
      */
     private isPtcProjection;
     /**
-     * v1.22：计算会话预设真实作用域（供 resolveBase / 发现过滤 / 状态投影）。
-     * 返回 null 表示不做预设过滤：
-     * - 功能未启用或宿主未提供预设信息；
-     * - PTC 投影（见 isPtcProjection；v1.23 起同时进入直通模式，不施加 restrict/guard）。
-     * 返回空集合表示预设确实没有任何用户工具（如未配置搜索的 chat），内部入口仍由 resolveBase 保留。
+     * v1.22：计算会话预设真实作用域（委托 preset-scope 纯函数域）；null 表示不做预设过滤。
      */
     private sessionUniverseFor;
     /** v1.22：工具是否在本会话预设作用域内（无作用域过滤时恒为真）。 */
@@ -275,6 +263,9 @@ export declare class GatewayCore implements ToolGatewayService {
     private enterDegraded;
     private cleanupEntry;
     private attachAgent;
+    /**
+     * v1.30：隐藏调用守卫（判定委托 hidden-verdict 纯函数域；核心负责宿主豁免刷新、反馈队列写入、指标与审计）。
+     */
     private hiddenCallVerdict;
     private visibleCall;
     /**
@@ -325,28 +316,26 @@ export declare class GatewayCore implements ToolGatewayService {
         message?: string;
         preview?: import('../contracts.js').WorkspacePreview;
     };
-    private sanitizeDiscoverText;
-    private expandQueryTerms;
     /** v1.20：会话级可发现性过滤——已用户/工作空间禁止或范围外的工具不出现在发现结果中，避免诱导无效激活。 */
     private isDiscoverableInSession;
+    /** v1.30：工具搜索（打分排序委托 discover 纯函数域；核心提供会话可见集与可发现性过滤）。 */
     private searchGatewayTools;
-    /**
+    /** v1.30：工具列表（无关键词；按插件/名称稳定排序，委托 discover 纯函数域）。 */
+    private listGatewayTools; /**
      * v1.20：gateway_tools 的执行入口（search/list/activate/status）。
      * 失败以值返回（不抛出）；严格校验参数键；激活遵守 manual/denied/scope/suspended/预算约束。
      */
     handleGatewayTools(agentId: string | undefined, rawArgs: unknown): GatewayToolsResult;
-    private runGatewayTools;
-    status(agentId?: string): GatewayStatus;
-    /** 面板工具池列表（pool + 会话状态视图）。 */
-    poolEntries(agentId?: string): PoolEntry[];
-    /**
+    /** v1.30：组装 gateway_tools 命令域宿主接口（拆分自 runGatewayTools，行为与 v1.29 一致）。 */
+    private toolsCommandHost;
+    status(agentId?: string): GatewayStatus; /** 面板工具池列表（pool + 会话状态视图；v1.30 投影委托 pool-view 纯函数域）。 */
+    poolEntries(agentId?: string): PoolEntry[]; /**
      * v1.19：更新宿主插件目录快照（只读替换；不重置工具池或会话状态）。
      * index.ts 在初始化、tools/change 与插件清单变更事件后调用。
      */
     setHostPluginCatalog(catalog: HostPluginCatalog | null | undefined): void;
-    /** 面板工具池插件目录：宿主已安装插件元数据 + 当前工具池分组计数（v1.19）。 */
-    poolPlugins(agentId?: string): PoolPluginsEnvelope;
-    /** 会话短索引 → agentId（HTTP 桥内部用）。 */
+    /** 面板工具池插件目录：宿主已安装插件元数据 + 当前工具池分组计数（v1.19；v1.30 投影委托 pool-view）。 */
+    poolPlugins(agentId?: string): PoolPluginsEnvelope; /** 会话短索引 → agentId（HTTP 桥内部用）。 */
     agentIdOfSessionIndex(index: string): string | null;
     /** 面板审计列表（最新在前；kind 前缀过滤）。 */
     auditEvents(limit?: number, kind?: string): AuditEvent[];
