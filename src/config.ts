@@ -48,6 +48,8 @@ export interface Config {
   autoBaseEnabled: boolean
   /** v1.22：继承会话 Agent Preset 作用域，自动常驻与发现/激活只覆盖该会话真实可见工具。 */
   presetAwareEnabled: boolean
+  /** v1.29：open 准入下把会话 Agent Preset 包含的官方工具集作为最小常驻集（其余工具保持动态发现/激活）。 */
+  presetToolsetBaseEnabled: boolean
   /** v1.22：会话内调用频率达到 promoteAfterCalls 的工具自动晋升基础常驻集。 */
   dynamicBaseEnabled: boolean
   promoteAfterCalls: number
@@ -361,6 +363,7 @@ export const DEFAULT_CONFIG: Config = {
   discoveryToolEnabled: true,
   autoBaseEnabled: true,
   presetAwareEnabled: true,
+  presetToolsetBaseEnabled: true,
   dynamicBaseEnabled: true,
   promoteAfterCalls: 3,
   dynamicBudgetEnabled: true,
@@ -814,6 +817,7 @@ export function normalizeConfig(input: unknown, fallback: Config = DEFAULT_CONFI
       'discoveryToolEnabled',
       'autoBaseEnabled',
       'presetAwareEnabled',
+      'presetToolsetBaseEnabled',
       'dynamicBaseEnabled',
       'promoteAfterCalls',
       'dynamicBudgetEnabled',
@@ -1016,6 +1020,12 @@ export function normalizeConfig(input: unknown, fallback: Config = DEFAULT_CONFI
       input.presetAwareEnabled,
       fallback.presetAwareEnabled,
       'config.presetAwareEnabled',
+      errors,
+    ),
+    presetToolsetBaseEnabled: pickBool(
+      input.presetToolsetBaseEnabled,
+      fallback.presetToolsetBaseEnabled,
+      'config.presetToolsetBaseEnabled',
       errors,
     ),
     dynamicBaseEnabled: pickBool(

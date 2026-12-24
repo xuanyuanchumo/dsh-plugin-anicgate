@@ -163,6 +163,8 @@ export interface StepContext {
     workspaceSwitched?: boolean;
     /** v1.22：会话 Preset 真实可见工具集合（null/undefined 表示不做预设过滤）。 */
     presetUniverse?: ReadonlySet<string> | null;
+    /** v1.29：会话 Agent Preset 包含的官方工具集（open 准入下作为最小常驻集，其余工具保持动态方案）。 */
+    presetTools?: readonly string[] | null;
 }
 export interface Decision {
     nextState: SessionStatePatch;

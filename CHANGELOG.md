@@ -2,6 +2,38 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.29.0] - 2026-12-24
+
+v1.29 预设官方工具集最小常驻集迭代（`feature/v1.29-preset-toolset-base`）：解决「当前会话使用 Agent 预设时，预设包含的工具（含频繁调用的 `pwsh`）不在最小可见集、被守卫报 `NOT_ACTIVE`」问题——动态获取会话所用 Agent 预设包含的官方工具集（宿主 `agentPresets.acquireScope(presetId)` 采集的 `hostPresetTools[presetId]`）作为该会话的最小常驻集并入 `baseSet`，其余（根作用域第三方/社区插件、MCP、CUA own/include 等）保持现有 progressive 动态发现/激活与隐藏调用反馈方案。`engines.dsh` 保持 `>=0.2.3-alpha.2` 不设上界，零运行时依赖、不依赖宿主新 API。
+
+### Added
+
+- **预设官方工具集常驻层** `src/policy/base.ts` / `src/policy/decide.ts`：`BaseOptions.presetTools`、`StepContext.presetTools` 透传；在 `open` 准入 ∧ `progressive` ∧ `presetAwareEnabled` ∧ `presetToolsetBaseEnabled` 下将预设官方工具集紧随内部入口并入 `baseSet`，保持宿主顺序、去重、不占 `maxBaseTools` 配额、不受 `isManualOnly` 启发式限制；不可用工具进入 `suspended`，未注册/universe 外/`deactivate` 跳过；`allowEmptyBase=false` 兜底判定改为「基础集仅含内部入口」。
+- **预设工具集解析与首步重预置** `src/gateway/core.ts`：`presetToolsetFor(entry)`（宿主映射优先 → 无映射且根作用域已采集时用「预快照 − 根作用域 − 宿主豁免 − 内部入口」近似 → 两者皆无时保守空集）、`presetToolsetBaseActive()`；`setHostPresetTools` 对 `steps===0`、非直通且新映射下 `T(s)` 变化的会话合并预设名进 `presetScopeNames`、撤销旧 restrict（`disposeAdapter`）并 `primeSessionRestriction` 重预置，累计指标 `preset_toolset_reprime_total`；`steps>0` 仅置 `needBaseResolve=true` 下一步增量生效。
+- **配置字段** `src/config.ts` / `src/index.ts`：新增 `presetToolsetBaseEnabled: boolean`（默认 `true`，校验错误前缀 `config.presetToolsetBaseEnabled`），接入宿主 Schema 与 `GET/PUT /config`。
+- **状态契约增量** `src/contracts.ts` / `src/client/types.ts`：`GatewayStatus.session` 新增可选 `presetToolsetCount`、`presetToolsetApplied`（PTC 直通不上报）、`presetToolsetBaseCount`（`baseSet ∩ activeSet` 中预设工具数）；`API_VERSION` 升至 `1.29.0`。
+- **面板闭环** `src/client/pages/Session.ts` / `Config.ts` / `i18n/dict.ts`：会话页绿色 success 徽标「官方工具集常驻 {count}/{total}」（`gateway.session.presetToolset`）与说明 `title`；配置页新增 `presetToolsetBaseEnabled` 开关与内联说明 `gateway.config.presetToolsetBase.note`；中英 i18n 各补 3 键；`explain` 与 `poolEntries` 的 `baseCandidate` 判定传入会话预设工具集。
+- **测试与文档**：新增 `test/v129.test.ts` 10 条；`test/v124.test.ts` 预设夹具同步为预设最小集并更新 `minimal`/31 工具场景；新增研究文档 `docs/网关端规范/25-预设官方工具集最小常驻集研究.md`，文档集 34 篇同步至 v1.29（00/01/03/04/06/11/12/13/14/17/18 增补章节 + 全量状态行/变更记录/manifest）；`scripts/e2e-sandbox.mjs` 新增面板 bundle 绑定与 `/config` 默认值检查，`scripts/verify-real.mjs` patch 与配置断言纳入 `presetToolsetBaseEnabled: true`。
+
+### Changed
+
+- **版本统一**：`package.json`、`dsh-plugin.json`、`API_VERSION`、`GatewayCore.VERSION`、`verify-real.mjs` 期望版本统一至 `1.29.0`；`dsh-plugin.json` 描述与 `x-components` 计数勘正为「七标签」。
+- **状态与观测**：`status()` 会话视图计算 `presetToolsetCount`/`presetToolsetApplied`/`presetToolsetBaseCount`（`baseSet` 含预设层后 `presetToolsetBaseCount` 随 activeSet 变化）；`runPreStep` 上下文传入 `presetTools`。
+- **测试断言**：`test/core.test.ts`、`test/v127.test.ts` 版本断言更新为 `1.29.0`。
+
+### Fixed
+
+- **预设官方工具常驻消失（NOT_ACTIVE）**：`standard`/`cordis`（31 官方工具）与 `minimal`（`pwsh` + `read_image`）会话首步即可见预设包含的官方工具，`pwsh` 等高频工具不再需要隐藏调用反馈才放行；根级第三方工具仍按动态方案在下一步精确反馈解锁。
+- **映射晚到导致首请求缺失**：宿主预设映射晚于 `agent/created` 预置到达时，首步前撤销旧 restrict 并按新映射重预置，避免首个模型请求仍看不到 `pwsh`。
+- **根作用域插件被误并入最小常驻集（G-15，A/B 沙箱发现）**：实测宿主 `agentPresets.acquireScope(presetId).getAll` 返回「根级插件工具 ∪ 预设官方工具」并集（如 eval 探针插件、`gateway_tools`），初版 `T(s)` 仅剔除内部入口，导致根级第三方插件被常驻且绕过隐藏调用守卫；`presetToolsetFor` 映射分支改为同时剔除 `I ∪ hostRootTools`，根级第三方/社区插件保持隐藏 → `NOT_ACTIVE` → 反馈/发现激活动态方案（新增单测 1 条；`eval:ab` 三臂全部通过）。
+- **底层无映射回退安全**：根作用域尚未采集时不把未知第三方工具并入最小常驻集；旧 v1.28 快照恢复后下一步自动重算基础集补入预设官方工具。
+- **解释与工具池口径一致**：`explain`/`poolEntries` 的 `baseCandidate` 与 `resolveBase` 同口径（含预设层），不再把常驻的 `pwsh` 标为非基础候选。
+
+### Security
+
+- 预设官方工具集来自宿主自身 `agentPresets.acquireScope(presetId)` 隔离作用域（等价于未安装网关时宿主向该预设会话暴露的工具集），属于宿主授权来源而非提权；映射同时剔除内部入口与根作用域 `hostRootTools`，根级第三方/社区插件不会因预设层进入常驻集；仍受用户 `denied`、工作空间 `custom` 允许/禁止、可用性、会话 universe 与 `deactivate` 约束，PTC 直通会话不施加额外 restrict/guard 裁剪。
+- 无新增定时器、监听器、路由或持久化字段；每步新增开销仅为对 ≤512 项预设工具集与 ≤512 项根作用域工具集的一次过滤（O(|T|+|R|)），不改变 restrict/guard 主路径与指纹稳定性；`presetToolsetBaseEnabled` 可热关闭回退只读核心。
+
 ## [1.28.0] - 2026-12-24
 
 v1.28 持久化热启停与诊断面板闭环迭代（`feature/v1.28-persistence-lifecycle-diagnostics-ui`）：修复启动时禁用持久化后运行期热启用为静默空操作、`persistence.loaded` 语义失真、关闭审计落盘抹除历史审计、热启用时磁盘旧快照回盖活跃会话等缺口，并把持久化配置范围收敛为单一事实来源、把 v1.27 的诊断快照闭环到运维面板（新增「诊断」标签页与配置页「持久化」分组）。`engines.dsh` 保持 `>=0.2.3-alpha.2` 不设上界，零运行时依赖、不依赖宿主新 API。

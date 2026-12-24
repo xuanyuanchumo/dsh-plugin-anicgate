@@ -184,6 +184,7 @@ async function main() {
     admissionPolicy: open
     discoveryToolEnabled: true
     autoBaseEnabled: true
+    presetToolsetBaseEnabled: true
     statusToolEnabled: true
     workspace:
       enabled: true
@@ -241,7 +242,7 @@ async function main() {
       'GET /diagnostics returns observability snapshot on real host',
       diagnostics.status === 200 &&
         diagnostics.json?.ok === true &&
-        diagData?.version === '1.28.0' &&
+        diagData?.version === '1.29.0' &&
         Array.isArray(diagData?.errors) &&
         Array.isArray(diagData?.logs) &&
         Array.isArray(diagData?.steps?.recent) &&
@@ -253,7 +254,7 @@ async function main() {
       /^[0-9a-f]{8}$/u.test(diagnostics.headers.get('x-request-id') ?? ''),
       diagnostics.headers.get('x-request-id') ?? 'missing',
     )
-    const EXPECTED_VERSION = '1.28.0'
+    const EXPECTED_VERSION = '1.29.0'
     check(
       `gateway version/apiVersion = ${EXPECTED_VERSION}`,
       gw?.version === EXPECTED_VERSION && gw?.apiVersion === EXPECTED_VERSION,
@@ -390,6 +391,7 @@ async function main() {
         cfgData.config?.admissionPolicy === 'open' &&
         cfgData.config?.discoveryToolEnabled === true &&
         cfgData.config?.autoBaseEnabled === true &&
+        cfgData.config?.presetToolsetBaseEnabled === true &&
         cfgData.config?.workspace?.applyMode === 'next-session' &&
         cfgData.config?.bridge?.writeRatePerSec === 50 &&
         cfgData.config?.bridge?.maxBodyBytes === 262144,

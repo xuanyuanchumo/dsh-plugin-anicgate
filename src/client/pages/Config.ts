@@ -617,7 +617,9 @@ function ConfigPageImpl(props: {
           boolField('discoveryToolEnabled', 'discoveryToolEnabled'),
           boolField('autoBaseEnabled', 'autoBaseEnabled'),
           boolField('presetAwareEnabled', 'presetAwareEnabled'),
+          boolField('presetToolsetBaseEnabled', 'presetToolsetBaseEnabled'),
           h('p', { className: 'tg-inline-note' }, t('gateway.config.presetAware.note')),
+          h('p', { className: 'tg-inline-note' }, t('gateway.config.presetToolsetBase.note')),
           numField('maxPoolTools', 'maxPoolTools', L.maxPoolTools.min, L.maxPoolTools.max),
         ),
         h(

@@ -93,6 +93,10 @@ export interface SessionView {
   /** v1.22：预设感知、频率晋升与动态预算视图字段。 */
   presetId?: string
   presetToolCount?: number
+  /** v1.29：会话 Agent Preset 包含的官方工具集规模与最小常驻观测。 */
+  presetToolsetCount?: number
+  presetToolsetApplied?: boolean
+  presetToolsetBaseCount?: number
   promotedTools?: string[]
   budgetTools?: number
   budgetTokens?: number

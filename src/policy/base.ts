@@ -20,6 +20,12 @@ export interface BaseOptions {
   promoted?: readonly string[]
   /** v1.24：显式 deactivate 的工具，本会话不再进入基础集（内部入口除外）。 */
   excluded?: ReadonlySet<string>
+  /**
+   * v1.29：会话 Agent Preset 包含的官方工具集（宿主映射 hostPresetTools[presetId] 或预快照回退）。
+   * 在 open 准入 + progressive + `config.presetToolsetBaseEnabled` 下作为权威最小常驻集：
+   * 不占 `maxBaseTools` 配额、不受 manual-only 启发式限制（预设本身即授权来源），其余工具继续动态发现/激活。
+   */
+  presetTools?: readonly string[] | null
 }
 
 export interface BaseResult {
@@ -33,8 +39,14 @@ export interface BaseResult {
 }
 
 /**
- * 基础可用集 B（12 A3，v1.20 扩展，v1.22 预设感知 + 动态晋升）：
+ * 基础可用集 B（12 A3，v1.20 扩展，v1.22 预设感知 + 动态晋升，v1.29 预设官方工具集最小常驻）：
  * 0. 网关内部工具（pool.internalNames，如 gateway_tools/gateway_status）始终进入 base，不占 maxBaseTools 配额；
+ * 0.5 v1.29：会话 Agent Preset 包含的官方工具集 `options.presetTools`（open 准入 + progressive +
+ *    `presetToolsetBaseEnabled`）作为最小常驻集紧随内部入口之后：
+ *    - 必须存在且已注册、在会话 universe 内、未被 deactivate；不可用者进入 `suspended`；
+ *    - 预设本身即授权来源，不受 manual-only 启发式限制（如官方 `job_kill`）；仍尊重 denied/workspace
+ *      （由 decideStep [2] seed 阶段处理）；
+ *    - 不占 `maxBaseTools` 配额，保证宿主预设官方工具集完整加载（例如 standard 31 个 / minimal 的 `pwsh`）；
  * 1. 显式候选 `config.baseTools` 按配置顺序（去重，须存在于池；可含未纳管工具，由纳管策略另行约束）；
  * 2. hint 候选 `manifest.hints.baseCandidate === true` 仅限已纳管、`unlockPolicy !== 'manual'`、
  *    标签不含 `destructive`，按 `pluginId` 再 `name` 排序（确定性，独立于注册顺序）；
@@ -62,6 +74,26 @@ export function resolveBase(
   const inUniverse = (name: string): boolean =>
     (universe === null || universe.has(name) || internalSet.has(name)) &&
     (!excluded.has(name) || internalSet.has(name))
+  // v1.29：预设官方工具集最小常驻层（open + progressive + 开关开启时生效；legacy-cap 保持旧行为）。
+  const presetCandidates: string[] = []
+  const presetSet = new Set<string>()
+  if (
+    cfg.presetToolsetBaseEnabled !== false &&
+    openAdmission &&
+    isProgressive(cfg) &&
+    options.presetTools &&
+    options.presetTools.length > 0
+  ) {
+    for (const name of options.presetTools) {
+      if (typeof name !== 'string' || name.length === 0) continue
+      if (internalSet.has(name) || presetSet.has(name)) continue
+      if (!inUniverse(name)) continue
+      const rec = pool.byName.get(name)
+      if (!rec || !rec.registered) continue
+      presetSet.add(name)
+      presetCandidates.push(name)
+    }
+  }
   const explicit = dedupe(cfg.baseTools).filter(
     (n) => pool.byName.has(n) && !internalSet.has(n) && inUniverse(n),
   )
@@ -107,6 +139,7 @@ export function resolveBase(
   }
   const ordered = dedupe([
     ...internal,
+    ...presetCandidates,
     ...explicit,
     ...hinted.map((r) => r.name),
     ...promoted,
@@ -128,6 +161,11 @@ export function resolveBase(
       baseSet.push(name)
       continue
     }
+    if (presetSet.has(name)) {
+      // v1.29：预设官方工具集完整加载，不占 maxBaseTools 配额、永不截断（宿主机映射已限 512）
+      baseSet.push(name)
+      continue
+    }
     if (userBaseCount >= cfg.maxBaseTools) {
       truncated = true
       continue
@@ -136,7 +174,7 @@ export function resolveBase(
     userBaseCount += 1
   }
   let fallbackUsed = false
-  if (userBaseCount === 0 && !cfg.allowEmptyBase) {
+  if (baseSet.every((n) => internalSet.has(n)) && !cfg.allowEmptyBase) {
     for (const name of pool.names) {
       if (userBaseCount >= cfg.maxBaseTools) break
       if (baseSet.includes(name) || internalSet.has(name) || !inUniverse(name)) continue

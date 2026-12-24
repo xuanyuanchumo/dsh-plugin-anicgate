@@ -2,9 +2,9 @@
   "manifestVersion": "0.15",
   "id": "dsh-plugin-anicgate",
   "name": "dsh-plugin-anicgate",
-  "version": "1.28.0",
+  "version": "1.29.0",
   "license": "MIT",
-  "description": "Single-package DSH plugin: dynamic, host-installed-plugin-aware tool pool with progressive disclosure by default (preset-aware minimal base set, frequency-based dynamic promotion, dynamic token/tool budget, on-demand discovery/activation gateway_tools), dynamic filtering and cache-first visibility control, plus a bundled React operations panel.",
+  "description": "Single-package DSH plugin: dynamic, host-installed-plugin-aware tool pool with progressive disclosure by default (preset official toolset as the session minimal base set, dynamic promotion, dynamic token/tool budget, on-demand discovery/activation gateway_tools), dynamic filtering and cache-first visibility control, plus a bundled React operations panel.",
   "facets": {
     "host": {
       "entry": "lib/index.js",
@@ -66,7 +66,7 @@
         "entry": "dsh-plugin-anicgate",
         "defaultEnabled": true,
         "slots": ["main", "sidebar.panellist"],
-        "presentation": "侧栏入口「工具网关」+ 主区域单面板（六标签）；加载/资源失败仅丢 UI，不影响网关策略。"
+        "presentation": "侧栏入口「工具网关」+ 主区域单面板（七标签）；加载/资源失败仅丢 UI，不影响网关策略。"
       }
     ],
     "x-routes": [

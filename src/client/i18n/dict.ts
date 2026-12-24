@@ -330,6 +330,9 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'gateway.session.baseSet': '基础集（baseSet）',
     'gateway.session.promotedTools': '动态常驻（调用频率晋升）',
     'gateway.session.preset': '预设 {preset} · 作用域 {count} 工具',
+    'gateway.session.presetToolset': '官方工具集常驻 {count}/{total}',
+    'gateway.session.presetToolsetNote':
+      '会话 Agent 预设包含的官方工具集已作为最小常驻工具加载（其余工具继续按动态方案发现与激活）。',
     'gateway.session.presetBypass': '预设 {preset} · PTC 直通',
     'gateway.session.ptcBypass': 'PTC 投影直通（不裁剪）',
     'gateway.session.ptcBypassNote':
@@ -431,6 +434,8 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'gateway.config.budgetLegacySummary': '兼容预算（仅 legacy-cap 生效）',
     'gateway.config.presetAware.note':
       '预设感知：继承会话 Agent Preset 的真实工具作用域，限制基础集、发现候选与守卫边界；PTC 投影会话自动直通。',
+    'gateway.config.presetToolsetBase.note':
+      '预设官方工具集常驻：open 准入下直接把会话预设包含的官方工具集（如 pwsh/read/write）作为最小常驻集，其余工具保持动态发现/激活；关闭后回退为仅官方只读核心常驻。',
     'gateway.config.dynamicBase.note': '频率晋升：仅 legacy-cap 生效；open 模式无需容量晋升。',
     'gateway.config.dynamicBudget.note':
       '仅 legacy-cap 强制预算上限；open 模式预算为 0 并仅作观测。',
@@ -797,6 +802,9 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'gateway.session.baseSet': 'Base set',
     'gateway.session.promotedTools': 'Dynamic residents (frequency promoted)',
     'gateway.session.preset': 'Preset {preset} · {count} scope tools',
+    'gateway.session.presetToolset': 'Official toolset in base {count}/{total}',
+    'gateway.session.presetToolsetNote':
+      'The official toolset included in this session agent preset is loaded as the minimal base set; all other tools keep the dynamic discovery/activation scheme.',
     'gateway.session.presetBypass': 'Preset {preset} · PTC bypass',
     'gateway.session.ptcBypass': 'PTC projection bypass',
     'gateway.session.ptcBypassNote':
@@ -898,6 +906,8 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'gateway.config.budgetLegacySummary': 'Legacy budget (legacy-cap only)',
     'gateway.config.presetAware.note':
       'Preset aware: inherits the session Agent Preset tool scope for base set, discovery candidates and guard boundaries; PTC projection sessions bypass automatically.',
+    'gateway.config.presetToolsetBase.note':
+      'Preset official toolset base: in open admission the tools included in the session preset (e.g. pwsh/read/write) load as the minimal base set while other tools stay dynamic; disable to fall back to the read-only official core base.',
     'gateway.config.dynamicBase.note':
       'Frequency promotion: legacy-cap only; open needs no capacity promotion.',
     'gateway.config.dynamicBudget.note':

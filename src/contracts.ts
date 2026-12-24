@@ -422,6 +422,12 @@ export interface GatewayStatus {
     presetId?: string
     /** v1.22：该 Preset 作用域内真实可见工具数（不含内部入口；无法解析时省略）。 */
     presetToolCount?: number
+    /** v1.29：会话 Agent Preset 包含的官方工具集规模（不含网关内部入口；无法解析时省略）。 */
+    presetToolsetCount?: number
+    /** v1.29：是否启用「预设官方工具集作为最小常驻集」（open 准入 + progressive + 开关开启且非 PTC 直通）。 */
+    presetToolsetApplied?: boolean
+    /** v1.29：预设官方工具集中已进入基础集且当前活跃（可见）的数量。 */
+    presetToolsetBaseCount?: number
     /** v1.22：调用频率晋升的动态常驻工具（已进入 baseSet）。 */
     promotedTools?: string[]
     /** v1.22：本步生效的动态预算（工具数 / Token，受静态上限约束，含 PTC 放宽；open 模式下仅作观测参考）。 */
@@ -758,5 +764,5 @@ export interface ToolGatewayService {
   updateConfig?(patch: unknown, opts: { ifMatch: number }): ConfigUpdateResult
 }
 
-export const API_VERSION = '1.28.0'
+export const API_VERSION = '1.29.0'
 export const CONTRACTS_SCHEMA_VERSION = 1 as const
