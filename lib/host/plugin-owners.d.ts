@@ -24,70 +24,9 @@
  * 所有输入都来自可选宿主服务；任何字段缺失、访问抛错、超大源码都安全降级。
  */
 export { containsIdentifier, hasRegistrationStyleMatch, hasToolDefinitionLiteral, hasToolLabelEvidence, } from './owner-evidence.js';
-export interface HostEffectLike {
-    label?: unknown;
-    children?: readonly HostEffectLike[];
-}
-export interface HostFiberLike {
-    uid?: number | null;
-    runtime?: {
-        callback?: unknown;
-    } | null;
-    entry?: HostLoaderEntryLike | null;
-    getEffects?: () => readonly HostEffectLike[];
-}
-export interface HostLoaderEntryLike {
-    options?: {
-        id?: unknown;
-        name?: unknown;
-    } | null;
-    fiber?: HostFiberLike | null;
-    moduleNamespace?: unknown;
-}
-export interface HostLoaderLike {
-    entries?: () => Iterable<HostLoaderEntryLike>;
-}
-export interface HostRegistryLike {
-    values?: () => Iterable<{
-        fibers?: Iterable<HostFiberLike>;
-    }>;
-}
-export interface HostOwnershipSources {
-    loader?: HostLoaderLike | null;
-    registry?: HostRegistryLike | null;
-}
-export interface PluginOwnerCandidate {
-    /** 归一化插件 ID：官方包去 `@deepseek-ai/` 前缀；第三方保留 scope。 */
-    pluginId: string;
-    entryId: string;
-    /** 该插件收集到的 `tools.register()` effect 数（可能跨子 fiber）。 */
-    registerCount: number;
-    /** Cordis effect 诊断标签（截断、限量）。 */
-    labels: readonly string[];
-    /** 合并后的函数源码语料（截断）。 */
-    corpus: string;
-    /** v1.19：仅来自宿主插件清单（无运行时 fiber 证据），只参与包名 token 匹配。 */
-    catalogOnly?: boolean;
-}
-/** v1.19：宿主插件目录提供的归属提示（只读结构化字段，不依赖 plugin-catalog 类型）。 */
-export interface CatalogOwnerHint {
-    pluginId: string;
-    enabled?: boolean;
-    phase?: string | null;
-}
-export interface ToolOwnershipInput {
-    name: string;
-    description?: string;
-    explicitPluginId?: string | null;
-    nameInCatalog?: boolean;
-}
-/** 把 loader entry 的模块名归一成稳定的插件 ID；非包名（cordis:* / 路径）返回空串。 */
-export declare function normalizePluginId(moduleName: unknown): string;
-/**
- * 轻量剥离 JS 行/块注释（保留字符串与模板字面量），避免注释里提到的外部工具名被误判为归属证据。
- * 线性扫描、容错：不是完整解析器，异常输入只影响自身语料。
- */
-export declare function stripComments(source: string): string;
+import type { CatalogOwnerHint, HostFiberLike, HostLoaderEntryLike, HostOwnershipSources, PluginOwnerCandidate, ToolOwnershipInput } from './owner-types.js';
+export type { CatalogOwnerHint, HostEffectLike, HostFiberLike, HostLoaderEntryLike, HostLoaderLike, HostOwnershipSources, HostRegistryLike, PluginOwnerCandidate, ToolOwnershipInput, } from './owner-types.js';
+export { normalizePluginId, stripComments } from './owner-collect.js';
 /**
  * 从 loader entries 与 registry fibers 构建候选插件列表（纯同步只读，全部容错）。
  * 根 entry fiber 与同 entry 的派生 fiber 合并到同一候选；同包多条 entry 也合并。

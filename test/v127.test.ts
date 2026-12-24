@@ -258,7 +258,7 @@ describe('v1.27 core observability and diagnostics', () => {
     core.recordError('unit_scope', 'second failure', 'GW-E-604')
 
     const diag = core.diagnostics()
-    expect(diag.version).toBe('1.32.0')
+    expect(diag.version).toBe('1.33.0')
     expect(diag.steps.stats.recorded).toBe(1)
     expect(diag.steps.recent).toHaveLength(1)
     expect(typeof diag.steps.recent[0]?.visible).toBe('number')
@@ -277,7 +277,7 @@ describe('v1.27 core observability and diagnostics', () => {
 
     const status = core.status()
     expect(status.gateway.errors?.[0]?.scope).toBe('unit_scope')
-    expect(status.gateway.apiVersion).toBe('1.32.0')
+    expect(status.gateway.apiVersion).toBe('1.33.0')
     await core.dispose()
     const events = core.log.recent(100)
     expect(events.some((l) => l.event === 'dispose_complete')).toBe(true)

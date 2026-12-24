@@ -1,6 +1,6 @@
 # 19 · 预设作用域闭环与 PTC 直通
 
-> 状态：v1.32 基线　|　读者：网关核心开发者、宿主适配维护者、评审者　|　校验：`node docs/check-docs.mjs`
+> 状态：v1.33 基线　|　读者：网关核心开发者、宿主适配维护者、评审者　|　校验：`node docs/check-docs.mjs`
 >
 > 仓库：<https://github.com/xuanyuanchumo/dsh-plugin-anicgate>　|　作者：[@xuanyuanchumo](https://github.com/xuanyuanchumo)　|　许可：MIT
 
@@ -102,6 +102,7 @@ v1.24 开放准入（`admissionPolicy='open'`）下，预设作用域 `U(s)` 与
 
 | 版本  | 日期       | 说明                                                                                                                                                                                     |
 | ----- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v1.33 | 2026-12-24 | 同步 v1.33 第三批常见标准行数治理基线（文档 29）：route-table 三域、derive-data 词表、config types/validate、usage-model、host owner-types/owner-collect，公开导出与运行时行为不变       |
 | v1.32 | 2026-12-24 | 同步 v1.32 常见标准行数治理基线（文档 28）：workspace/patch、panel-css/icons、state-codec、plugin-catalog-normalize、contracts 6 领域 barrel、route-table 拆分，公开导出与运行时行为不变 |
 | v1.31 | 2026-12-24 | 同步 v1.31 第二批单文件拆分基线（文档 27）：config/defaults、pool/tool-def、i18n messages.zh/en、visible-set、matrix-row、config/model、owner-evidence 抽离，公开导出与运行时行为不变    |
 | v1.30 | 2026-12-24 | 同步 v1.30 网关核心模块化与文件行数治理基线（文档 26）；7 个网关纯函数域与 3 个面板模块拆分，公开契约与运行时行为不变                                                                    |
