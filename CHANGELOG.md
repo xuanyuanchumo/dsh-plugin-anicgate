@@ -2,6 +2,40 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.28.0] - 2026-12-24
+
+v1.28 持久化热启停与诊断面板闭环迭代（`feature/v1.28-persistence-lifecycle-diagnostics-ui`）：修复启动时禁用持久化后运行期热启用为静默空操作、`persistence.loaded` 语义失真、关闭审计落盘抹除历史审计、热启用时磁盘旧快照回盖活跃会话等缺口，并把持久化配置范围收敛为单一事实来源、把 v1.27 的诊断快照闭环到运维面板（新增「诊断」标签页与配置页「持久化」分组）。`engines.dsh` 保持 `>=0.2.3-alpha.2` 不设上界，零运行时依赖、不依赖宿主新 API。
+
+### Added
+
+- **持久化热启停状态机** `src/gateway/core.ts`：`persistenceLoaded`（仅加载尝试后置 true）与 `persistenceLoading` 单飞 Promise；`initPersistence()` 禁用态不再假置已加载；`syncPersistenceConfig(prev)` 处理禁用→启用按需加载、启用→禁用先 `flush()` 一次再停写、`cacheEnabled`/`auditEnabled` 热开启；`ready()` 额外等待热启用加载完成。
+- **活跃会话内存优先**：`loadPersistence()` 完成后对现存会话置 `restoreChecked=true` 并立即 `persistSessionEntry()`，禁止磁盘旧快照回盖实时状态。
+- **面板诊断页** `src/client/pages/Diagnostics.ts`：消费 `GET /api/tool-gateway/diagnostics`，展示日志统计与最近日志（级别筛选、Badge、抑制标注、共享分页）、错误聚合、步骤摘要（最近 20 步）、持久化写盘统计、指标计数器（最多 24 项）；内容签名去重 + `AbortController` 取消 + 首错重试/陈旧快照提示；`app.ts` 新增「诊断」标签（七标签）。
+- **配置页「持久化」分组**：`persistence.enabled/cacheEnabled/auditEnabled` 三个开关与 `sessionTtlHours/maxSessionSnapshots/flushDebounceMs` 三个数值项（min/max 直接读取 `CONFIG_LIMITS.persistence`）。
+- **客户端 DTO**：`src/client/types.ts` 新增 `DiagnosticsSnapshot / DiagnosticsError / DiagnosticsLogEntry / StepSummary / DiagnosticsLogLevel` 与 `GatewayStatus.gateway.errors?`；`API.diagnostics` 端点常量。
+- **测试与文档**：新增 `test/v128.test.ts` 6 条；新增研究文档 `docs/网关端规范/24-持久化热启停与诊断面板闭环研究.md`，文档集 33 篇同步至 v1.28（同步更新 00/01/04/12/13/14/23）。
+
+### Changed
+
+- **持久化配置 SSOT**：`CONFIG_LIMITS` 新增 `persistence` 范围，`src/config.ts` 删除本地 `PERSISTENCE_LIMITS` 副本改为引用同源常量。
+- **`persistence.loaded` 语义**：由「初始化流程完成」修正为「持久化存储实际完成加载尝试」——禁用态返回 `false`，热启用加载后返回 `true`（`status()` 与 `diagnostics()` 一致）。
+- **审计 provider**：`auditEnabled=false` 时返回加载完成时的磁盘审计快照 `loadedAudit`（而非空数组）；热开启时与内存审计合并恢复，防止任一方向相互覆盖。
+- **样式**：`ui.ts` 新增 `.tg-diag-metrics` / `.tg-diag-metric` 纯令牌样式类（无硬编码颜色、字号行高配对）。
+- **脚本**：`scripts/e2e-sandbox.mjs` 与 `scripts/verify-real.mjs` 新增「面板产物包含诊断标签页与 `/diagnostics` 绑定」检查；`verify-real.mjs` 期望版本升至 `1.28.0`、宿主基线注释更新为 `0.3.0-rc.5+`。
+- **版本与测试断言**：`package.json`、`dsh-plugin.json`、`API_VERSION`、`GatewayCore.VERSION` 统一 `1.28.0`；`test/core.test.ts`、`test/v127.test.ts` 版本断言同步。
+- **客户端产物压缩**：`vite.client.config.mjs` 切换 `minify: 'oxc'`、`scripts/build-client.mjs` 不再 `vp fmt` 展开压缩结果、`vite.config.ts` fmt 忽略 `**/client.js`；`client.js` 由 344.7 KB 降至 181.4 KB（gzip 49.5 KB），320 KB 预算护栏保持不变。
+
+### Fixed
+
+- **热启用持久化静默无效**：修复启动时 `persistence.enabled=false`、运行期经 `PUT /config` 改为 `true` 后永不加载/落盘的问题。
+- **历史审计被空集覆盖**：修复 `auditEnabled=false` 启动时首次刷盘以 `audit: []` 抹除磁盘既有审计的问题。
+- **活跃会话被旧快照回盖**：修复运行期热启用持久化时磁盘旧快照覆盖在途会话步数/解锁/禁用状态的问题。
+
+### Security
+
+- 诊断页仅展示既有脱敏诊断快照（日志字段经 `redactText`、错误摘要不含 `agentId`/绝对路径、步骤摘要不含消息原文与参数），不新增敏感面与路由。
+- 诊断页日志分页（20/50/100）与步骤固定 20 行、指标最多 24 项渲染，避免大快照造成 UI 卡顿；热切换不新增定时器或常驻任务。
+
 ## [1.27.0] - 2026-12-24
 
 v1.27 统一日志与错误观测体系迭代（`feature/v1.27-logging-observability`）：补齐“错误契约完善但日志/观测链路不完善”的缺口，实现统一结构化日志、统一脱敏、错误聚合与诊断快照、步骤摘要与抖动告警、HTTP 请求 ID 与桥错误回调，并接通此前未使用的指标配置。`engines.dsh` 保持 `>=0.2.3-alpha.2` 不设上界，零运行时依赖、不依赖宿主新 API。

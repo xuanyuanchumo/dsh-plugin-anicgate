@@ -73,7 +73,7 @@ export declare function extractMessageText(messages: unknown): {
  * 不依赖 Cordis 运行时（index.ts 负责事件接入），可脱离宿主在测试中驱动。
  */
 export declare class GatewayCore implements ToolGatewayService {
-    readonly apiVersion = "1.27.0";
+    readonly apiVersion = "1.28.0";
     private cfg;
     readonly auditLog: AuditLog;
     readonly metrics: Metrics;
@@ -121,13 +121,21 @@ export declare class GatewayCore implements ToolGatewayService {
     private readonly pendingTasks;
     /** v1.25：状态持久化存储（stateDir 缺省时为 null，所有写盘路径自动降级为纯内存）。 */
     private readonly stateStore;
-    private stateLoaded;
+    /** v1.28：持久化存储实际完成加载尝试（成功或降级失败）；禁用态保持 false，支持运行期热启用后加载。 */
+    private persistenceLoaded;
+    private persistenceLoading;
     private stateStoreDegraded;
     private readonly disposeBudgetMs;
     private poolCacheTimer;
     constructor(opts?: GatewayCoreOptions);
     init(): Promise<void>;
+    /**
+     * v1.28：持久化加载入口（幂等，不抛错）。
+     * - 禁用态直接返回且不置 loaded：运行期经 patchConfig 热启用时可再次进入并真正从磁盘加载；
+     * - 并发调用复用同一在途 Promise，避免重复读盘/重复恢复。
+     */
     private initPersistence;
+    private loadPersistence;
     /** v1.25：审计/会话状态变化 → 防抖落盘（未加载完成前不写，避免覆盖磁盘旧状态）。 */
     private scheduleStatePersist;
     /** v1.25：池元数据/token 缓存变化 → 更新状态存储并防抖落盘。 */
@@ -135,13 +143,20 @@ export declare class GatewayCore implements ToolGatewayService {
     private persistSessionEntry;
     /** v1.25：会话首次创建时尝试从持久化快照恢复状态（内存淘汰/热重载/重启续跑闭环）。 */
     private restoreSessionIfPossible;
-    /** v1.10：冷启动预热/面板桥等待存储加载完成（幂等，不抛错）。 */
+    /** v1.10：冷启动预热/面板桥等待存储加载完成（幂等，不抛错）；v1.28：同时等待持久化热启用加载完成。 */
     ready(): Promise<void>;
     private track;
     config(): Config;
     configRevisionNumber(): number;
     /** 启动/热更新配置（内部：已校验）。 */
     applyNormalizedConfig(next: Config, revision: number): void;
+    /**
+     * v1.28：持久化配置热切换闭环。
+     * - 禁用态 → 启用：异步加载磁盘状态（已存在的活跃会话以内存为准，不回盖）；
+     * - 启用 → 禁用：先把已累积的脏状态尽力落盘一次，再停止后续写盘；
+     * - cacheEnabled / auditEnabled 热开启：从已加载状态生效，避免必须重启。
+     */
+    private syncPersistenceConfig;
     /** v1.9：dispatch-proxy 尚未实现（v2.0 路线），执行层明确回退为 scope-restrict，避免状态与实际不一致。 */
     private effectiveModeOf;
     effectiveMode(): 'scope-restrict' | 'observe-only';

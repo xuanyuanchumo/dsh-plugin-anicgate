@@ -124,7 +124,7 @@ export interface GatewayStatus {
       hostSynced?: number
     }
     capabilities: GatewayCapabilities
-    /** v1.25：本地状态持久化观测。 */
+    /** v1.25：本地状态持久化观测（会话快照/元数据缓存/审计）；v1.28 loaded 表示已真正完成加载。 */
     persistence?: {
       configured: boolean
       enabled: boolean
@@ -139,6 +139,8 @@ export interface GatewayStatus {
       lastWriteMs?: number
       bytes?: number
     }
+    /** v1.27：最近错误摘要（最多 5 条，跨会话聚合；完整诊断见 GET /diagnostics）。 */
+    errors?: DiagnosticsError[]
   }
   pool: {
     total: number
@@ -388,4 +390,71 @@ export interface ConfigUpdateResult {
   config: Record<string, unknown>
   warnings?: string[]
   persistence?: { supported?: boolean; persisted: boolean; reason?: string }
+}
+
+/** v1.28：诊断可观测 DTO（与 src/contracts.ts DiagnosticsSnapshot 对齐，字段只增不减）。 */
+export interface DiagnosticsError {
+  scope: string
+  code?: string
+  count: number
+  lastAt: number
+  summary: string
+}
+
+export interface StepSummary {
+  step: number
+  at: number
+  changed: boolean
+  visible: number
+  tokens: number
+  fingerprint: string
+  added: number
+  removed: number
+  blocked: number
+  candidates: number
+  workspace?: string
+}
+
+export type DiagnosticsLogLevel = 'debug' | 'info' | 'warn' | 'error'
+
+export interface DiagnosticsLogEntry {
+  at: number
+  level: DiagnosticsLogLevel
+  event: string
+  fields?: Record<string, string | number | boolean>
+  suppressed?: number
+}
+
+export interface DiagnosticsSnapshot {
+  version: string
+  apiVersion: string
+  now: number
+  metrics: Record<string, number>
+  errors: DiagnosticsError[]
+  steps: {
+    stats: {
+      recorded: number
+      changes: number
+      churnWarnings: number
+      buffered: number
+      max: number
+      threshold: number
+      windowChanges: number
+    }
+    recent: StepSummary[]
+  }
+  logs: DiagnosticsLogEntry[]
+  logStats: {
+    emitted: number
+    suppressed: number
+    dropped: number
+    byLevel: Record<DiagnosticsLogLevel, number>
+  }
+  persistence?: {
+    writes: number
+    writeFailures: number
+    coalesced: number
+    lastWriteMs: number
+    bytes: number
+  }
 }

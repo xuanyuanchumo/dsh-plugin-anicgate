@@ -510,6 +510,8 @@ export const PANEL_CSS = `
 .tg-kv { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; font-size: 13px; line-height: 20px; }
 .tg-kv-k { color: var(--dsw-alias-label-tertiary, GrayText); }
 .tg-kv-v { font-variant-numeric: tabular-nums; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+.tg-diag-metrics { display: flex; flex-wrap: wrap; gap: 6px; }
+.tg-diag-metric { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: var(--dsw-radius-sm, 8px); background: var(--dsw-alias-bg-layer-1, Canvas); border: 0.5px solid var(--dsw-alias-border-l3, GrayText); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; max-width: 100%; }
 .tg-badge { display: inline-flex; align-items: center; gap: 2px; padding: 1px 8px; border-radius: 999px; corner-shape: round; font-size: 12px; line-height: 18px; border: 1px solid currentColor; white-space: normal; overflow-wrap: anywhere; text-align: left; max-width: 100%; }
 .tg-badge--success { color: var(--dsw-alias-state-success-primary); }
 .tg-badge--warning { color: var(--dsw-alias-state-warn-label, var(--dsw-alias-state-warn-primary)); }

@@ -28,12 +28,14 @@ export default defineConfig({
     singleQuote: true,
     printWidth: 100,
     // 生成物与依赖目录不参与格式检查（源码/文档/测试/脚本仍全量校验）
+    // v1.28：client.js 改为 oxc 压缩输出（预算护栏 320 KB 不变），与 lint 一样排除格式检查
     ignorePatterns: [
       '**/dist/**',
       '**/lib/**',
       '**/node_modules/**',
       '**/coverage/**',
       '**/.tmp/**',
+      '**/client.js',
     ],
   },
   test: {

@@ -17,11 +17,20 @@ import { WorkspacesPage } from './pages/Workspaces.js'
 import { PoolPage } from './pages/Pool.js'
 import { SessionPage } from './pages/Session.js'
 import { AuditPage } from './pages/Audit.js'
+import { DiagnosticsPage } from './pages/Diagnostics.js'
 import { ConfigPage } from './pages/Config.js'
 import type { GatewayStatus } from './types.js'
 
-type TabId = 'overview' | 'workspaces' | 'pool' | 'session' | 'audit' | 'config'
-const TABS: TabId[] = ['overview', 'workspaces', 'pool', 'session', 'audit', 'config']
+type TabId = 'overview' | 'workspaces' | 'pool' | 'session' | 'audit' | 'diagnostics' | 'config'
+const TABS: TabId[] = [
+  'overview',
+  'workspaces',
+  'pool',
+  'session',
+  'audit',
+  'diagnostics',
+  'config',
+]
 const GITHUB_REPO_URL = 'https://github.com/xuanyuanchumo/dsh-plugin-anicgate'
 /** 页面数据静默同步周期（手动刷新仍立即生效）；状态条保持 2s 轮询。 */
 const PAGE_SYNC_MS = 15_000
@@ -287,6 +296,10 @@ export function App(): ReactElement {
       initialTool: auditSeed.tool,
       onOpenPool: goPool,
       notify,
+    })
+  else if (tab === 'diagnostics')
+    content = h(DiagnosticsPage, {
+      refreshKey: tick,
     })
   else content = h(ConfigPage, { refreshKey: tick, notify })
 
