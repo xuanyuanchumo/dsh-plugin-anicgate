@@ -35,6 +35,7 @@ import type {
   WorkspacePreview,
   WorkspaceSummary,
 } from '../types.js'
+import { MatrixRow } from './workspaces/matrix-row.js'
 import { ScopeEditor } from './workspaces/scope-editor.js'
 import { WorkspaceListBar } from './workspaces/list-bar.js'
 import {
@@ -701,190 +702,30 @@ function WorkspacesPageImpl(props: {
         )
       : null
 
-    const renderRow = (row: VRow, i: number): ReactElement => {
-      const style = { top: `${i * ROW_H}px` }
-      if (row.kind === 'group') {
-        const groupTools = grouped.find((g) => g.plugin === row.plugin)?.tools ?? []
-        const gs = groupStateOf(groupTools, d)
-        const checked = gs === 'mixed' ? 'mixed' : gs === 'eligible' ? 'false' : 'true'
-        const label = row.plugin === '' ? t('gateway.ws.groupNone') : row.plugin
-        return h(
-          'div',
-          {
-            key: `g:${row.plugin}`,
-            className: 'tg-vrow tg-vrow--group',
-            role: 'row',
-            'data-row-index': i,
-            tabIndex: i === focusIdx ? 0 : -1,
-            onFocus: () => {
-              setFocusIdx(i)
-              setFollowFocus(true)
-            },
-            style,
-          },
-          h(
-            'button',
-            {
-              type: 'button',
-              role: 'checkbox',
-              'aria-checked': checked,
-              'aria-label': `${label} · ${gs === 'mixed' ? t('gateway.ws.state.mixed') : t(`gateway.ws.state.${gs}`)}`,
-              className: 'tg-seg-btn',
-              disabled: d.mode !== 'custom',
-              onClick: (ev: { stopPropagation: () => void }) => {
-                ev.stopPropagation()
-                if (d.mode === 'custom') cycleGroup(row.plugin)
-              },
-            },
-            gs === 'mixed' ? '◐' : gs === 'eligible' ? '☐' : gs === 'pinned' ? '▣' : '⊘',
-          ),
-          h(
-            'span',
-            { className: 'tg-vrow-name' },
-            t('gateway.ws.group', { plugin: label, count: row.groupSize }),
-          ),
-          h(
-            'span',
-            { className: 'tg-muted' },
-            gs === 'mixed' ? t('gateway.ws.state.mixed') : t(`gateway.ws.state.${gs}`),
-          ),
-        )
-      }
-      const tool = row.tool as WorkspaceDetailTool
-      const st = stateOf(tool.name, d)
-      const seg = (target: 'eligible' | 'pinned' | 'denied', text: string): ReactElement =>
-        h(
-          'button',
-          {
-            key: target,
-            type: 'button',
-            role: 'radio',
-            'aria-checked': st === target ? 'true' : 'false',
-            'data-state': target,
-            tabIndex: -1,
-            className: 'tg-seg-btn',
-            disabled: d.mode !== 'custom',
-            onClick: (ev: { stopPropagation: () => void }) => {
-              ev.stopPropagation()
-              if (d.mode !== 'custom') return
-              setFollowFocus(true)
-              setFocusIdx(i)
-              setToolState(tool.name, target)
-            },
-          },
-          text,
-        )
-      const showSuggestion = tool.suggestion !== undefined && d.autoPullMode !== 'off'
-      return h(
-        'div',
-        {
-          key: `t:${tool.name}`,
-          className: `tg-vrow${tool.eligibleByScope ? '' : ' tg-vrow--out'}`,
-          role: 'row',
-          'data-row-index': i,
-          tabIndex: i === focusIdx ? 0 : -1,
-          onFocus: () => {
-            setFocusIdx(i)
-            setFollowFocus(true)
-          },
-          style,
-        },
-        h(
-          'span',
-          { className: 'tg-vrow-name', title: tool.name },
-          tool.name,
-          tool.managed
-            ? null
-            : h(
-                'span',
-                {
-                  key: 'um',
-                  className: 'tg-muted',
-                  title: tool.inferred ? t('gateway.pool.inferredTitle') : undefined,
-                },
-                ` · ${t(tool.inferred ? 'gateway.pool.inferred' : 'gateway.pool.unmanaged')}`,
-              ),
-          tool.eligibleByScope
-            ? null
-            : h(
-                'span',
-                { key: 'os', title: t('gateway.ws.outOfScope') },
-                ' ',
-                h(Badge, { kind: 'warning' }, t('gateway.ws.outOfScope')),
-              ),
-          tool.available
-            ? null
-            : h(
-                'span',
-                { key: 'na' },
-                ' ',
-                h(Badge, { kind: 'danger' }, t('gateway.ws.unavailable')),
-              ),
-        ),
-        showSuggestion && tool.suggestion
-          ? h(
-              'span',
-              { className: 'tg-chips', style: { flex: '0 1 auto' } },
-              h(
-                'span',
-                { key: 'sg', className: 'tg-badge tg-badge--info' },
-                t('gateway.ws.suggestion', {
-                  sessions: tool.suggestion.sessions,
-                  calls: tool.suggestion.calls,
-                }),
-              ),
-              h(
-                'button',
-                {
-                  key: 'acc',
-                  type: 'button',
-                  className: 'tg-btn tg-btn--ghost',
-                  disabled: dirty || saving || busySug !== null,
-                  title: dirty ? t('gateway.ws.save.paused') : undefined,
-                  onClick: (ev: { stopPropagation: () => void }) => {
-                    ev.stopPropagation()
-                    actSuggestion(tool.name, 'accept')
-                  },
-                },
-                t('gateway.action.accept'),
-              ),
-              h(
-                'button',
-                {
-                  key: 'dis',
-                  type: 'button',
-                  className: 'tg-btn tg-btn--ghost',
-                  disabled: dirty || saving || busySug !== null,
-                  title: dirty ? t('gateway.ws.save.paused') : undefined,
-                  onClick: (ev: { stopPropagation: () => void }) => {
-                    ev.stopPropagation()
-                    actSuggestion(tool.name, 'dismiss')
-                  },
-                },
-                t('gateway.action.dismiss'),
-              ),
-            )
-          : null,
-        h('span', { className: 'tg-vrow-tags', title: tool.tags.join(', ') }, tool.tags.join(', ')),
-        h(
-          'span',
-          { className: 'tg-vrow-tokens' },
-          tool.tokens === null ? '—' : String(tool.tokens),
-        ),
-        h(
-          'span',
-          { className: 'tg-vrow-seg', role: 'radiogroup', 'aria-label': tool.name },
-          seg('eligible', t('gateway.ws.state.eligible')),
-          seg('pinned', t('gateway.ws.state.pinned')),
-          seg('denied', t('gateway.ws.state.denied')),
-        ),
-      )
-    }
-
     const windowRows: ReactElement[] = []
     for (let i = start; i < end; i += 1) {
       const row = rows[i]
-      if (row) windowRows.push(renderRow(row, i))
+      if (row)
+        windowRows.push(
+          h(MatrixRow, {
+            key: `${row.kind}:${row.kind === 'group' ? row.plugin : (row.tool?.name ?? '')}`,
+            row,
+            index: i,
+            focusIdx,
+            draft: d,
+            grouped,
+            dirty,
+            saving,
+            busySug,
+            onFocusRow: (idx: number) => {
+              setFocusIdx(idx)
+              setFollowFocus(true)
+            },
+            onCycleGroup: cycleGroup,
+            onSetToolState: setToolState,
+            onActSuggestion: actSuggestion,
+          }),
+        )
     }
 
     const conflictsView =

@@ -68,6 +68,14 @@ import {
   isPtcProjectionModel,
   type PresetScopeSources,
 } from './preset-scope.js'
+import {
+  addPassThroughScopeVisible,
+  buildDenyKey,
+  buildHostUniverseKey,
+  computeVisibleSet,
+  mergeVisibleNames,
+  readHostVisibleNamesFromTools,
+} from './visible-set.js'
 import { isManualOnly, isProgressive } from '../pool/derive.js'
 import { TOOL_NAME_RE } from '../shared/tool-name.js'
 import { SessionStore, type SessionEntry } from '../session/session.js'
@@ -84,7 +92,7 @@ import { hashKey, sessionHash } from '../workspace/usage.js'
 import { mergeDeferredWorkspaceView } from '../workspace/view.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.30.0'
+const VERSION = '1.31.0'
 const PROBE_BASE_MS = 60_000
 const PROBE_MAX_MS = 600_000
 const NON_DENIABLE = new Set(['run_code'])
@@ -1874,50 +1882,7 @@ export class GatewayCore implements ToolGatewayService {
     view: WorkspaceView | null,
     pool: PoolSnapshot,
   ): Set<string> {
-    const visible = new Set<string>()
-    for (const n of state.activeSet) visible.add(n)
-    const custom = view !== null && view.mode === 'custom'
-    // v1.20：网关内部入口工具（gateway_tools/gateway_status）优先常驻，不依赖 activeSet 预解析；
-    // 即使池快照尚未包含自身注册工具也保持可见，避免注册与首个 pre-step 之间被 restrict 误隐藏。
-    for (const n of pool.internalNames) {
-      const rec = pool.byName.get(n)
-      if (rec && rec.availability !== null && !rec.availability.available) continue
-      if (custom && view && (view.denied.has(n) || !view.allowed.has(n))) continue
-      if (state.denied.has(n)) continue
-      visible.add(n)
-    }
-    if (this.cfg.unmanagedPolicy === 'pass-through') {
-      for (const rec of pool.all) {
-        if (rec.manifestStatus === 'managed' || !rec.registered) continue
-        if (rec.availability !== null && !rec.availability.available) continue
-        if (custom && view && (view.denied.has(rec.name) || !view.allowed.has(rec.name))) continue
-        if (state.denied.has(rec.name)) continue
-        visible.add(rec.name)
-      }
-    }
-    const overflowSet = new Set(pool.overflowNames)
-    const overflowVisible = new Set<string>()
-    if (this.cfg.unmanagedPolicy === 'pass-through') {
-      // v1.8：池溢出被忽略的工具在 pass-through 下按未纳管放行（hiddenCallVerdict 允许），可见集须一致
-      // v1.12：与 activeSet 解耦；被缩容淘汰但仍留在旧 activeSet 中的溢出工具不得绕过禁止/范围过滤
-      for (const n of overflowSet) {
-        if (state.denied.has(n)) continue
-        if (custom && view && (view.denied.has(n) || !view.allowed.has(n))) continue
-        overflowVisible.add(n)
-        visible.add(n)
-      }
-    }
-    // 未注册但活跃的（避免残留）：仅保留池中存在且可用的（溢出工具/内部入口按上面规则单独处理）
-    for (const n of visible) {
-      if (overflowSet.has(n)) {
-        if (!overflowVisible.has(n)) visible.delete(n)
-        continue
-      }
-      if (pool.internalNames.includes(n)) continue
-      const rec = pool.byName.get(n)
-      if (!rec || !rec.registered) visible.delete(n)
-    }
-    return visible
+    return computeVisibleSet(state, view, pool, this.cfg.unmanagedPolicy)
   }
 
   private hostUniverseKey(
@@ -1925,34 +1890,24 @@ export class GatewayCore implements ToolGatewayService {
     exempt?: ReadonlySet<string>,
     extraSeen?: ReadonlySet<string>,
   ): string {
-    const pool = this.pool.current()
     let sourceNames: string[] = []
     try {
       sourceNames = this.toolsSource?.().map((d) => d.name) ?? []
     } catch {
       // 宿主工具枚举失败时退回池快照
     }
-    let scopeNames: string[] = []
-    if (agent) {
-      // v1.21：host-exempt（own/include）工具不受 restrict 约束，其异步出现/消失不应改变全集键，
-      // 否则会触发“重施 restrict → 宿主 tools/change → 重施”回环，导致宿主可见集抖动。
-      scopeNames = this.readHostVisibleNames(agent) ?? []
-    }
-    const extraNames = extraSeen ? [...extraSeen] : []
-    return dedupe([
-      ...pool.names,
-      ...pool.overflowNames,
-      ...sourceNames,
-      ...scopeNames,
-      ...extraNames,
-    ])
-      .filter((n) => !exempt?.has(n))
-      .sort(cmpStr)
-      .join('\u0000')
+    const scopeNames = agent ? (this.readHostVisibleNames(agent) ?? []) : []
+    return buildHostUniverseKey({
+      pool: this.pool.current(),
+      sourceNames,
+      scopeNames,
+      extraSeen,
+      exempt,
+    })
   }
 
   private denyKeyOf(visible: ReadonlySet<string>, allNames: readonly string[]): string {
-    return buildDenyList(visible, allNames).sort(cmpStr).join('\u0000')
+    return buildDenyKey(visible, allNames)
   }
 
   private computeVisible(
@@ -1967,7 +1922,7 @@ export class GatewayCore implements ToolGatewayService {
     } catch {
       // 宿主工具枚举失败时退回池快照，保证 applyVisibility 不抛出
     }
-    // v1.21：补入活跃 Agent 作用域工具（如预设或 CUA 动态注册、尚未进入池快照的 web_fetch/cua_run_code）。
+    // v1.21：补入活跃 Agent 作用域工具（如预设或 CUA 动态注册、尚未进入池快照的 fetch/cua 工具）。
     // 否则 deny 名单缺项会让 progressive/deny 的隐藏集出现可见性泄漏；pass-through 需同步放行未纳管项。
     const agent = this.agentRefs.get(entry.agentId)
     const scopeNames = agent ? (this.readHostVisibleNames(agent) ?? []) : []
@@ -1975,48 +1930,16 @@ export class GatewayCore implements ToolGatewayService {
       for (const n of scopeNames) entry.runtime.presetScopeNames.add(n)
     }
     for (const n of scopeNames) entry.runtime.seenHostNames.add(n)
-    const allNames = dedupe([
-      ...pool.names,
-      ...pool.overflowNames,
-      ...sourceNames,
-      ...scopeNames,
-      ...entry.runtime.seenHostNames,
-    ])
+    const allNames = mergeVisibleNames(pool, sourceNames, scopeNames, entry.runtime.seenHostNames)
     for (const n of allNames) entry.runtime.seenHostNames.add(n)
     if (this.cfg.unmanagedPolicy === 'pass-through') {
-      for (const n of scopeNames) {
-        if (pool.internalNames.includes(n)) continue
-        if (entry.state.denied.has(n)) continue
-        if (view?.denied.has(n)) continue
-        if (view?.mode === 'custom' && !view.allowed.has(n)) continue
-        const rec = pool.byName.get(n)
-        if (rec && rec.manifestStatus === 'managed') continue
-        if (rec && rec.availability !== null && !rec.availability.available) continue
-        if (pool.overflowNames.includes(n)) continue
-        visible.add(n)
-      }
+      addPassThroughScopeVisible(visible, entry.state, view, pool, scopeNames)
     }
     return { visible, allNames }
   }
 
   private readHostVisibleNames(agent: AgentLike): string[] | null {
-    try {
-      const tools = agent.ctx?.tools
-      if (!tools || typeof tools.getAll !== 'function') return null
-      const list = tools.getAll()
-      if (!Array.isArray(list)) return null
-      const names: string[] = []
-      for (const item of list) {
-        if (typeof item === 'string') names.push(item)
-        else if (typeof item === 'object' && item !== null) {
-          const n = (item as { name?: unknown }).name
-          if (typeof n === 'string') names.push(n)
-        }
-      }
-      return names
-    } catch {
-      return null
-    }
+    return readHostVisibleNamesFromTools(agent.ctx?.tools)
   }
 
   /** E-03：校验上一步 restrict 效果；不匹配先重试一次，再次不匹配进入降级并等待半开探测。 */

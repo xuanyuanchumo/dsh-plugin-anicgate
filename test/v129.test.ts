@@ -601,7 +601,10 @@ describe('v1.29 panel and contract bindings', () => {
     const sessionPage = read(join(root, 'src/client/pages/Session.ts'), 'utf8')
     expect(sessionPage).toContain('gateway.session.presetToolset')
     expect(sessionPage).toContain('presetToolsetBaseCount')
-    const dict = read(join(root, 'src/client/i18n/dict.ts'), 'utf8')
+    const dict =
+      read(join(root, 'src/client/i18n/dict.ts'), 'utf8') +
+      read(join(root, 'src/client/i18n/messages.zh.ts'), 'utf8') +
+      read(join(root, 'src/client/i18n/messages.en.ts'), 'utf8')
     for (const key of [
       "'gateway.session.presetToolset'",
       "'gateway.session.presetToolsetNote'",
@@ -616,12 +619,12 @@ describe('v1.29 panel and contract bindings', () => {
     expect(types).toContain('presetToolsetBaseCount?: number')
     const contracts = read(join(root, 'src/contracts.ts'), 'utf8')
     expect(contracts).toContain('presetToolsetApplied?: boolean')
-    expect(contracts).toContain("API_VERSION = '1.30.0'")
+    expect(contracts).toContain("API_VERSION = '1.31.0'")
     const index = read(join(root, 'src/index.ts'), 'utf8')
     expect(index).toContain('presetToolsetBaseEnabled')
     const dshPlugin = JSON.parse(read(join(root, 'dsh-plugin.json'), 'utf8')) as {
       version: string
     }
-    expect(dshPlugin.version).toBe('1.30.0')
+    expect(dshPlugin.version).toBe('1.31.0')
   })
 })

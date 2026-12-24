@@ -325,7 +325,10 @@ describe('panel flicker regression invariants (v1.18)', () => {
   it('ships an informative GitHub card with version and external-link affordance', () => {
     const app = read('src/client/app.ts')
     const ui = read('src/client/ui.ts')
-    const dict = read('src/client/i18n/dict.ts')
+    const dict =
+      read('src/client/i18n/dict.ts') +
+      read('src/client/i18n/messages.zh.ts') +
+      read('src/client/i18n/messages.en.ts')
     expect(app).toContain("'data-github-version': ghVersion")
     expect(app).toContain('ExternalLinkIcon')
     expect(ui).toContain('tg-github-card__version')

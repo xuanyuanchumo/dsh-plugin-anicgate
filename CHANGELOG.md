@@ -2,6 +2,42 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.31.0] - 2026-12-24
+
+v1.31 第二批单文件拆分（`feature/v1.31-file-split`）：延续「单文件代码行数——沿着清晰的领域边界和职责边界进行拆分」，从 7 个 800～1200 行主文件中抽离 8 个纯数据/纯校验/展示领域模块；公开导出以兼容再导出保留，运行时行为、策略语义与配置/状态契约不变。`engines.dsh` 保持 `>=0.2.3-alpha.2` 不设上界，零运行时依赖、无新增宿主 API/路由/配置项/持久化字段/定时器/监听器。
+
+### Added
+
+- **配置默认值域** `src/config/defaults.ts`：`DEFAULT_SYNONYMS`（冻结同义词表）、`DEFAULT_WORKSPACE`、`DEFAULT_PERSISTENCE`、`DEFAULT_CONFIG`。
+- **工具池校验域** `src/pool/tool-def.ts`：`ManifestResult`/`normalizeKeyword`/`validateManifest`/`AvailabilityResult`/`validateAvailability`/`HostToolDef`/`buildKeywords`/`TAG_RE`/`UNATTRIBUTED_AVAIL_TTL_MS`。
+- **国际化数据域** `src/client/i18n/messages.zh.ts` 与 `messages.en.ts`：`ZH_MESSAGES`/`EN_MESSAGES` 文案表（键集合一致）。
+- **网关可见集域** `src/gateway/visible-set.ts`：`readHostVisibleNamesFromTools`/`computeVisibleSet`/`mergeVisibleNames`/`addPassThroughScopeVisible`/`buildHostUniverseKey`/`buildDenyKey`（纯集合与宿主快照读取，不写状态/审计/指标）。
+- **工作空间矩阵行组件** `src/client/pages/workspaces/matrix-row.ts`：`MatrixRow`/`MatrixRowProps`/`MatrixGroup`（组行四态与工具行徽标/建议操作/三段状态按钮）。
+- **配置页纯模型** `src/client/pages/config/model.ts`：`Obj`/`L`/`getPath`/`asText`/`setPath`/`NumSpec`/`NUM_SPECS`/`normalizeNumberDraft`。
+- **宿主归属证据域** `src/host/owner-evidence.ts`：`containsIdentifier`/`splitTokens`/`stemToken`/`toolNameTokens`/`isDistinctiveToolName`/`packageTokens`/`prefixScore`/`toolPascalName`/`hasBoundaryAt`/`hasRegistrationStyleMatch`/`hasToolLabelEvidence`/`hasToolDefinitionLiteral`/`hasBacktickQuotedReference` 等纯文本/词法匹配函数。
+- **护栏测试** `test/v131.test.ts` 10 条：7 个主文件行数上限（`core.ts ≤ 3000`、`config.ts ≤ 950`、`pool.ts ≤ 900`、`dict.ts ≤ 120`、`Workspaces.ts ≤ 1050`、`Config.ts ≤ 720`、`plugin-owners.ts ≤ 700`）与 8 个新文件 ≤ 500 行、原实现不再重复定义、兼容再导出文本断言、版本一致性 `1.31.0`、visible-set/config-defaults/tool-def/词典/配置页模型行为。
+
+### Changed
+
+- `src/config.ts` 1172 → 898 行：保留 schema 类型、`isOpenAdmission`、`normalizeConfig`、`exportConfig` 与 `PERSISTENCE_LIMITS`；`export { DEFAULT_CONFIG, DEFAULT_SYNONYMS } from './config/defaults.js'` 兼容再导出。
+- `src/pool/pool.ts` 1023 → 861 行：`PoolRegistry` 状态机/缓存/持久化不变，导入并再导出校验/关键词 API 与 `ManifestResult`/`AvailabilityResult`/`HostToolDef`。
+- `src/client/i18n/dict.ts` 1003 → 84 行：`MESSAGES` 聚合 `ZH_MESSAGES`/`EN_MESSAGES`，`Locale`/`t()`/`setLocale()`/`getLocale()`/`setHostTranslator()`/`subscribeLocaleChange()` 等运行时 API 不变。
+- `src/gateway/core.ts` 3009 → 2932 行：`visibleSetOf`/`hostUniverseKey`/`denyKeyOf`/`computeVisible`/`readHostVisibleNames` 改为薄委托；`computeVisible` 仍负责 `presetScopeNames`/`seenHostNames` 状态写入；`VERSION=1.31.0`。
+- `src/client/pages/Workspaces.ts` 1115 → 994 行：删除内联 `renderRow`，改为 `h(MatrixRow, {...})`；焦点/跟随/禁用态/建议回调语义不变。
+- `src/client/pages/Config.ts` 913 → 686 行：引用 `pages/config/model.ts`，移除未使用 `CONFIG_LIMITS` 直接导入。
+- `src/host/plugin-owners.ts` 843 → 669 行：保留宿主 fiber 采集与归属决策，导入证据函数并再导出 `containsIdentifier`/`hasRegistrationStyleMatch`/`hasToolDefinitionLiteral`/`hasToolLabelEvidence`。
+- **测试静态断言调整**：`test/conventions.test.ts`、`test/v118.test.ts`、`test/v129.test.ts` 的词典断言改为聚合读取 `dict.ts + messages.zh.ts + messages.en.ts`；`test/core.test.ts`、`v127/v129/v130.test.ts` 版本断言同步 `1.31.0`。
+- **版本统一**：`package.json`、`dsh-plugin.json`、`src/contracts.ts`（`API_VERSION`）、`GatewayCore.VERSION`、`scripts/verify-real.mjs` 统一 `1.31.0`。
+- **文档集同步**：新增 `docs/网关端规范/27-大文件持续拆分与数据校验域抽离研究.md`，文档集 36 篇（00～27 + 插件端 00～06 + 总览）同步至 v1.31；02/06/09/11/12 增 v1.31 增量章节（含不变量 M-6～M-10），README/README.en/docs README/00 索引与 CHANGELOG 增 v1.31 摘要，`doc-manifest.json` `setVersion=1.31` 并新增 `gateway-27`。
+
+### Fixed
+
+- **第二批大文件职责混杂（G-22～G-28）**：数据表/默认值、校验纯函数、证据匹配、可见集与展示组件从大文件抽离并可直接单测；保持行为零漂移与公开导出兼容。
+
+### Security
+
+- 无新增路由、配置项、持久化字段、定时器或监听器；新增模块无模块级可变状态、数据表只读（`DEFAULT_SYNONYMS` 保持冻结）；校验规则（4 KB 上限、proto 污染键拒绝、受控词表、hints 冲突降级）逐条保持；不扩大权限边界。
+
 ## [1.30.0] - 2026-12-24
 
 v1.30 网关核心模块化与文件行数治理迭代（`feature/v1.30-core-modularization`）：按领域边界与职责边界拆分超大单文件，将 `GatewayCore` 的纯判定/投影域与工作空间面板纯模型/展示组件抽出为独立模块，公开 API、策略语义、配置/状态契约与运行时行为保持不变。`engines.dsh` 保持 `>=0.2.3-alpha.2` 不设上界，零运行时依赖、不依赖宿主新 API。
