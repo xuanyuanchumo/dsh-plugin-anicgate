@@ -277,8 +277,9 @@ function setup(
   })
   core.refreshPoolFromTools()
   core.setInternalTools(['gateway_tools'])
+  // v1.29：预设官方工具集默认按宿主预设最小集（4 个只读官方核心）建模；其余工具视为非预设工具保持动态方案。
   core.setHostPresetTools(
-    opts.presetTools ?? { cordis: defs.map((d) => d.name) },
+    opts.presetTools ?? { cordis: ['readFile', 'readImage', 'glob', 'grep'] },
     opts.rootTools ?? [],
   )
   const agent = makeAgent('A', opts.visible ?? defs.map((d) => d.name))
@@ -505,11 +506,17 @@ describe('v1.24 open admission runtime (T-1..T-10)', () => {
     minimal.core.onAgentCreated(minimal.agent)
     await minimal.core.onPreStep(minimal.agent, msg('', 'm1'))
     const ms = minimal.core.status('A').session!
-    expect(ms.baseSet).toEqual(['gateway_tools', 'readImage'])
+    // v1.29：预设官方工具集（pwsh/readImage）作为最小常驻集完整加载，pwsh 不再 NOT_ACTIVE
+    expect(ms.baseSet).toEqual(['gateway_tools', 'pwsh', 'readImage'])
     expect(ms.activeSet).toContain('readImage')
-    expect(ms.activeSet).not.toContain('pwsh')
+    expect(ms.activeSet).toContain('pwsh')
+    expect(ms.presetToolsetCount).toBe(2)
+    expect(ms.presetToolsetApplied).toBe(true)
+    expect(ms.presetToolsetBaseCount).toBe(2)
     const pact = minimal.core.handleGatewayTools('A', { action: 'activate', tools: ['pwsh'] })
-    expect(pact.results?.[0]?.ok).toBe(true)
+    expect(pact.results?.[0]?.code).toBe('ALREADY_ACTIVE')
+    const guard = minimal.agent.guards.at(-1)!
+    expect(guard({ name: 'pwsh', agent: minimal.agent })).toBeUndefined()
 
     const chat = setup(
       {},
@@ -552,7 +559,7 @@ describe('v1.24 open admission runtime (T-1..T-10)', () => {
       })),
     ]
     const { core, agent } = setup({}, { defs, visible: defs.map((d) => d.name) })
-    core.setHostPresetTools({ cordis: defs.map((d) => d.name) }, [])
+    core.setHostPresetTools({ cordis: ['readFile', 'readImage', 'glob', 'grep'] }, [])
     core.onAgentCreated(agent)
     const t0 = performance.now()
     await core.onPreStep(agent, msg('', 's1'))

@@ -260,6 +260,14 @@ async function main() {
         bundleText.includes('/api/tool-gateway/diagnostics'),
       `bundle=${bundleText.length}b`,
     )
+    // v1.29：面板产物必须包含预设官方工具集常驻开关与会话徽标，避免后端能力已就绪而 UI 未闭环
+    check(
+      'panel bundle exposes preset toolset base switch and session badge',
+      bundleText.includes('presetToolsetBaseEnabled') &&
+        bundleText.includes('gateway.session.presetToolset') &&
+        bundleText.includes('gateway.config.presetToolsetBase.note'),
+      `bundle=${bundleText.length}b`,
+    )
 
     const sessions = await http(base, 'GET', '/api/tool-gateway/sessions')
     check(
@@ -410,12 +418,13 @@ async function main() {
       JSON.stringify(cfg.json?.data?.persistence),
     )
     check(
-      'GET /config exposes progressive defaults (policy/discovery/autoBase)',
+      'GET /config exposes progressive defaults (policy/discovery/autoBase/presetToolset)',
       cfg.json?.data?.config?.unmanagedPolicy === 'progressive' &&
         cfg.json?.data?.config?.admissionPolicy === 'open' &&
         cfg.json?.data?.config?.discoveryToolEnabled === true &&
-        cfg.json?.data?.config?.autoBaseEnabled === true,
-      `policy=${cfg.json?.data?.config?.unmanagedPolicy} admission=${cfg.json?.data?.config?.admissionPolicy} discovery=${cfg.json?.data?.config?.discoveryToolEnabled} autoBase=${cfg.json?.data?.config?.autoBaseEnabled}`,
+        cfg.json?.data?.config?.autoBaseEnabled === true &&
+        cfg.json?.data?.config?.presetToolsetBaseEnabled === true,
+      `policy=${cfg.json?.data?.config?.unmanagedPolicy} admission=${cfg.json?.data?.config?.admissionPolicy} discovery=${cfg.json?.data?.config?.discoveryToolEnabled} autoBase=${cfg.json?.data?.config?.autoBaseEnabled} presetToolset=${cfg.json?.data?.config?.presetToolsetBaseEnabled}`,
     )
     const cfgNoMatch = await http(base, 'PUT', '/api/tool-gateway/config', {
       body: {},

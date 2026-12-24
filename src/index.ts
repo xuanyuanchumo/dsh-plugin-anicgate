@@ -58,6 +58,11 @@ export const Config: Schema<Config> = Schema.object({
   presetAwareEnabled: Schema.boolean()
     .default(true)
     .description('继承会话 Agent Preset 真实工具作用域配置最小工具集与发现范围'),
+  presetToolsetBaseEnabled: Schema.boolean()
+    .default(true)
+    .description(
+      'open 准入下把会话 Agent Preset 包含的官方工具集作为最小常驻集（其余工具保持动态方案）',
+    ),
   dynamicBaseEnabled: Schema.boolean()
     .default(true)
     .description('legacy-cap 模式下会话调用频率晋升基础常驻集（open 无容量压力时不生效）'),

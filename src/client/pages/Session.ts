@@ -59,6 +59,23 @@ function SessionPageImpl(props: {
               }),
             )
           : null,
+        s.presetId &&
+          s.presetToolsetApplied &&
+          typeof s.presetToolsetCount === 'number' &&
+          s.presetToolsetCount > 0
+          ? h(
+              Badge,
+              {
+                key: 'presetToolset',
+                kind: 'success',
+                title: t('gateway.session.presetToolsetNote'),
+              },
+              t('gateway.session.presetToolset', {
+                count: s.presetToolsetBaseCount ?? s.presetToolsetCount,
+                total: s.presetToolsetCount,
+              }),
+            )
+          : null,
         !s.ptcBypass && typeof s.budgetTools === 'number'
           ? h(
               Badge,

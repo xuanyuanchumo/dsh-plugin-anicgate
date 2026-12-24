@@ -73,7 +73,7 @@ export declare function extractMessageText(messages: unknown): {
  * 不依赖 Cordis 运行时（index.ts 负责事件接入），可脱离宿主在测试中驱动。
  */
 export declare class GatewayCore implements ToolGatewayService {
-    readonly apiVersion = "1.28.0";
+    readonly apiVersion = "1.29.0";
     private cfg;
     readonly auditLog: AuditLog;
     readonly metrics: Metrics;
@@ -197,6 +197,18 @@ export declare class GatewayCore implements ToolGatewayService {
     setHostPresetTools(map: Record<string, readonly string[]> | null | undefined, rootTools?: readonly string[] | null): void;
     /** v1.22：宿主是否具备预设感知条件（注入了 preset 解析器或已有预设作用域映射）。 */
     private presetAwareActive;
+    /**
+     * v1.29：会话 Agent Preset 包含的官方工具集（最小常驻集锚点）。
+     * - 优先取宿主采集的预设映射 `hostPresetTools[presetId]`（acquireScope 隔离作用域的工具名，已校验/去重/限长）；
+     *   v1.29 修订：真实宿主 `acquireScope(presetId)` 的作用域会同时返回根级插件工具（第三方/社区插件、网关内部入口
+     *   等，见 A/B 沙箱实测），因此必须剔除内部入口与根作用域 `hostRootTools`，只保留预设自身包含的官方工具集；
+     * - 映射缺失但根作用域已知时，用「首次 restrict 前快照 − 根作用域 − 宿主豁免 − 内部入口」近似预设专属工具；
+     * - 根作用域尚未采集（hostRootTools 为空）时保守返回空，避免把根级第三方插件工具误并入最小常驻集；
+     *   随后 `setHostPresetTools` 会为首步前会话触发重预置补全。
+     */
+    private presetToolsetFor;
+    /** v1.29：当前配置下是否启用「预设官方工具集作为最小常驻集」（open 准入 + progressive + 开关开启）。 */
+    private presetToolsetBaseActive;
     /** v1.22：解析并更新会话预设 id；返回是否发生变化。 */
     private refreshSessionPreset;
     /** v1.23：进入 PTC 直通状态（只记一次指标与审计，幂等）。 */

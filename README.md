@@ -2,12 +2,13 @@
 
 > 单包 DSH 插件：**工作空间最小工具集 + 渐进披露 + 动态筛选 + 缓存优先**，并内置只读优先的 React 运维面板与宿主侧 HTTP 桥。
 >
-> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查，并以真实 DSH 0.3.0-rc.5 随包官方文档/类型复核 0.3 API 契约；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7～v1.28 已在真实 DSH 0.3.0-rc.5 桌面宿主完成沙箱与真机验证。
+> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查，并以真实 DSH 0.3.0-rc.5 随包官方文档/类型复核 0.3 API 契约；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7～v1.29 已在真实 DSH 0.3.0-rc.5 桌面宿主完成沙箱与真机验证。
 
 ## 特性
 
 - **最小工具集**：按工作空间（目录派生规范键）维护三态工具矩阵（允许 / 常驻 pinned / 禁止 denied）、scope 收窄与自动拉取建议；新会话以 seed 集（pinned ∪ base ∩ 可用 ∩ 可允许）启动。
-- **开放准入与无死锁（v1.24 默认）**：`admissionPolicy: 'open'` 下激活不受工具数量与 token 上限阻断，预算字段仅作观测；启动基础集只包含 `gateway_tools` 与官方插件目录中最多 4 个只读核心（read 1 / image 1 / file-search 2，不维护静态名单），任务文本长词只给建议不注入；隐藏调用反馈精确放行、新增 `deactivate` 释放工具；宿主 own/include 强制可见工具自动纳入豁免，首步前提前 restrict 防止恢复会话泄漏全量工具。需兼容旧上限时可显式设 `legacy-cap`。
+- **开放准入与无死锁（v1.24 默认）**：`admissionPolicy: 'open'` 下激活不受工具数量与 token 上限阻断，预算字段仅作观测；启动基础集只包含 `gateway_tools`、会话所用 Agent 预设的官方工具集（v1.29）与官方插件目录中最多 4 个只读核心（read 1 / image 1 / file-search 2，不维护静态名单），任务文本长词只给建议不注入；隐藏调用反馈精确放行、新增 `deactivate` 释放工具；宿主 own/include 强制可见工具自动纳入豁免，首步前提前 restrict 防止恢复会话泄漏全量工具。需兼容旧上限时可显式设 `legacy-cap`。
+- **预设官方工具集最小常驻（v1.29 默认）**：在 `presetAwareEnabled` 与 `presetToolsetBaseEnabled`（默认 `true`）开启时，动态使用宿主 `agentPresets.acquireScope(presetId)` 采集的预设官方工具集（`standard`/`cordis` 31 个、`minimal` 2 个，不含内部入口）作为会话最小常驻集，不占 `maxBaseTools` 配额、不受 manual-only 启发式限制（解决 `pwsh` 等高频预设工具首调 `NOT_ACTIVE`）；映射晚到首步前重预置；根作用域第三方/社区插件仍由 `gateway_tools` 按需发现/激活；`legacy-cap`/`pass-through`/开关关闭回退官方只读核心。
 - **渐进披露 + 动态筛选（v1.20 默认启用）**：默认 `unmanagedPolicy: progressive`——首步只暴露常驻基础集（含内部入口工具与只读发现核心），未纳管工具动态推断标签/关键词/风险并通过 `gateway_tools` 按需 `search`/`list`/`activate`；消息意图命中推断标签可自动解锁，高危工具仅手动激活；隐藏工具经 `tools/pre-execute` 早拒 + `guard` 终拒双层拦截（0.3 兼容），宿主 `tools/change` 后立即重施 restrict 防可见窗口。
 - **缓存优先**：对可见工具集合与 schema 做稳定指纹，减少无意义变更以命中模型提供方前缀缓存；工具调用触发解锁时按策略延迟/合并。
 - **工作空间隔离**：工作空间策略、自动拉取与用量统计保存在 `<DSH_HOME>/tool-gateway/`（原子写 + `.bak` + 校验和 + 单写队列），默认不触碰宿主其他数据；v1.17 起只读同步 DSH 宿主 `workspaceRegistry.list()` 工作区（标题/会话数/时间，未配置也可见，按规范路径与本地档案合并）。
@@ -16,6 +17,15 @@
 - **审计服务端闭环**：`/audit/query` 提供 kind/tool/actor/workspace/reasonCode/q/时间范围过滤、排序、分页、统计与分面；`/audit/export` 支持 JSON/CSV（≤5000 条、truncated 标记、RFC 4180 转义与公式注入防护）；面板提供统计卡、筛选、事件详情与导出下载。
 - **运维面板**：七标签（Overview / Workspaces / Pool / Session / Audit / Diagnostics / Config，v1.28 新增诊断页），支持策略矩阵、预览、乐观锁保存（`If-Match`）、审计与只读解释；面板失败仅丢 UI，不影响网关策略。`.tg-root` 为独立纵向滚动容器（适配宿主固定视口高度，长内容不被裁切）；工具池/审计统一客户端分页（默认 20 条/页，可选 20/50/100，页码窗口 + 首末页 + 摘要，搜索/筛选/改页大小自动回第 1 页）；表格最小宽度 720px，窄屏在容器内横向滚动且可聚焦，长详情换行并保留 `title` 全文；总览五卡片快捷入口、工具池↔审计按工具预筛选、会话/工作空间互跳与无会话一键绑定。样式经宿主 `ModuleLoader meta.stylesheets` 安装并只使用官方语义 token（明暗主题自适应、0.5px 中性描边、hover 媒体守卫、减动效与移动端触控尺寸）；语言切换即时重渲染；插件管理页展示 `locale/en.json`、`locale/zh.json` 与 36×36 透明底 `icon.svg`。
 - **安全边界**：HTTP 桥仅本机回环 + 同源 + 桌面标记校验（加密 socket 默认端口感知与严格 JSON Content-Type）；写路由令牌桶限流；请求体上限、超时、统一错误码信封与可选字段路径 `errors`；`bridge.enabled=false` 热禁用即时 503；工作空间存储默认 4 MiB / 256 档案（按池规模动态放宽列表上限并保留 4096 项安全护栏）、状态文件 8 MiB + 校验和 + `.bak`、`lstat` 拒绝符号链接与非普通文件、POSIX `0700/0600` 权限；GET 304 在途缓存失效时无条件重取（v1.11）；词表超量/非法键/控制字符拒绝（v1.12）；配置/工作空间热更新保留有效视图、`frozenView` 延迟放宽与每步重算超预算（v1.13）；隐藏调用统一返回结构化 `ToolErrorInfo`（`name=GatewayHiddenToolError` + `code`），宿主事件监听器全量防抛（v1.14）。
+
+## v1.29 预设官方工具集最小常驻集摘要
+
+v1.29（`feature/v1.29-preset-toolset-base`，`API_VERSION=1.29.0`）解决「当前会话使用 Agent 预设时，预设包含的工具（含频繁调用的 `pwsh`）不在最小可见集、被守卫报 `NOT_ACTIVE`」问题；`engines.dsh` 仍为 `>=0.2.3-alpha.2` 且不设上界，零运行时依赖，不依赖宿主新 API。
+
+- **动态预设官方工具集常驻**：在 `open` 准入 ∧ `progressive` ∧ `presetAwareEnabled` ∧ 新开关 `presetToolsetBaseEnabled`（默认 `true`）下，将宿主 `agentPresets.acquireScope(presetId)` 采集的 `hostPresetTools[presetId]` 去除内部入口后并入 `baseSet`（紧随内部入口之后、保持宿主顺序）；不占 `maxBaseTools` 配额、不受 manual-only 启发式限制（`pwsh`/`job_kill` 等），不可用进 `suspended`，尊重 universe/`deactivate`/`denied`/工作空间 `custom`；非预设工具（根作用域第三方/社区插件、MCP、CUA own/include 等）保持现有动态发现/激活与隐藏调用反馈方案。
+- **首步重预置与回退**：`setHostPresetTools` 对 `steps===0` 且映射变化的会话撤旧 restrict 并按新映射重预置（指标 `preset_toolset_reprime_total`），`steps>0` 仅标 `needBaseResolve` 下一步增量生效；无映射且根作用域未采集时保守为空，根已采集时用「预快照 − 根作用域 − 宿主豁免 − 内部入口」近似；`chat` 映射为空数组时仅内部入口；`legacy-cap`/`pass-through`/`deny`/开关关闭回退官方只读核心。
+- **观测与面板**：`status.session` 新增 `presetToolsetCount`/`presetToolsetApplied`/`presetToolsetBaseCount`（PTC 直通不标 applied）；会话页绿色徽标「官方工具集常驻 {count}/{total}」；配置页新增 `presetToolsetBaseEnabled` 开关与内联说明（中英 i18n 各补 3 键）；`explain` 与 `poolEntries` 的 `baseCandidate` 纳入预设层；`dsh-plugin.json` 描述勘正为「七标签」。
+- **测试与文档**：新增 `test/v129.test.ts` 10 条（最小/标准/晚到映射/预快照/旧快照/deny/deactivate/根作用域插件剔除/面板静态绑定），既有 `v124` 预设夹具同步；新增研究文档 `25-预设官方工具集最小常驻集研究.md`，文档集 34 篇同步至 v1.29；`e2e:sandbox`/`verify:real` 脚本新增配置默认值与面板产物绑定检查。
 
 ## v1.28 持久化热启停与诊断面板闭环摘要
 

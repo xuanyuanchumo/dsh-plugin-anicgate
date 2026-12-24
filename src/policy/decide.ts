@@ -96,6 +96,7 @@ export function decideStep(input: DecideInput): Decision {
       universe: ctx.presetUniverse ?? null,
       promoted: [...(state.promotedTools ?? [])],
       excluded: deactivated,
+      presetTools: ctx.presetTools ?? null,
     })
     const changedBase = !sameStringSet(new Set(state.baseSet), new Set(r.baseSet))
     baseSet = r.baseSet

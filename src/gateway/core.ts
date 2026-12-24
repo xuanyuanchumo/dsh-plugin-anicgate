@@ -79,7 +79,7 @@ import { hashKey, sessionHash } from '../workspace/usage.js'
 import { mergeDeferredWorkspaceView } from '../workspace/view.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.28.0'
+const VERSION = '1.29.0'
 const HINT_CAP = 16
 const PROBE_BASE_MS = 60_000
 const PROBE_MAX_MS = 600_000
@@ -850,12 +850,31 @@ export class GatewayCore implements ToolGatewayService {
     if (!this.cfg.presetAwareEnabled) return
     for (const entry of this.sessions.list()) {
       const id = entry.runtime.presetId
+      const nextTools = id !== null ? next[id] : undefined
       const presetChanged =
         id !== null &&
-        next[id] !== undefined &&
-        JSON.stringify(next[id]) !== JSON.stringify(prevPresetTools[id])
-      if (presetChanged || (!sameRoot && entry.runtime.universeKnown))
-        entry.state.needBaseResolve = true
+        nextTools !== undefined &&
+        JSON.stringify(nextTools) !== JSON.stringify(prevPresetTools[id])
+      const universeChanged = !sameRoot && entry.runtime.universeKnown
+      if (!presetChanged && !universeChanged) continue
+      entry.state.needBaseResolve = true
+      // v1.29：预设官方工具集是首步最小常驻集的一部分；映射在 agent/created 预置之后才到达时，
+      // 必须在首个 pre-step 前撤旧约束并按新预设工具集重预置，避免首请求缺省预设工具（如 pwsh → NOT_ACTIVE）。
+      if (!presetChanged || entry.state.steps > 0) continue
+      const rt = entry.runtime
+      if (rt.presetScopeNames !== null) for (const n of nextTools ?? []) rt.presetScopeNames.add(n)
+      const agent = this.agentRefs.get(entry.agentId)
+      if (!agent) continue
+      if (
+        this.cfg.unmanagedPolicy === 'pass-through' ||
+        this.effectiveMode() === 'observe-only' ||
+        !this.capabilities.restrict ||
+        this.adapterDegraded
+      )
+        continue
+      if (rt.restrictionActive) this.disposeAdapter(rt)
+      this.primeSessionRestriction(entry, agent)
+      if (rt.restrictionActive) this.metrics.inc('preset_toolset_reprime_total')
     }
   }
 
@@ -864,6 +883,44 @@ export class GatewayCore implements ToolGatewayService {
     return (
       this.cfg.presetAwareEnabled &&
       (this.resolvePresetId !== undefined || Object.keys(this.hostPresetTools).length > 0)
+    )
+  }
+
+  /**
+   * v1.29：会话 Agent Preset 包含的官方工具集（最小常驻集锚点）。
+   * - 优先取宿主采集的预设映射 `hostPresetTools[presetId]`（acquireScope 隔离作用域的工具名，已校验/去重/限长）；
+   *   v1.29 修订：真实宿主 `acquireScope(presetId)` 的作用域会同时返回根级插件工具（第三方/社区插件、网关内部入口
+   *   等，见 A/B 沙箱实测），因此必须剔除内部入口与根作用域 `hostRootTools`，只保留预设自身包含的官方工具集；
+   * - 映射缺失但根作用域已知时，用「首次 restrict 前快照 − 根作用域 − 宿主豁免 − 内部入口」近似预设专属工具；
+   * - 根作用域尚未采集（hostRootTools 为空）时保守返回空，避免把根级第三方插件工具误并入最小常驻集；
+   *   随后 `setHostPresetTools` 会为首步前会话触发重预置补全。
+   */
+  private presetToolsetFor(entry: SessionEntry): string[] {
+    if (!this.presetAwareActive()) return []
+    const rt = entry.runtime
+    const internal = new Set(this.pool.current().internalNames)
+    const mapped = rt.presetId ? this.hostPresetTools[rt.presetId] : undefined
+    if (mapped !== undefined) {
+      return dedupe(mapped.filter((n) => !internal.has(n) && !this.hostRootTools.has(n)))
+    }
+    if (this.hostRootTools.size > 0 && rt.universeKnown && rt.presetScopeNames !== null) {
+      const out: string[] = []
+      for (const n of rt.presetScopeNames) {
+        if (internal.has(n) || this.hostRootTools.has(n) || rt.hostExemptNames.has(n)) continue
+        out.push(n)
+      }
+      return dedupe(out)
+    }
+    return []
+  }
+
+  /** v1.29：当前配置下是否启用「预设官方工具集作为最小常驻集」（open 准入 + progressive + 开关开启）。 */
+  private presetToolsetBaseActive(): boolean {
+    return (
+      this.cfg.presetToolsetBaseEnabled !== false &&
+      this.cfg.presetAwareEnabled &&
+      isProgressive(this.cfg) &&
+      isOpenAdmission(this.cfg)
     )
   }
 
@@ -1262,6 +1319,7 @@ export class GatewayCore implements ToolGatewayService {
       workspaceView: effectiveView,
       workspaceSwitched: !firstStep && switched,
       presetUniverse: this.sessionUniverseFor(entry),
+      presetTools: this.presetToolsetFor(entry),
     }
     const t0 = performance.now()
     const decision = decideStep({ state: prepared, pool, texts, cfg: this.cfg, ctx })
@@ -1501,6 +1559,7 @@ export class GatewayCore implements ToolGatewayService {
         universe: this.sessionUniverseFor(entry),
         promoted: [...entry.state.promotedTools],
         excluded: entry.state.deactivated,
+        presetTools: this.presetToolsetFor(entry),
       }).baseSet
       const canShow = (n: string): boolean => {
         if (entry.state.denied.has(n)) return false
@@ -2485,6 +2544,7 @@ export class GatewayCore implements ToolGatewayService {
         universe: this.sessionUniverseFor(entry),
         promoted: [...state.promotedTools],
         excluded: state.deactivated,
+        presetTools: this.presetToolsetFor(entry),
       }).baseSet.includes(toolName) ||
       state.promotedTools.has(toolName) ||
       this.cfg.baseTools.includes(toolName) ||
@@ -3287,6 +3347,14 @@ export class GatewayCore implements ToolGatewayService {
         universe === null
           ? undefined
           : [...universe].filter((n) => !pool.internalNames.includes(n)).length
+      // v1.29：预设官方工具集与最小常驻集观测（PTC 直通会话不适用）。
+      const presetToolset = ptcBypass ? [] : this.presetToolsetFor(sessionEntry)
+      const presetToolsetCount = presetToolset.length
+      const presetToolsetBaseActive = !ptcBypass && this.presetToolsetBaseActive()
+      const presetToolsetBaseCount =
+        presetToolsetCount > 0 && presetToolsetBaseActive
+          ? presetToolset.filter((n) => st.baseSet.includes(n) && st.activeSet.has(n)).length
+          : 0
       const openAdmission = isOpenAdmission(this.cfg)
       const budget =
         ptcBypass || openAdmission
@@ -3323,6 +3391,10 @@ export class GatewayCore implements ToolGatewayService {
         budgetEnforced: !openAdmission,
         ...(sessionEntry.runtime.presetId ? { presetId: sessionEntry.runtime.presetId } : {}),
         ...(presetToolCount !== undefined ? { presetToolCount } : {}),
+        ...(presetToolsetCount > 0 ? { presetToolsetCount } : {}),
+        ...(presetToolsetCount > 0 && presetToolsetBaseActive
+          ? { presetToolsetApplied: true, presetToolsetBaseCount }
+          : {}),
         ...(ptcBypass ? { ptcBypass: true } : {}),
         // v1.11：以最近一步按有效预算（含 PTC 放宽）算出的结果为准，避免视图名义预算造成状态口径冲突
         overBudget: openAdmission ? false : st.overBudget,
@@ -3393,6 +3465,7 @@ export class GatewayCore implements ToolGatewayService {
             universe: entry ? this.sessionUniverseFor(entry) : null,
             promoted: entry ? [...entry.state.promotedTools] : [],
             excluded: entry?.state.deactivated,
+            presetTools: entry ? this.presetToolsetFor(entry) : null,
           }).baseSet,
     )
     const progressive = isProgressive(this.cfg)
