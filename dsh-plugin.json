@@ -2,7 +2,7 @@
   "manifestVersion": "0.15",
   "id": "dsh-plugin-anicgate",
   "name": "dsh-plugin-anicgate",
-  "version": "1.36.0",
+  "version": "1.37.0",
   "license": "MIT",
   "description": "Single-package DSH plugin: dynamic, host-installed-plugin-aware tool pool with progressive disclosure by default (preset official toolset as the session minimal base set, dynamic promotion, dynamic token/tool budget, on-demand discovery/activation gateway_tools), dynamic filtering and cache-first visibility control, plus a bundled React operations panel.",
   "facets": {

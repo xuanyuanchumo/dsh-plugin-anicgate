@@ -2,9 +2,13 @@
 
 > Single-package DeepSeek Harness (DSH) plugin: workspace-scoped minimal tool sets, progressive disclosure, dynamic filtering and cache-first visibility control, with a bundled React operations panel and host-side HTTP bridge.
 >
-> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.36 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
+> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.37 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
 
 [中文 README](./README.md) · [Documentation set](./docs/README.md) · [Changelog](./CHANGELOG.md)
+
+## v1.37 seventh-round test/script large-file governance and shared host harness
+
+Remaining >500-line test and evaluation scripts are split along scenario and responsibility boundaries: ten oversized test files (workspace 1682, bridge 1290, core 1242, v119 966, policy 855, v117 769, v124 657, v129 637, v120 572, entry 501 lines) become 20 scenario test files plus 10 single-source `test/helpers/*-fixture.ts` fixtures with explicit `afterEach(cleanupTmpDirs)`; `e2e-sandbox.mjs` (520→375) and `verify-real.mjs` (525→397) share `scripts/lib/host-harness.mjs` (170); `eval-ab.mjs` (857→304) splits into `eval-ab-metrics.mjs` (259) and `eval-ab-runtime.mjs` (307); `eval/probe-plugin/index.js` (556→427) extracts pure request-summary helpers into `lib/request-summary.js` (134). New `test/v137.test.ts` adds 12 guardrail, host-event-bridge and probe-summary tests; all repository TS/TSX/JS/MJS files are now ≤ 500 lines with 48 test files / 356 tests.
 
 ## v1.36 sixth-round core/workspace/pool/entry large-file layered split
 
