@@ -36,6 +36,8 @@ export interface HostToolScopeSources {
     ownership?: HostOwnershipSources | null;
     /** v1.19：宿主插件目录提示（含仅存在于 preset/清单中的插件包名）。 */
     catalog?: readonly CatalogOwnerHint[] | null;
+    /** v1.36：本插件自注册工具名 → 自身插件 ID（不依赖 exported apply 源码字面量证据）。 */
+    internalOwners?: Readonly<Record<string, string>> | null;
 }
 export interface CollectedHostTools {
     defs: HostToolDef[];
