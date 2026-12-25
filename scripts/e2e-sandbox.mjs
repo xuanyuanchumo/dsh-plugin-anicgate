@@ -1,168 +1,23 @@
 #!/usr/bin/env node
 // scripts/e2e-sandbox.mjs — 沙箱端到端测试：临时 DSH_HOME + 真实 DSH CLI + 本地插件链接 + 真实 HTTP 服务
 // 不触碰用户真实 ~/.dsh；结束时自动清理（DSH_KEEP_SANDBOX=1 可保留排障）。
-import { execFile, spawn } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { promisify } from 'node:util'
+import { createHostHarness, resolveDsh } from './lib/host-harness.mjs'
 
-const execFileAsync = promisify(execFile)
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const suffix = `${process.pid}-${Date.now().toString(36)}`
 const profile = `dsh-anicgate-e2e-${suffix}`
 const sandbox = await mkdtemp(join(tmpdir(), 'dsh-anicgate-e2e-'))
 const env = { ...process.env, DSH_HOME: join(sandbox, 'home') }
 const profileDir = join(env.DSH_HOME, 'profiles', profile)
-const checks = []
-let server
-let serverOutput = ''
-let cookieHeader = ''
-
-function resolveDsh() {
-  const envWith = { ...env }
-  if (process.env.DSH_BIN) {
-    return {
-      cmd: process.env.DSH_BIN,
-      prefix: [],
-      shell: true,
-      env: envWith,
-      label: process.env.DSH_BIN,
-    }
-  }
-  if (process.platform === 'win32') {
-    const candidates = [
-      'D:/DSH/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd',
-      'C:/DSH/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd',
-    ]
-    for (const bin of candidates) {
-      if (!existsSync(bin)) continue
-      const dir = dirname(bin)
-      const exe = resolve(dir, '../../../..', 'DeepSeek Harness.exe')
-      if (!existsSync(exe)) continue
-      const cli = resolve(
-        dir,
-        '../../../app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js',
-      )
-      return {
-        cmd: exe,
-        prefix: ['--expose-internals', cli],
-        shell: false,
-        env: { ...envWith, ELECTRON_RUN_AS_NODE: '1' },
-        label: bin,
-      }
-    }
-  }
-  return { cmd: 'dsh', prefix: [], shell: false, env: envWith, label: 'dsh' }
-}
-const dshRuntime = resolveDsh()
-const dshBin = dshRuntime.label
-
-function check(name, ok, detail = '') {
-  checks.push({ name, ok: Boolean(ok), detail })
-  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? `: ${detail}` : ''}`)
-}
-
-async function dsh(args, timeout = 300_000) {
-  const result = await execFileAsync(dshRuntime.cmd, [...dshRuntime.prefix, ...args], {
-    cwd: root,
-    env: dshRuntime.env,
-    shell: dshRuntime.shell,
-    timeout,
-    maxBuffer: 16 * 1024 * 1024,
-  })
-  return `${result.stdout}\n${result.stderr}`
-}
-
-async function freePort() {
-  const socket = createServer()
-  await new Promise((done) => socket.listen(0, '127.0.0.1', done))
-  const address = socket.address()
-  const port = typeof address === 'object' && address ? address.port : 0
-  await new Promise((done) => socket.close(done))
-  if (!port) throw new Error('could not allocate a port')
-  return port
-}
-
-function waitForServer(child, timeoutMs = 120_000) {
-  return new Promise((resolveServer, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error(`server did not announce URL:\n${serverOutput}`)),
-      timeoutMs,
-    )
-    const onData = (chunk) => {
-      serverOutput += String(chunk)
-      const match = serverOutput.match(/dsh web: (http:\/\/127\.0\.0\.1:(\d+)\/\?token=[^\s]+)/u)
-      if (!match?.[1]) return
-      clearTimeout(timer)
-      resolveServer({ port: Number(match[2]), url: match[1] })
-    }
-    child.stdout.on('data', onData)
-    child.stderr.on('data', onData)
-    child.on('exit', (code) => {
-      clearTimeout(timer)
-      reject(new Error(`server exited ${code}:\n${serverOutput}`))
-    })
-  })
-}
-
-async function stopServer() {
-  if (!server?.pid) return
-  if (process.platform === 'win32') {
-    await execFileAsync('taskkill', ['/pid', String(server.pid), '/T', '/F']).catch(() => {})
-  } else {
-    server.kill('SIGTERM')
-  }
-  server = undefined
-}
-
-async function http(base, method, path, { body, headers = {} } = {}) {
-  const h = { ...headers }
-  if (cookieHeader && !('cookie' in h)) h.cookie = cookieHeader
-  if (body !== undefined && !('content-type' in h)) h['content-type'] = 'application/json'
-  const res = await fetch(`${base}${path}`, {
-    method,
-    headers: h,
-    body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
-  })
-  const text = await res.text()
-  let json
-  try {
-    json = text ? JSON.parse(text) : undefined
-  } catch {
-    json = undefined
-  }
-  return { status: res.status, headers: res.headers, text, json }
-}
-
-async function launchServer() {
-  serverOutput = ''
-  const port = await freePort()
-  server = spawn(
-    dshRuntime.cmd,
-    [...dshRuntime.prefix, profile, '--no-open', '--port', String(port)],
-    {
-      cwd: root,
-      env: dshRuntime.env,
-      shell: dshRuntime.shell,
-    },
-  )
-  const info = await waitForServer(server)
-  const base = `http://127.0.0.1:${info.port}`
-  console.log(`server: ${base}`)
-  // 用一次性 token 换取会话 cookie（与浏览器打开 dsh web URL 等价）
-  const loginRes = await fetch(info.url, { redirect: 'manual' })
-  const setCookies =
-    typeof loginRes.headers.getSetCookie === 'function' ? loginRes.headers.getSetCookie() : []
-  cookieHeader = setCookies
-    .map((c) => c.split(';')[0])
-    .filter(Boolean)
-    .join('; ')
-  return { base, info, loginRes, setCookies }
-}
+const runtime = resolveDsh(env)
+const dshBin = runtime.label
+const harness = createHostHarness({ root, env, runtime })
+const { check, dsh, stopServer, http, launchServer, checks } = harness
 
 async function main() {
   console.log(`dsh=${dshBin}\nprofile=${profile}\nsandbox=${sandbox}`)
@@ -199,10 +54,10 @@ async function main() {
       console.log('  (fallback) wrote explicit cordis.patch.yml insert entry')
     }
 
-    const { base, loginRes, setCookies } = await launchServer()
+    const { base, loginRes, setCookies } = await launchServer(profile)
     check(
       'token login yields session cookie',
-      cookieHeader.length > 0 || loginRes.status === 200,
+      harness.getCookieHeader().length > 0 || loginRes.status === 200,
       `status=${loginRes.status} cookies=${setCookies.length}`,
     )
 
@@ -487,7 +342,7 @@ async function main() {
 
     // 生命周期闭环：完全停止并重启同一 profile 后配置仍生效
     await stopServer()
-    const restarted = await launchServer()
+    const restarted = await launchServer(profile)
     const cfgRestart = await http(restarted.base, 'GET', '/api/tool-gateway/config')
     check(
       'persisted config survives full server restart (debounceMs=321)',
@@ -511,7 +366,7 @@ async function main() {
   const failed = checks.filter((c) => !c.ok)
   console.log(`\n${checks.length - failed.length}/${checks.length} checks passed`)
   if (failed.length > 0) {
-    console.log(`--- server output tail ---\n${serverOutput.slice(-3000)}`)
+    console.log(`--- server output tail ---\n${harness.getServerOutput().slice(-3000)}`)
     process.exit(1)
   }
 }

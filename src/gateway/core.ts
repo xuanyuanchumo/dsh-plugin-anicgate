@@ -5,7 +5,7 @@ import { API_VERSION } from '../contracts.js'
 import { buildGatewayStatus } from './status-builder.js'
 import { GatewayCoreService } from './core-service.js'
 
-const VERSION = '1.36.0'
+const VERSION = '1.37.0'
 
 /**
  * 网关核心编排：事件驱动、策略纯函数、宿主适配、审计与指标、工作空间策略。

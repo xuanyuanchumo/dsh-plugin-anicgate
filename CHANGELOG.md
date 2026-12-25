@@ -2,6 +2,32 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.37.0] - 2026-12-25
+
+v1.37 第七批测试/脚本/评估探针大文件治理与脚本宿主夹具复用（`feature/v1.37-test-scripts-split`）：全仓代码文件收敛至 ≤ 500 行，运行时策略/契约/清理顺序零漂移。
+
+### Added
+
+- 新增共享宿主夹具 `scripts/lib/host-harness.mjs`（170）：运行时解析、本地 web 启停、token 登录与 HTTP 封装，供沙箱与真机脚本复用。
+- 新增评估子域 `scripts/lib/eval-ab-metrics.mjs`（259）、`scripts/lib/eval-ab-runtime.mjs`（307）与探针纯函数模块 `eval/probe-plugin/lib/request-summary.js`（134）。
+- 新增 10 个单源测试夹具 `test/helpers/{workspace,bridge,core,v119,policy,v117,v124,v129,v120,entry}-fixture.ts` 与 20 个场景测试文件。
+- 新增 `test/v137.test.ts` 12 条护栏/宿主事件桥/探针摘要测试与 `docs/网关端规范/33-第七批测试脚本大文件治理与脚本宿主夹具复用研究.md`。
+
+### Changed
+
+- 10 个超长测试按业务场景拆分并去除头部重复常量，原顶层 `afterEach` 改为显式 `cleanupTmpDirs`；原 344 条用例断言语义保持不变，测试合计 48 文件 356 条。
+- `scripts/e2e-sandbox.mjs` 520→375、`scripts/verify-real.mjs` 525→397、`scripts/eval-ab.mjs` 857→304、`eval/probe-plugin/index.js` 556→427，均沿职责边界拆分且保持 CLI/输出格式不变。
+- 版本统一 `1.37.0`：`package.json`、`dsh-plugin.json`、`API_VERSION`、`GatewayCore.VERSION`、真机脚本与测试断言；文档集 42 篇（网关端 00～33）同步 v1.37。
+
+### Fixed
+
+- 补齐 `src/plugin-host.ts` 宿主事件桥（7 事件注册/释放、`tools/change` 防抖与异常指标、`agent/created|disposed`、`agent/pre-step` reject/open/closed）直接单测覆盖，消除事件桥测试闭环缺口。
+- 拆分脚本与测试后清理未使用导入与重复夹具，全量 `vp check` 0 warning/0 error。
+
+### Security
+
+- 未修改运行时策略、可见集校验、工作空间 scope、脱敏与审计错误码路径；真机与沙箱脚本继续使用隔离 `DSH_HOME` 且不触碰真实用户数据，无新增端点、动态脚本、`innerHTML` 或本地存储键。
+
 ## [1.36.0] - 2026-12-25
 
 v1.36 第六批核心/工作空间/工具池/入口大文件分层拆分（`feature/v1.36-file-split`）：`src/` 下全部 TS/TSX 文件收敛至 ≤ 500 行，公开导出、策略语义、DOM/i18n 与清理顺序零漂移。

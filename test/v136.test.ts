@@ -173,13 +173,13 @@ describe('v1.36 sixth-round source file split governance', () => {
     expect(read('src/plugin-apply.ts')).toContain('internalOwners')
   })
 
-  it('keeps version strings in sync for 1.36.0', () => {
+  it('keeps version strings in sync for 1.37.0', () => {
     const pkg = JSON.parse(read('package.json')) as { version: string }
     const manifest = JSON.parse(read('dsh-plugin.json')) as { version: string }
-    expect(pkg.version).toBe('1.36.0')
-    expect(manifest.version).toBe('1.36.0')
-    expect(API_VERSION).toBe('1.36.0')
-    expect(read('src/contracts/diagnostics.ts')).toContain("API_VERSION = '1.36.0'")
-    expect(read('src/gateway/core.ts')).toContain("const VERSION = '1.36.0'")
+    expect(pkg.version).toBe('1.37.0')
+    expect(manifest.version).toBe('1.37.0')
+    expect(API_VERSION).toBe('1.37.0')
+    expect(read('src/contracts/diagnostics.ts')).toContain("API_VERSION = '1.37.0'")
+    expect(read('src/gateway/core.ts')).toContain("const VERSION = '1.37.0'")
   })
 })

@@ -1,137 +1,24 @@
 #!/usr/bin/env node
 // scripts/verify-real.mjs — 真机集成验证：真实 DSH 桌面运行时（0.3.0-rc.5+）+ 隔离 DSH_HOME 的完整 web profile
 // 覆盖：插件组合顺序、真实宿主能力探测、gateway_status 工具注册（output 契约）、客户端模块下发、配置覆盖、卸载清理。
-import { execFile, spawn } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { promisify } from 'node:util'
+import { createHostHarness, resolveDsh } from './lib/host-harness.mjs'
 
-const execFileAsync = promisify(execFile)
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const suffix = `${process.pid}-${Date.now().toString(36)}`
 const profile = `dsh-anicgate-real-${suffix}`
 const sandbox = await mkdtemp(join(tmpdir(), 'dsh-anicgate-real-'))
 const env = { ...process.env, DSH_HOME: join(sandbox, 'home') }
 const profileDir = join(env.DSH_HOME, 'profiles', profile)
-const checks = []
-let server
-let serverOutput = ''
-let cookieHeader = ''
 const realUserStore = join(homedir(), '.dsh', 'tool-gateway', 'workspaces.json')
 const realUserStoreBefore = existsSync(realUserStore) ? statSync(realUserStore).mtimeMs : null
-
-function resolveDsh() {
-  if (process.env.DSH_BIN)
-    return { cmd: process.env.DSH_BIN, prefix: [], shell: true, label: process.env.DSH_BIN }
-  if (process.platform === 'win32') {
-    for (const bin of [
-      'D:/DSH/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd',
-      'C:/DSH/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd',
-    ]) {
-      if (!existsSync(bin)) continue
-      const dir = dirname(bin)
-      const exe = resolve(dir, '../../../..', 'DeepSeek Harness.exe')
-      if (!existsSync(exe)) continue
-      const cli = resolve(
-        dir,
-        '../../../app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js',
-      )
-      return {
-        cmd: exe,
-        prefix: ['--expose-internals', cli],
-        shell: false,
-        label: bin,
-        env: { ...env, ELECTRON_RUN_AS_NODE: '1' },
-      }
-    }
-  }
-  return { cmd: 'dsh', prefix: [], shell: false, label: 'dsh', env }
-}
-const runtime = resolveDsh()
-runtime.env = runtime.env ?? env
-
-function check(name, ok, detail = '') {
-  checks.push({ name, ok: Boolean(ok), detail })
-  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? `: ${detail}` : ''}`)
-}
-
-async function dsh(args, timeout = 300_000) {
-  const result = await execFileAsync(runtime.cmd, [...runtime.prefix, ...args], {
-    cwd: root,
-    env: runtime.env,
-    shell: runtime.shell,
-    timeout,
-    maxBuffer: 16 * 1024 * 1024,
-  })
-  return `${result.stdout}\n${result.stderr}`
-}
-
-async function freePort() {
-  const socket = createServer()
-  await new Promise((done) => socket.listen(0, '127.0.0.1', done))
-  const address = socket.address()
-  const port = typeof address === 'object' && address ? address.port : 0
-  await new Promise((done) => socket.close(done))
-  if (!port) throw new Error('could not allocate a port')
-  return port
-}
-
-function waitForServer(child, timeoutMs = 120_000) {
-  return new Promise((resolveServer, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error(`server did not announce URL:\n${serverOutput}`)),
-      timeoutMs,
-    )
-    const onData = (chunk) => {
-      serverOutput += String(chunk)
-      const match = serverOutput.match(/dsh web: (http:\/\/127\.0\.0\.1:(\d+)\/\?token=[^\s]+)/u)
-      if (!match?.[1]) return
-      clearTimeout(timer)
-      resolveServer({ port: Number(match[2]), url: match[1] })
-    }
-    child.stdout.on('data', onData)
-    child.stderr.on('data', onData)
-    child.on('exit', (code) => {
-      clearTimeout(timer)
-      reject(new Error(`server exited ${code}:\n${serverOutput}`))
-    })
-  })
-}
-
-async function stopServer() {
-  if (!server?.pid) return
-  if (process.platform === 'win32') {
-    await execFileAsync('taskkill', ['/pid', String(server.pid), '/T', '/F']).catch(() => {})
-  } else {
-    server.kill('SIGTERM')
-  }
-  server = undefined
-}
-
-async function http(base, method, path, { body, headers = {}, raw = false } = {}) {
-  const h = { ...headers }
-  if (cookieHeader && !('cookie' in h)) h.cookie = cookieHeader
-  if (body !== undefined && !('content-type' in h)) h['content-type'] = 'application/json'
-  const res = await fetch(`${base}${path}`, {
-    method,
-    headers: h,
-    body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
-  })
-  const text = await res.text()
-  if (raw) return { status: res.status, headers: res.headers, text }
-  let json
-  try {
-    json = text ? JSON.parse(text) : undefined
-  } catch {
-    json = undefined
-  }
-  return { status: res.status, headers: res.headers, text, json }
-}
-
+const runtime = resolveDsh(env)
+const harness = createHostHarness({ root, env, runtime })
+const { check, dsh, stopServer, http, checks } = harness
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 
 async function main() {
@@ -206,29 +93,15 @@ async function main() {
         patched.includes('writeRatePerSec: 50'),
     )
 
-    const port = await freePort()
-    server = spawn(runtime.cmd, [...runtime.prefix, profile, '--no-open', '--port', String(port)], {
-      cwd: root,
-      env: runtime.env,
-      shell: runtime.shell,
-    })
-    const info = await waitForServer(server)
-    const base = `http://127.0.0.1:${info.port}`
-    const login = await fetch(info.url, { redirect: 'manual' })
-    const setCookies =
-      typeof login.headers.getSetCookie === 'function' ? login.headers.getSetCookie() : []
-    cookieHeader = setCookies
-      .map((c) => c.split(';')[0])
-      .filter(Boolean)
-      .join('; ')
+    const { base } = await harness.launchServer(profile, { announce: false })
     check(
       'web server boots with real host + token login',
-      cookieHeader.length > 0,
-      `port=${info.port}`,
+      harness.getCookieHeader().length > 0,
+      `port=${new URL(base).port}`,
     )
     check(
       'no plugin load errors in server output',
-      !/dsh-plugin-anicgate[^\n]*(error|failed|exception)/iu.test(serverOutput),
+      !/dsh-plugin-anicgate[^\n]*(error|failed|exception)/iu.test(harness.getServerOutput()),
     )
 
     // 1. 宿主能力探测（真实 host services）
@@ -242,7 +115,7 @@ async function main() {
       'GET /diagnostics returns observability snapshot on real host',
       diagnostics.status === 200 &&
         diagnostics.json?.ok === true &&
-        diagData?.version === '1.36.0' &&
+        diagData?.version === '1.37.0' &&
         Array.isArray(diagData?.errors) &&
         Array.isArray(diagData?.logs) &&
         Array.isArray(diagData?.steps?.recent) &&
@@ -254,7 +127,7 @@ async function main() {
       /^[0-9a-f]{8}$/u.test(diagnostics.headers.get('x-request-id') ?? ''),
       diagnostics.headers.get('x-request-id') ?? 'missing',
     )
-    const EXPECTED_VERSION = '1.36.0'
+    const EXPECTED_VERSION = '1.37.0'
     check(
       `gateway version/apiVersion = ${EXPECTED_VERSION}`,
       gw?.version === EXPECTED_VERSION && gw?.apiVersion === EXPECTED_VERSION,
@@ -516,7 +389,7 @@ async function main() {
   const failed = checks.filter((c) => !c.ok)
   console.log(`\n${checks.length - failed.length}/${checks.length} real-machine checks passed`)
   if (failed.length > 0) {
-    console.log(`--- server output tail ---\n${serverOutput.slice(-3000)}`)
+    console.log(`--- server output tail ---\n${harness.getServerOutput().slice(-3000)}`)
     process.exit(1)
   }
 }
