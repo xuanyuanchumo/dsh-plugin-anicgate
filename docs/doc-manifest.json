@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "set": "dsh-tool-gateway-docs",
-  "setVersion": "1.35",
+  "setVersion": "1.36",
   "updated": "2026-12-25",
   "repository": "https://github.com/xuanyuanchumo/dsh-plugin-anicgate",
   "author": "xuanyuanchumo",
@@ -12,10 +12,10 @@
       "path": "README.md",
       "title": "DSH 工具网关（dsh-plugin-anicgate）文档集",
       "series": "root",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "文档维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["gateway-00", "plugin-00"]
     },
     {
@@ -23,10 +23,10 @@
       "path": "插件端规范/00-文档索引.md",
       "title": "插件端规范 · 文档索引",
       "series": "plugin",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "插件端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["gateway-04", "gateway-08"]
     },
     {
@@ -34,10 +34,10 @@
       "path": "插件端规范/01-定位与职责边界.md",
       "title": "01 · 定位与职责边界",
       "series": "plugin",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "插件端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["plugin-00"]
     },
     {
@@ -45,10 +45,10 @@
       "path": "插件端规范/02-工具声明契约.md",
       "title": "02 · 工具声明契约（ToolManifest）",
       "series": "plugin",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "插件端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["plugin-01", "gateway-04"]
     },
     {
@@ -56,10 +56,10 @@
       "path": "插件端规范/03-可用性自检协议.md",
       "title": "03 · 可用性自检协议",
       "series": "plugin",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "插件端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["plugin-02", "gateway-04"]
     },
     {
@@ -67,10 +67,10 @@
       "path": "插件端规范/04-工具定义精简规范.md",
       "title": "04 · 工具定义精简规范",
       "series": "plugin",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "插件端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["plugin-01", "gateway-11"]
     },
     {
@@ -78,10 +78,10 @@
       "path": "插件端规范/05-标签与提示规范.md",
       "title": "05 · 标签与提示规范",
       "series": "plugin",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "插件端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["plugin-02", "gateway-11"]
     },
     {
@@ -89,10 +89,10 @@
       "path": "插件端规范/06-合规检查清单与示例.md",
       "title": "06 · 合规检查清单与示例",
       "series": "plugin",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "插件端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["plugin-02", "plugin-03", "plugin-04", "plugin-05", "gateway-04"]
     },
     {
@@ -100,10 +100,10 @@
       "path": "网关端规范/00-文档索引.md",
       "title": "网关端规范与开发需求设计 · 文档索引",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": []
     },
     {
@@ -111,10 +111,10 @@
       "path": "网关端规范/01-需求规格说明.md",
       "title": "01 · 需求规格说明",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["gateway-00", "gateway-08", "gateway-13"]
     },
     {
@@ -122,10 +122,10 @@
       "path": "网关端规范/02-总体架构设计.md",
       "title": "02 · 总体架构设计",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["gateway-01", "gateway-08", "gateway-11", "gateway-12"]
     },
     {
@@ -133,10 +133,10 @@
       "path": "网关端规范/03-核心策略规范.md",
       "title": "03 · 核心策略规范",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["gateway-02", "gateway-04", "gateway-11", "gateway-12"]
     },
     {
@@ -144,10 +144,10 @@
       "path": "网关端规范/04-契约与接口设计.md",
       "title": "04 · 契约与接口设计",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["gateway-02", "gateway-03", "gateway-12"]
     },
     {
@@ -155,10 +155,10 @@
       "path": "网关端规范/05-开发任务与里程碑.md",
       "title": "05 · 开发任务与里程碑",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["gateway-01", "gateway-02", "gateway-13"]
     },
     {
@@ -166,10 +166,10 @@
       "path": "网关端规范/06-测试验收与质量规范.md",
       "title": "06 · 测试验收与质量规范",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["gateway-01", "gateway-03", "gateway-11", "gateway-12", "gateway-15"]
     },
     {
@@ -177,10 +177,10 @@
       "path": "网关端规范/07-风险兼容与演进.md",
       "title": "07 · 风险、兼容与演进",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["gateway-02", "gateway-08", "gateway-10"]
     },
     {
@@ -188,10 +188,10 @@
       "path": "网关端规范/08-宿主能力基线与实证.md",
       "title": "08 · 宿主能力基线与实证",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": []
     },
     {
@@ -199,10 +199,10 @@
       "path": "网关端规范/09-技术栈与工程规范.md",
       "title": "09 · 技术栈与工程规范",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["gateway-02", "gateway-08", "gateway-12"]
     },
     {
@@ -210,10 +210,10 @@
       "path": "网关端规范/10-破坏性变更与兼容策略.md",
       "title": "10 · 破坏性变更与兼容策略",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["gateway-08", "gateway-09", "gateway-07"]
     },
     {
@@ -221,10 +221,10 @@
       "path": "网关端规范/11-数学模型与算法分析.md",
       "title": "11 · 数学模型与算法分析",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["gateway-01", "gateway-03", "gateway-04"]
     },
     {
@@ -232,10 +232,10 @@
       "path": "网关端规范/12-数据结构与算法实现规范.md",
       "title": "12 · 数据结构与状态机（算法实现规范）",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["gateway-03", "gateway-04", "gateway-11"]
     },
     {
@@ -243,10 +243,10 @@
       "path": "网关端规范/13-需求追溯矩阵.md",
       "title": "13 · 需求追溯矩阵（RTM）与文档治理",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["gateway-01", "gateway-05", "gateway-06"]
     },
     {
@@ -254,10 +254,10 @@
       "path": "网关端规范/14-面板交互与体验规范.md",
       "title": "14 · 面板交互与体验规范（UX Spec）",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["gateway-04", "gateway-09", "gateway-15"]
     },
     {
@@ -265,10 +265,10 @@
       "path": "网关端规范/15-安全威胁模型与隐私规范.md",
       "title": "15 · 安全威胁模型与隐私规范",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["gateway-02", "gateway-04", "gateway-14"]
     },
     {
@@ -276,10 +276,10 @@
       "path": "网关端规范/16-发布与生命周期运维规范.md",
       "title": "16 · 发布与生命周期运维规范",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["gateway-09", "gateway-10", "gateway-15", "gateway-07"]
     },
     {
@@ -287,10 +287,10 @@
       "path": "网关端规范/17-安装对比评估报告.md",
       "title": "17 · 安装对比评估报告",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["gateway-03", "gateway-06", "gateway-11"]
     },
     {
@@ -298,10 +298,10 @@
       "path": "网关端规范/18-预设感知工作集与动态预算.md",
       "title": "18 · 预设感知工作集与动态预算",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["gateway-04", "gateway-08", "gateway-11"]
     },
     {
@@ -309,10 +309,10 @@
       "path": "网关端规范/19-预设作用域闭环与PTC直通.md",
       "title": "19 · 预设作用域闭环与 PTC 直通",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["gateway-03", "gateway-04", "gateway-08", "gateway-11", "gateway-12"]
     },
     {
@@ -320,10 +320,10 @@
       "path": "网关端规范/20-去硬预算与无死锁策略研究.md",
       "title": "20 · 去硬预算与无死锁策略研究",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": [
         "gateway-03",
         "gateway-04",
@@ -338,10 +338,10 @@
       "path": "网关端规范/21-动态容量与持久化缓存研究.md",
       "title": "21 · 动态容量与持久化缓存研究",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": ["gateway-00", "gateway-03", "gateway-11", "gateway-12", "gateway-16"]
     },
     {
@@ -349,10 +349,10 @@
       "path": "网关端规范/22-性能安全与优雅退出加固研究.md",
       "title": "22 · 性能、安全与优雅退出加固研究",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": [
         "gateway-00",
         "gateway-11",
@@ -367,10 +367,10 @@
       "path": "网关端规范/23-统一日志与错误观测体系研究.md",
       "title": "23 · 统一日志与错误观测体系研究",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": [
         "gateway-00",
         "gateway-04",
@@ -386,10 +386,10 @@
       "path": "网关端规范/24-持久化热启停与诊断面板闭环研究.md",
       "title": "24 · 持久化热启停与诊断面板闭环研究",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": [
         "gateway-00",
         "gateway-04",
@@ -404,10 +404,10 @@
       "path": "网关端规范/25-预设官方工具集最小常驻集研究.md",
       "title": "25 · 预设官方工具集最小常驻集研究",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": [
         "gateway-00",
         "gateway-03",
@@ -425,10 +425,10 @@
       "path": "网关端规范/26-网关核心模块化与文件行数治理研究.md",
       "title": "26 · 网关核心模块化与文件行数治理研究",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": [
         "gateway-00",
         "gateway-02",
@@ -444,10 +444,10 @@
       "path": "网关端规范/27-大文件持续拆分与数据校验域抽离研究.md",
       "title": "27 · 大文件持续拆分与数据/校验域抽离研究",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": [
         "gateway-00",
         "gateway-02",
@@ -463,10 +463,10 @@
       "path": "网关端规范/28-常见标准行数治理与领域再拆分研究.md",
       "title": "28 · 常见标准行数治理与领域再拆分研究",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": [
         "gateway-00",
         "gateway-02",
@@ -482,10 +482,10 @@
       "path": "网关端规范/29-第三批常见标准行数治理与跨层再拆分研究.md",
       "title": "29 · 第三批常见标准行数治理与跨层再拆分研究",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": [
         "gateway-00",
         "gateway-02",
@@ -501,10 +501,10 @@
       "path": "网关端规范/30-第四批面板页面职责拆分与展示域抽离研究.md",
       "title": "30 · 第四批面板页面职责拆分与展示域抽离研究",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "dependsOn": [
         "gateway-00",
         "gateway-02",
@@ -520,7 +520,7 @@
       "path": "网关端规范/31-第五批工具池页面职责拆分与纯模型展示域抽离研究.md",
       "title": "31 · 第五批工具池页面职责拆分与纯模型展示域抽离研究",
       "series": "gateway",
-      "version": "1.35",
+      "version": "1.36",
       "status": "current",
       "owner": "网关端规范维护者",
       "updated": "2026-12-25",
@@ -532,6 +532,25 @@
         "gateway-11",
         "gateway-12",
         "gateway-30"
+      ]
+    },
+    {
+      "id": "gateway-32",
+      "path": "网关端规范/32-第六批核心工作空间工具池入口大文件分层拆分研究.md",
+      "title": "32 · 第六批核心/工作空间/工具池/入口大文件分层拆分研究",
+      "series": "gateway",
+      "version": "1.36",
+      "status": "current",
+      "owner": "网关端规范维护者",
+      "updated": "2026-12-25",
+      "dependsOn": [
+        "gateway-00",
+        "gateway-02",
+        "gateway-06",
+        "gateway-09",
+        "gateway-11",
+        "gateway-12",
+        "gateway-31"
       ]
     }
   ]

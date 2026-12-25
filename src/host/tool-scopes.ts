@@ -40,6 +40,8 @@ export interface HostToolScopeSources {
   ownership?: HostOwnershipSources | null
   /** v1.19：宿主插件目录提示（含仅存在于 preset/清单中的插件包名）。 */
   catalog?: readonly CatalogOwnerHint[] | null
+  /** v1.36：本插件自注册工具名 → 自身插件 ID（不依赖 exported apply 源码字面量证据）。 */
+  internalOwners?: Readonly<Record<string, string>> | null
 }
 
 const MAX_PRESET_SCOPES = 64
@@ -271,6 +273,17 @@ export async function collectHostToolDefs(
       }
     } catch {
       // 动态归属失败保留显式归属/未归属状态，不影响工具采集
+    }
+  }
+  // v1.36：自注册内部工具归属最后强制覆盖推断结果（仍保持非显式/未纳管，inferred 语义不变）。
+  const internalOwners = sources.internalOwners
+  if (internalOwners && defs.length > 0) {
+    for (const def of defs) {
+      if (typeof def.explicitPluginId === 'string' && def.explicitPluginId.trim().length > 0)
+        continue
+      const owner = Object.hasOwn(internalOwners, def.name) ? internalOwners[def.name] : undefined
+      if (typeof owner === 'string' && owner.trim().length > 0)
+        def.pluginId = owner.trim().slice(0, 128)
     }
   }
   return { defs, scopes, failedScopes, presetCount, presetTools, rootTools }

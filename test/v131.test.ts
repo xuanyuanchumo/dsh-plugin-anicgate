@@ -88,7 +88,19 @@ describe('v1.31 file split governance', () => {
       expect(lineCount(rel)).toBeLessThanOrEqual(500)
     }
 
-    const core = read('src/gateway/core.ts')
+    const core = [
+      'core.ts',
+      'core-base.ts',
+      'core-config-pool.ts',
+      'core-preset.ts',
+      'core-pre-step.ts',
+      'core-agent.ts',
+      'core-visible.ts',
+      'core-policy.ts',
+      'core-service.ts',
+    ]
+      .map((f) => read(`src/gateway/${f}`))
+      .join('\n')
     expect(core).toContain("from './visible-set.js'")
     expect(core).not.toContain('overflowVisible')
     const cfg = read('src/config.ts')
@@ -100,8 +112,10 @@ describe('v1.31 file split governance', () => {
     const dict = read('src/client/i18n/dict.ts')
     expect(dict).toContain("from './messages.zh.js'")
     expect(dict).not.toContain("'gateway.github.label'")
-    const page = read('src/client/pages/Workspaces.ts')
-    expect(page).toContain("from './workspaces/matrix-row.js'")
+    const page = ['Workspaces.ts', 'workspaces/actions.ts', 'workspaces/editor.ts']
+      .map((f) => read(`src/client/pages/${f}`))
+      .join('\n')
+    expect(page).toContain("from './matrix-row.js'")
     expect(page).not.toContain('const renderRow =')
     const cfgPage = read('src/client/pages/Config.ts')
     expect(cfgPage).toContain("from './config/model.js'")
@@ -114,10 +128,10 @@ describe('v1.31 file split governance', () => {
   it('keeps version strings in sync for 1.31.x baseline', () => {
     const pkg = JSON.parse(read('package.json')) as { version: string }
     const manifest = JSON.parse(read('dsh-plugin.json')) as { version: string }
-    expect(pkg.version).toBe('1.35.0')
-    expect(manifest.version).toBe('1.35.0')
-    expect(read('src/contracts/diagnostics.ts')).toContain("API_VERSION = '1.35.0'")
-    expect(read('src/gateway/core.ts')).toContain("const VERSION = '1.35.0'")
+    expect(pkg.version).toBe('1.36.0')
+    expect(manifest.version).toBe('1.36.0')
+    expect(read('src/contracts/diagnostics.ts')).toContain("API_VERSION = '1.36.0'")
+    expect(read('src/gateway/core.ts')).toContain("const VERSION = '1.36.0'")
   })
 })
 

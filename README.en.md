@@ -2,9 +2,13 @@
 
 > Single-package DeepSeek Harness (DSH) plugin: workspace-scoped minimal tool sets, progressive disclosure, dynamic filtering and cache-first visibility control, with a bundled React operations panel and host-side HTTP bridge.
 >
-> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.34 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
+> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.36 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
 
 [中文 README](./README.md) · [Documentation set](./docs/README.md) · [Changelog](./CHANGELOG.md)
+
+## v1.36 sixth-round core/workspace/pool/entry large-file layered split
+
+All remaining >500-line source files are split along domain and responsibility boundaries: the gateway core (2932→118) becomes a ten-file single-inheritance chain (`core-helpers` plus `core-base` through `core-service`); `Workspaces.ts` (994→475) extracts the action factory `workspaces/actions.ts` and a hook-free editor view `workspaces/editor.ts`; the workspace manager (919→250) splits into `manager-base`/`manager-view`; the pool registry (861→156) splits into `pool-base`/`pool-rebuild`/`pool-declare`; and `index.ts` (650→18) becomes the Cordis four-piece shell with `plugin-schema`/`plugin-apply`/`plugin-host`/`plugin-internal-tools`. Public exports, contracts, policy semantics and cleanup ordering are unchanged, and every `src` TS/TSX file is now ≤ 500 lines. New `test/v136.test.ts` (7 tests) locks the line ceiling, inheritance chains, compatibility re-exports, entry shell and version consistency; existing static tests aggregate the new modules.
 
 ## v1.35 fifth-round Pool page responsibility split and pure-model/presentation extraction
 

@@ -168,6 +168,8 @@ describe('engineering conventions (static)', () => {
       for (const m of text.matchAll(re)) {
         // 官方单包插件入口允许使用已声明 peer 的 schemastery 导出 Config Schema
         if (rel === 'index.ts' && m[1] === '@deepseek-ai/schemastery') continue
+        // v1.36：Config Schema 拆至 plugin-schema.ts（仍为单包插件唯一官方 schema 出口）
+        if (rel === 'plugin-schema.ts' && m[1] === '@deepseek-ai/schemastery') continue
         violations.push(`${rel}: ${m[1]}`)
       }
     }
@@ -175,7 +177,9 @@ describe('engineering conventions (static)', () => {
   })
 
   it('keeps config persistence on official optional configEditor and honest UI fallback', async () => {
-    const index = await fs.readFile(join(SRC_ROOT, 'index.ts'), 'utf8')
+    const index =
+      (await fs.readFile(join(SRC_ROOT, 'index.ts'), 'utf8')) +
+      (await fs.readFile(join(SRC_ROOT, 'plugin-apply.ts'), 'utf8'))
     expect(index).toContain('createHostConfigPersistence')
     expect(index).toContain('persistence')
     const host = await fs.readFile(join(SRC_ROOT, 'host', 'config-editor.ts'), 'utf8')

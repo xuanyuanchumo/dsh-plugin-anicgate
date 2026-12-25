@@ -1,31 +1,13 @@
 /**
  * 工作空间页（v1.3/v1.4）：选择器、继承/自定义、按插件分组三态矩阵（虚拟滚动 + 全键盘）、
  * scope 折叠区、自动拉取建议、本地同构预览（v1.9：150ms 去抖服务端预览 + 本地回退）、粘性保存栏、409/611 处理、草稿期间暂停轮询。
+ * v1.36：动作闭包抽至 workspaces/actions.ts，编辑器视图抽至 workspaces/editor.ts，本文件保留状态/Effect/派生与页面编排。
  */
 import { h, memo, useE, useM, useR, useS, type ReactElement } from '../react.js'
 import { t } from '../i18n/dict.js'
-import { reasonLabel } from '../i18n/reasons.js'
-import {
-  API,
-  apiGet,
-  apiPreviewWorkspace,
-  apiWrite,
-  errorText,
-  isAborted,
-  workspacePath,
-} from '../api.js'
-import {
-  Badge,
-  Button,
-  Card,
-  ConfirmModal,
-  Empty,
-  ErrorBox,
-  Skeleton,
-  type ToastMessage,
-} from '../ui.js'
+import { API, apiGet, apiPreviewWorkspace, errorText, isAborted, workspacePath } from '../api.js'
+import { ConfirmModal, type ToastMessage } from '../ui.js'
 import type {
-  AutoPullMode,
   ConfigEnvelope,
   GatewayStatus,
   HostWorkspaceSyncInfo,
@@ -35,16 +17,8 @@ import type {
   WorkspacePreview,
   WorkspaceSummary,
 } from '../types.js'
-import { MatrixRow } from './workspaces/matrix-row.js'
-import { ScopeEditor } from './workspaces/scope-editor.js'
 import { WorkspaceListBar } from './workspaces/list-bar.js'
-import {
-  PROFILE_MAX_DENIED,
-  PROFILE_MAX_PINNED,
-  SCOPE_MAX_PLUGINS,
-  SCOPE_MAX_TAGS,
-  SCOPE_MAX_TOOLS,
-} from '../../shared/limits.js'
+import { PROFILE_MAX_DENIED, PROFILE_MAX_PINNED } from '../../shared/limits.js'
 import {
   DEFAULT_LIMITS,
   ROW_H,
@@ -53,15 +27,14 @@ import {
   cmpStr,
   computePreview,
   countChanges,
-  draftDiff,
   draftFromDetail,
-  groupStateOf,
   patchFromDraft,
-  stateOf,
   type Draft,
   type Limits,
   type VRow,
 } from './workspaces/model.js'
+import { createWorkspaceActions, type WorkspaceGroup } from './workspaces/actions.js'
+import { renderWorkspaceEditor } from './workspaces/editor.js'
 
 function WorkspacesPageImpl(props: {
   refreshKey: number
@@ -115,6 +88,74 @@ function WorkspacesPageImpl(props: {
   const selectedRef = useR(selected)
   selectedRef.current = selected
   const changes = useM(() => countChanges(baseline, draft), [baseline, draft])
+
+  const tools = detail?.tools ?? []
+  const grouped = useM<WorkspaceGroup[]>(() => {
+    const map = new Map<string, WorkspaceDetailTool[]>()
+    for (const tool of tools) {
+      const key = tool.pluginId ?? ''
+      const arr = map.get(key)
+      if (arr) arr.push(tool)
+      else map.set(key, [tool])
+    }
+    return Array.from(map.entries())
+      .sort((a, b) => cmpStr(a[0] === '' ? '\uffff' : a[0], b[0] === '' ? '\uffff' : b[0]))
+      .map(([plugin, items]) => ({
+        plugin,
+        tools: items.sort((a, b) => cmpStr(a.name, b.name)),
+      }))
+  }, [tools])
+
+  const pluginIds = useM(() => {
+    const set = new Set<string>()
+    for (const tool of tools) if (tool.pluginId) set.add(tool.pluginId)
+    return Array.from(set).sort()
+  }, [tools])
+  const allTags = useM(() => Array.from(new Set(tools.flatMap((x) => x.tags))).sort(), [tools])
+  const allToolNames = useM(() => tools.map((x) => x.name).sort(), [tools])
+
+  const {
+    save,
+    switchTo,
+    requestSwitch,
+    startConfigure,
+    deleteWorkspace,
+    loadLatest,
+    actSuggestion,
+    setToolState,
+    cycleGroup,
+    cycleTool,
+    toggleScope,
+  } = createWorkspaceActions({
+    notify: props.notify,
+    limits,
+    selected,
+    dirty,
+    draft,
+    detail,
+    baselineRev,
+    conflict,
+    grouped,
+    selectedRef,
+    savingRef,
+    busySugRef,
+    detailSigRef,
+    setSelected,
+    setDetail,
+    setDetailErr,
+    setBaseline,
+    setBaselineRev,
+    setDraft,
+    setConflict,
+    setSaving,
+    setBusySug,
+    setLocalKey,
+    setPendingSwitch,
+    setConfirmDelete,
+    setFocusIdx,
+    setScrollTop,
+    setFollowFocus,
+  })
 
   // 限制与 applyMode（来自 /config，失败时用契约默认值）
   useE(() => {
@@ -224,72 +265,6 @@ function WorkspacesPageImpl(props: {
     return () => window.removeEventListener('beforeunload', handler)
   }, [dirty])
 
-  const applyDetail = (d: WorkspaceDetail): void => {
-    detailSigRef.current = JSON.stringify(d)
-    setDetail(d)
-    setDetailErr(null)
-    const base = draftFromDetail(d)
-    setBaseline(base)
-    setBaselineRev(d.revision)
-    setDraft(d.configured ? cloneDraft(base) : null)
-    setConflict(null)
-    setFocusIdx(0)
-    setScrollTop(0)
-    setFollowFocus(true)
-  }
-
-  const validateDraft = (d: Draft): boolean => {
-    // inherit 模式忽略 pinned / denied / scope，只保存模式
-    if (d.mode !== 'custom') return true
-    const s = d.scope
-    if (s.restrict && s.allowPlugins.length + s.allowTools.length + s.allowTags.length === 0) {
-      props.notify('error', t('gateway.ws.scope.invalid'))
-      return false
-    }
-    if (d.pinned.length > limits.maxPinned) {
-      props.notify('error', t('gateway.ws.pinnedLimit', { max: limits.maxPinned }))
-      return false
-    }
-    if (d.denied.length > limits.maxDenied) {
-      props.notify('error', t('gateway.ws.deniedLimit', { max: limits.maxDenied }))
-      return false
-    }
-    if (d.pinned.some((n) => d.denied.includes(n))) {
-      props.notify('error', reasonLabel('WORKSPACE_PINNED_DENIED'))
-      return false
-    }
-    return true
-  }
-
-  const save = (): void => {
-    if (!draft || !detail || savingRef.current || conflict !== null) return
-    if (!validateDraft(draft)) return
-    savingRef.current = true
-    setSaving(true)
-    const idx = detail.index
-    const body = patchFromDraft(draft)
-    apiWrite<WorkspaceDetail>('PUT', workspacePath(idx), body, { ifMatch: baselineRev })
-      .then((d) => {
-        if (selectedRef.current === idx) applyDetail(d)
-        props.notify('success', t('gateway.ws.save.done'))
-        setLocalKey((k) => k + 1)
-      })
-      .catch((err) => {
-        const { code } = errorText(err)
-        if (code === 'GW-E-609') {
-          apiGet<WorkspaceDetail>(workspacePath(idx), { force: true })
-            .then((latest) => setConflict({ latest, showDiff: false }))
-            .catch(() => setConflict({ latest: null, showDiff: false }))
-          return
-        }
-        props.notify('error', `${t('gateway.ws.save.failed', { code })} · ${reasonLabel(code)}`)
-      })
-      .finally(() => {
-        savingRef.current = false
-        setSaving(false)
-      })
-  }
-
   const saveRef = useR(save)
   saveRef.current = save
   useE(() => {
@@ -308,214 +283,6 @@ function WorkspacesPageImpl(props: {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [dirty, saving, conflict])
-
-  const switchTo = (idx: string): void => {
-    setConflict(null)
-    setDetail(null)
-    setDraft(null)
-    setBaseline(null)
-    setFocusIdx(0)
-    setScrollTop(0)
-    setFollowFocus(true)
-    setSelected(idx)
-  }
-
-  const requestSwitch = (idx: string): void => {
-    if (savingRef.current || idx === selected) return
-    if (dirty) setPendingSwitch(idx)
-    else switchTo(idx)
-  }
-
-  const startConfigure = (): void => {
-    if (!detail) return
-    const base = draftFromDetail(detail)
-    setBaseline(base)
-    setBaselineRev(detail.revision)
-    setDraft({ ...cloneDraft(base), mode: 'custom' })
-  }
-
-  const deleteWorkspace = (): void => {
-    if (!detail || savingRef.current) return
-    setConfirmDelete(false)
-    savingRef.current = true
-    setSaving(true)
-    const idx = detail.index
-    apiWrite<WorkspaceSummary>('DELETE', workspacePath(idx), undefined, { ifMatch: baselineRev })
-      .then(() => {
-        props.notify('success', t('gateway.ws.delete.done'))
-        setDraft(null)
-        setBaseline(null)
-        setConflict(null)
-        apiGet<WorkspaceDetail>(workspacePath(idx), { force: true })
-          .then((d) => applyDetail(d))
-          .catch(() => undefined)
-        setLocalKey((k) => k + 1)
-      })
-      .catch((err) => props.notify('error', reasonLabel(errorText(err).code)))
-      .finally(() => {
-        savingRef.current = false
-        setSaving(false)
-      })
-  }
-
-  const loadLatest = (): void => {
-    if (!detail) return
-    const idx = detail.index
-    const apply = (d: WorkspaceDetail): void => {
-      applyDetail(d)
-      if (!d.configured) setLocalKey((k) => k + 1)
-    }
-    if (conflict?.latest) apply(conflict.latest)
-    else
-      apiGet<WorkspaceDetail>(workspacePath(idx), { force: true })
-        .then(apply)
-        .catch((err) => props.notify('error', reasonLabel(errorText(err).code)))
-  }
-
-  const actSuggestion = (tool: string, action: 'accept' | 'dismiss'): void => {
-    if (!detail || dirty || savingRef.current || busySugRef.current) return
-    busySugRef.current = true
-    setBusySug(`${action}:${tool}`)
-    apiWrite<WorkspaceDetail>(
-      'POST',
-      `${workspacePath(detail.index)}/suggestions`,
-      { tool, action },
-      { ifMatch: baselineRev },
-    )
-      .then((d) => {
-        applyDetail(d)
-        props.notify(
-          'success',
-          action === 'accept'
-            ? t('gateway.ws.suggestion.accepted')
-            : t('gateway.ws.suggestion.dismissed'),
-        )
-        setLocalKey((k) => k + 1)
-      })
-      .catch((err) => props.notify('error', reasonLabel(errorText(err).code)))
-      .finally(() => {
-        busySugRef.current = false
-        setBusySug(null)
-      })
-  }
-
-  const setToolState = (name: string, target: 'eligible' | 'pinned' | 'denied'): void => {
-    setDraft((prev) => {
-      if (!prev || stateOf(name, prev) === target) return prev
-      let pinned = prev.pinned.filter((n) => n !== name)
-      let denied = prev.denied.filter((n) => n !== name)
-      if (target === 'pinned') {
-        if (pinned.length >= limits.maxPinned) {
-          props.notify('error', t('gateway.ws.pinnedLimit', { max: limits.maxPinned }))
-          return prev
-        }
-        pinned = [...pinned, name]
-      } else if (target === 'denied') {
-        if (denied.length >= limits.maxDenied) {
-          props.notify('error', t('gateway.ws.deniedLimit', { max: limits.maxDenied }))
-          return prev
-        }
-        denied = [...denied, name]
-      }
-      return { ...prev, pinned, denied }
-    })
-  }
-
-  const cycleTool = (name: string, dir: 1 | -1): void => {
-    const d = draft
-    if (!d) return
-    const order = ['eligible', 'pinned', 'denied'] as const
-    const cur = order.indexOf(stateOf(name, d))
-    const next = order[(cur + dir + order.length) % order.length] as
-      | 'eligible'
-      | 'pinned'
-      | 'denied'
-    setToolState(name, next)
-  }
-
-  const tools = detail?.tools ?? []
-  const grouped = useM(() => {
-    const map = new Map<string, WorkspaceDetailTool[]>()
-    for (const tool of tools) {
-      const key = tool.pluginId ?? ''
-      const arr = map.get(key)
-      if (arr) arr.push(tool)
-      else map.set(key, [tool])
-    }
-    return Array.from(map.entries())
-      .sort((a, b) => cmpStr(a[0] === '' ? '\uffff' : a[0], b[0] === '' ? '\uffff' : b[0]))
-      .map(([plugin, items]) => ({
-        plugin,
-        tools: items.sort((a, b) => cmpStr(a.name, b.name)),
-      }))
-  }, [tools])
-
-  const pluginIds = useM(() => {
-    const set = new Set<string>()
-    for (const tool of tools) if (tool.pluginId) set.add(tool.pluginId)
-    return Array.from(set).sort()
-  }, [tools])
-  const allTags = useM(() => Array.from(new Set(tools.flatMap((x) => x.tags))).sort(), [tools])
-  const allToolNames = useM(() => tools.map((x) => x.name).sort(), [tools])
-
-  const cycleGroup = (plugin: string): void => {
-    const groupTools = grouped.find((g) => g.plugin === plugin)?.tools ?? []
-    const names = groupTools.map((x) => x.name)
-    setDraft((prev) => {
-      if (!prev || names.length === 0) return prev
-      const cur = groupStateOf(groupTools, prev)
-      const target: 'eligible' | 'pinned' | 'denied' =
-        cur === 'eligible' ? 'pinned' : cur === 'pinned' ? 'denied' : 'eligible'
-      let pinned = prev.pinned.filter((n) => !names.includes(n))
-      let denied = prev.denied.filter((n) => !names.includes(n))
-      if (target === 'pinned') {
-        if (pinned.length + names.length > limits.maxPinned) {
-          props.notify('error', t('gateway.ws.pinnedLimit', { max: limits.maxPinned }))
-          return prev
-        }
-        pinned = [...pinned, ...names]
-      } else if (target === 'denied') {
-        if (denied.length + names.length > limits.maxDenied) {
-          props.notify('error', t('gateway.ws.deniedLimit', { max: limits.maxDenied }))
-          return prev
-        }
-        denied = [...denied, ...names]
-      }
-      return { ...prev, pinned, denied }
-    })
-  }
-
-  const SCOPE_CAPS: Record<'allowPlugins' | 'allowTools' | 'allowTags', number> = {
-    allowPlugins: SCOPE_MAX_PLUGINS,
-    allowTools: SCOPE_MAX_TOOLS,
-    allowTags: SCOPE_MAX_TAGS,
-  }
-  const SCOPE_KINDS: Record<'allowPlugins' | 'allowTools' | 'allowTags', string> = {
-    allowPlugins: 'plugins',
-    allowTools: 'tools',
-    allowTags: 'tags',
-  }
-  const toggleScope = (field: 'allowPlugins' | 'allowTools' | 'allowTags', value: string): void => {
-    setDraft((prev) => {
-      if (!prev) return prev
-      const cur = prev.scope[field]
-      if (!cur.includes(value)) {
-        const cap = SCOPE_CAPS[field]
-        if (cur.length >= cap) {
-          props.notify(
-            'error',
-            t('gateway.ws.scope.limit', {
-              kind: t(`gateway.ws.scope.kind.${SCOPE_KINDS[field]}`),
-              max: cap,
-            }),
-          )
-          return prev
-        }
-      }
-      const next = cur.includes(value) ? cur.filter((x) => x !== value) : [...cur, value]
-      return { ...prev, scope: { ...prev.scope, [field]: next } }
-    })
-  }
 
   const rows = useM<VRow[]>(() => {
     const out: VRow[] = []
@@ -629,334 +396,48 @@ function WorkspacesPageImpl(props: {
     onRetry: () => setLocalKey((k) => k + 1),
   })
 
-  let editor: unknown = null
-  if (selected !== '' && detailErr)
-    editor = h(ErrorBox, { code: detailErr, onRetry: () => setLocalKey((k) => k + 1) })
-  else if (selected !== '' && detail === null && detailLoading) editor = h(Skeleton, { cards: 3 })
-  else if (selected !== '' && detail && !editing) {
-    editor = [
-      h(
-        Card,
-        { key: 'empty', title: `${detail.index} · ${detail.displayName || detail.pathTail}` },
-        detail.hostWorkspace
-          ? h(
-              'p',
-              { className: 'tg-inline-note', 'data-ws-host-detail': 'true' },
-              t('gateway.ws.hostWorkspaceDetail', {
-                title: detail.hostWorkspace.title,
-                sessions: detail.hostWorkspace.sessionCount,
-              }),
-            )
-          : null,
-        h(
-          Empty,
-          { text: t('gateway.ws.empty') },
-          h(
-            'div',
-            { style: { marginTop: '8px' } },
-            h(
-              Button,
-              { variant: 'primary', onClick: startConfigure },
-              t('gateway.action.configure'),
-            ),
-          ),
-        ),
-      ),
-    ]
-  } else if (selected !== '' && detail && draft) {
-    const d = draft
-    const conflictBlock = conflict
-      ? h(
-          'div',
-          { key: 'conflict', className: 'tg-banner', role: 'alert' },
-          h(
-            'div',
-            null,
-            h('div', null, t('gateway.ws.conflict')),
-            conflict.showDiff && conflict.latest && baseline
-              ? h(
-                  'div',
-                  { className: 'tg-pre' },
-                  draftDiff(draftFromDetail(conflict.latest), d)
-                    .map((x) => `${x.field}: ${x.before} → ${x.after}`)
-                    .join('\n') || t('gateway.common.none'),
-                )
-              : null,
-            h(
-              'div',
-              { className: 'tg-row-actions', style: { marginTop: '4px' } },
-              h(Button, { variant: 'primary', onClick: loadLatest }, t('gateway.ws.conflict.load')),
-              h(
-                Button,
-                {
-                  variant: 'default',
-                  disabled: !conflict.latest,
-                  onClick: () => setConflict((c) => (c ? { ...c, showDiff: !c.showDiff } : c)),
-                },
-                conflict.showDiff
-                  ? t('gateway.ws.conflict.hideDiff')
-                  : t('gateway.ws.conflict.diff'),
-              ),
-            ),
-          ),
-        )
-      : null
-
-    const windowRows: ReactElement[] = []
-    for (let i = start; i < end; i += 1) {
-      const row = rows[i]
-      if (row)
-        windowRows.push(
-          h(MatrixRow, {
-            key: `${row.kind}:${row.kind === 'group' ? row.plugin : (row.tool?.name ?? '')}`,
-            row,
-            index: i,
-            focusIdx,
-            draft: d,
-            grouped,
-            dirty,
-            saving,
-            busySug,
-            onFocusRow: (idx: number) => {
-              setFocusIdx(idx)
-              setFollowFocus(true)
-            },
-            onCycleGroup: cycleGroup,
-            onSetToolState: setToolState,
-            onActSuggestion: actSuggestion,
-          }),
-        )
-    }
-
-    const conflictsView =
-      preview && preview.conflicts.length > 0
-        ? h(
-            'ul',
-            { key: 'cf', className: 'tg-list' },
-            preview.conflicts.map((c, i) =>
-              h('li', { key: `${c.tool}-${c.code}-${i}` }, `${c.tool}：${reasonLabel(c.code)}`),
-            ),
-          )
-        : null
-    const conflictHint =
-      preview && preview.conflicts.some((c) => c.code === 'WORKSPACE_PINNED_OVER_BUDGET')
-        ? h('p', { key: 'ob', className: 'tg-error' }, t('gateway.ws.preview.overBudget'))
-        : null
-    const unmatchedList = preview?.unmatched
-      ? [...preview.unmatched.plugins, ...preview.unmatched.tools, ...preview.unmatched.tags]
-      : []
-
-    editor = [
-      degraded
-        ? h(
-            'div',
-            { key: 'deg', className: 'tg-banner', role: 'status' },
-            t(`gateway.wsDegraded.${degraded}`),
-          )
-        : null,
-      conflictBlock,
-      h(
-        Card,
-        {
-          key: 'head',
-          title: `${detail.index} · ${detail.displayName || detail.pathTail}`,
-          actions: h(
-            'div',
-            { className: 'tg-row-actions' },
-            props.onNavigate
-              ? h(
-                  Button,
-                  { key: 'pool', variant: 'ghost', onClick: () => props.onNavigate?.('pool') },
-                  t('gateway.session.openPool'),
-                )
-              : null,
-            props.onNavigate
-              ? h(
-                  Button,
-                  {
-                    key: 'session',
-                    variant: 'ghost',
-                    onClick: () => props.onNavigate?.('session'),
-                  },
-                  t('gateway.overview.action.session'),
-                )
-              : null,
-            dirty
-              ? h(Badge, { key: 'paused', kind: 'warning' }, t('gateway.ws.save.paused'))
-              : null,
-            h(
-              Button,
-              {
-                key: 'del',
-                variant: 'ghost',
-                disabled: saving,
-                onClick: () => setConfirmDelete(true),
-              },
-              t('gateway.action.restoreInherit'),
-            ),
-          ),
-        },
-        h(
-          'div',
-          {
-            className: 'tg-ws-toolbar',
-            role: 'group',
-            'aria-label': t('gateway.ws.modeLabel'),
-          },
-          h('span', { className: 'tg-muted' }, t('gateway.ws.modeLabel')),
-          h(
-            'button',
-            {
-              type: 'button',
-              className: 'tg-ws-pill',
-              'aria-pressed': d.mode === 'custom',
-              onClick: () =>
-                setDraft((prev) =>
-                  prev && prev.mode !== 'custom' ? { ...prev, mode: 'custom' } : prev,
-                ),
-            },
-            t('gateway.ws.custom'),
-          ),
-          h(
-            'button',
-            {
-              type: 'button',
-              className: 'tg-ws-pill',
-              'aria-pressed': d.mode === 'inherit',
-              onClick: () =>
-                setDraft((prev) =>
-                  prev && prev.mode !== 'inherit' ? { ...prev, mode: 'inherit' } : prev,
-                ),
-            },
-            t('gateway.ws.inherit'),
-          ),
-          d.mode === 'inherit'
-            ? h('span', { className: 'tg-muted' }, t('gateway.ws.modeInheritNote'))
-            : null,
-        ),
-        d.mode === 'custom'
-          ? h(
-              'div',
-              { className: 'tg-ws-toolbar' },
-              h('span', { className: 'tg-muted' }, t('gateway.ws.autoPull.label')),
-              h(
-                'select',
-                {
-                  className: 'tg-select',
-                  'aria-label': t('gateway.ws.autoPull.label'),
-                  value: d.autoPullMode,
-                  onChange: (ev: { target: { value: string } }) =>
-                    setDraft((prev) =>
-                      prev ? { ...prev, autoPullMode: ev.target.value as AutoPullMode } : prev,
-                    ),
-                },
-                h('option', { value: 'off' }, t('gateway.ws.autoPull.off')),
-                h('option', { value: 'suggest' }, t('gateway.ws.autoPull.suggest')),
-                h('option', { value: 'auto' }, t('gateway.ws.autoPull.auto')),
-              ),
-              d.autoPullMode === 'auto'
-                ? h(
-                    'span',
-                    { className: 'tg-muted' },
-                    t('gateway.ws.autoPull.autoNote', {
-                      max: detail.autoPull.effective.maxPerWeek,
-                    }),
-                  )
-                : null,
-            )
-          : null,
-        d.mode === 'custom'
-          ? h(ScopeEditor, {
-              scope: d.scope,
-              pluginIds,
-              allToolNames,
-              allTags,
-              onRestrictChange: (checked: boolean) =>
-                setDraft((prev) =>
-                  prev ? { ...prev, scope: { ...prev.scope, restrict: checked } } : prev,
-                ),
-              onToggle: toggleScope,
-            })
-          : null,
-        h('div', { className: 'tg-muted', style: { marginBottom: '6px' } }, t('gateway.ws.kbHint')),
-        rows.length === 0
-          ? h(Empty, { text: t('gateway.pool.empty') })
-          : h(
-              'div',
-              {
-                className: 'tg-vlist',
-                ref: listRef,
-                role: 'grid',
-                'aria-label': t('gateway.ws.col.name'),
-                'aria-rowcount': rows.length,
-                tabIndex: -1,
-                onScroll: (ev: { currentTarget: { scrollTop: number } }) => {
-                  setScrollTop(ev.currentTarget.scrollTop)
-                  setFollowFocus(false)
-                },
-                onKeyDown: onListKeyDown,
-              },
-              h(
-                'div',
-                { className: 'tg-vlist-inner', style: { height: `${rows.length * ROW_H}px` } },
-                windowRows,
-              ),
-            ),
-      ),
-      h(
-        Card,
-        { key: 'preview', title: t('gateway.ws.preview') },
-        preview
-          ? [
-              h(
-                'p',
-                { key: 'sum' },
-                `${t('gateway.ws.preview.summary', { pinned: preview.pinnedCount, denied: preview.deniedCount, eligible: preview.eligibleCount })} · ${t('gateway.ws.preview.seed', { tools: preview.seedCount ?? preview.pinnedCount, tokens: preview.seedTokens, ratio: Math.round(preview.savedRatio * 100) })}`,
-              ),
-              conflictHint,
-              conflictsView,
-              h(
-                'p',
-                { key: 'um', className: 'tg-muted' },
-                unmatchedList.length > 0
-                  ? t('gateway.ws.preview.unmatched', { list: unmatchedList.join(', ') })
-                  : t('gateway.ws.preview.unmatchedEmpty'),
-              ),
-            ]
-          : null,
-      ),
-      dirty
-        ? h(
-            'div',
-            { key: 'savebar', className: 'tg-savebar' },
-            h(
-              Button,
-              { variant: 'primary', disabled: saving || conflict !== null, onClick: save },
-              t('gateway.ws.save', { n: changes }),
-            ),
-            h(
-              Button,
-              {
-                variant: 'default',
-                disabled: saving,
-                onClick: () => {
-                  if (baseline) setDraft(cloneDraft(baseline))
-                  setConflict(null)
-                },
-              },
-              t('gateway.action.cancel'),
-            ),
-            h(
-              'span',
-              { className: 'tg-savebar-hint' },
-              limits.applyMode === 'immediate'
-                ? t('gateway.ws.save.hintImmediate')
-                : t('gateway.ws.save.hint'),
-            ),
-          )
-        : null,
-    ]
-  }
+  const editor = renderWorkspaceEditor({
+    props,
+    selected,
+    detailErr,
+    detail,
+    detailLoading,
+    editing,
+    degraded,
+    draft,
+    baseline,
+    conflict,
+    dirty,
+    saving,
+    busySug,
+    changes,
+    limits,
+    preview,
+    rows,
+    start,
+    end,
+    focusIdx,
+    grouped,
+    pluginIds,
+    allToolNames,
+    allTags,
+    listRef,
+    setFocusIdx,
+    setFollowFocus,
+    cycleGroup,
+    setToolState,
+    actSuggestion,
+    setDraft,
+    toggleScope,
+    setScrollTop,
+    onListKeyDown,
+    setConfirmDelete,
+    setConflict,
+    setLocalKey,
+    save,
+    loadLatest,
+    startConfigure,
+  })
 
   return h(
     'div',

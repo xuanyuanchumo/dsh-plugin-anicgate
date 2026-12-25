@@ -2,6 +2,31 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.36.0] - 2026-12-25
+
+v1.36 第六批核心/工作空间/工具池/入口大文件分层拆分（`feature/v1.36-file-split`）：`src/` 下全部 TS/TSX 文件收敛至 ≤ 500 行，公开导出、策略语义、DOM/i18n 与清理顺序零漂移。
+
+### Added
+
+- 新增网关核心分层模块 `src/gateway/core-helpers.ts`（172）、`core-base.ts`（405）、`core-config-pool.ts`（316）、`core-preset.ts`（223）、`core-pre-step.ts`（333）、`core-agent.ts`（354）、`core-visible.ts`（337）、`core-policy.ts`（462）、`core-service.ts`（368）。
+- 新增工作空间页子域 `src/client/pages/workspaces/actions.ts`（353）与 `editor.ts`（444）；新增管理器和工具池分层模块 `manager-base.ts`/`manager-view.ts`、`pool-base.ts`/`pool-rebuild.ts`/`pool-declare.ts`。
+- 新增插件入口子域 `src/plugin-schema.ts`（85）、`plugin-apply.ts`（294）、`plugin-host.ts`（166）、`plugin-internal-tools.ts`（155）。
+- 新增 `test/v136.test.ts` 7 条护栏测试与 `docs/网关端规范/32-第六批核心工作空间工具池入口大文件分层拆分研究.md`。
+
+### Changed
+
+- `src/gateway/core.ts` 2932→118、`src/client/pages/Workspaces.ts` 994→475、`src/workspace/manager.ts` 919→250、`src/pool/pool.ts` 861→156、`src/index.ts` 650→18，分别改为单继承域链/动作与视图组合/基座与视图分层/注册表分层/Cordis 四件套壳并保留兼容再导出。
+- `test/v129/v130/v131/conventions.test.ts` 的源码静态断言按新模块聚合读取；运行时官方 schema 白名单扩展至 `plugin-schema.ts`（仍仅 `@deepseek-ai/schemastery`）。
+- 版本统一 `1.36.0`：`package.json`、`dsh-plugin.json`、`API_VERSION`、`GatewayCore.VERSION`、真机脚本与测试断言；文档集 41 篇（网关端 00～32）同步 v1.36。
+
+### Fixed
+
+- 修正拆分过程中被合并到上一方法尾部的 JSDoc 注释与拼接导入语句，清理拆分模块中未使用的导入，保持全量 lint 0 warning/0 error。
+
+### Security
+
+- 策略判定、可见集校验、工作空间 scope、敏感文本脱敏、审计记录与错误码路径不变；插件入口仍按能力探测降级并在单次 `ctx.effect` 清理中逆序释放监听器/服务/内嵌工具/桥，无新增端点、`innerHTML`、动态脚本或本地存储键。
+
 ## [1.35.0] - 2026-12-25
 
 v1.35 第五批工具池页面职责拆分（`feature/v1.35-file-split`）：继续沿领域/职责边界拆分 `src/client/pages/Pool.ts`（854→474），DOM/i18n/回调语义与页面状态机零漂移。
