@@ -69,15 +69,15 @@ describe('v1.33 third-round common-standard file split governance', () => {
     expect(owners).not.toContain('export function stripComments')
   })
 
-  it('keeps version and contract schema strings in sync for 1.34.0', () => {
+  it('keeps version and contract schema strings in sync for 1.35.0', () => {
     const pkg = JSON.parse(read('package.json')) as { version: string }
     const manifest = JSON.parse(read('dsh-plugin.json')) as { version: string }
-    expect(pkg.version).toBe('1.34.0')
-    expect(manifest.version).toBe('1.34.0')
-    expect(API_VERSION).toBe('1.34.0')
+    expect(pkg.version).toBe('1.35.0')
+    expect(manifest.version).toBe('1.35.0')
+    expect(API_VERSION).toBe('1.35.0')
     expect(CONTRACTS_SCHEMA_VERSION).toBe(1)
-    expect(read('src/contracts/diagnostics.ts')).toContain("API_VERSION = '1.34.0'")
-    expect(read('src/gateway/core.ts')).toContain("const VERSION = '1.34.0'")
+    expect(read('src/contracts/diagnostics.ts')).toContain("API_VERSION = '1.35.0'")
+    expect(read('src/gateway/core.ts')).toContain("const VERSION = '1.35.0'")
   })
 })
 

@@ -92,7 +92,7 @@ import { hashKey, sessionHash } from '../workspace/usage.js'
 import { mergeDeferredWorkspaceView } from '../workspace/view.js'
 import type { WorkspaceView } from '../workspace/types.js'
 
-const VERSION = '1.34.0'
+const VERSION = '1.35.0'
 const PROBE_BASE_MS = 60_000
 const PROBE_MAX_MS = 600_000
 const NON_DENIABLE = new Set(['run_code'])

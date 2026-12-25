@@ -6,6 +6,10 @@
 
 [中文 README](./README.md) · [Documentation set](./docs/README.md) · [Changelog](./CHANGELOG.md)
 
+## v1.35 fifth-round Pool page responsibility split and pure-model/presentation extraction
+
+The Pool page (`Pool.ts`, 854→474 lines) is split along domain boundaries: pure badge/origin mapping and plugin-text localization move to `pool/model.ts`, row and plugin-group presentation to `pool/parts.ts`, and filter toolbar/catalog bar/group controls/session prompt to `pool/toolbar.ts`. The container keeps fetching, polling, focus management, confirm dialog and explain drawer state machines with zero DOM/i18n/callback drift. New `test/v135.test.ts` (5 tests) adds line ceilings, composition/no-duplicate checks, version consistency and pure-model cases.
+
 ## v1.34 fourth-round panel page responsibility split and presentation-domain extraction
 
 - **Audit page**: `pages/audit/model.ts` holds time ranges/actors, `Filters`/`FilterKey`, `filterParams`/`eventDetailText`/`formatTime`/`formatIso`; `pages/audit/filter-bar.ts` holds `AuditStats`/`AuditFilterBar` presentational components; `Audit.ts` shrinks 623 -> 360 lines keeping fetch/export/pagination/expand state machine.

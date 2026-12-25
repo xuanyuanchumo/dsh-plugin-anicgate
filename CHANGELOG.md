@@ -2,6 +2,31 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.35.0] - 2026-12-25
+
+v1.35 第五批工具池页面职责拆分（`feature/v1.35-file-split`）：继续沿领域/职责边界拆分 `src/client/pages/Pool.ts`（854→474），DOM/i18n/回调语义与页面状态机零漂移。
+
+### Added
+
+- 新增纯模型域 `src/client/pages/pool/model.ts`（37 行）：`STATE_ORDER`、`ActionKind`、`stateKind`、`localizedPluginText`、`pluginTitle`、`originKind`。
+- 新增展示域 `src/client/pages/pool/parts.ts`（306 行：`PoolRow`/`PoolGroupSection`）与 `src/client/pages/pool/toolbar.ts`（177 行：`PoolToolbar`/`PoolCatalogBar`/`PoolGroupControls`/`PoolNeedSession`）。
+- 新增 `test/v135.test.ts` 5 条：4 文件行数上限与导出组件、Pool 去重复实现与组合、版本一致性、徽章/来源映射、文案本地化回退。
+- 新增 `docs/网关端规范/31-第五批工具池页面职责拆分与纯模型展示域抽离研究.md`。
+
+### Changed
+
+- `src/client/pages/Pool.ts` 854→474 行：改为组合子组件与纯模型，容器保留取数/轮询/焦点/确认弹窗/解释抽屉状态机。
+- 版本统一 `1.35.0`：`package.json`、`dsh-plugin.json`、`API_VERSION`、`GatewayCore.VERSION`、真机脚本与测试断言。
+- 文档集同步 v1.35：40 篇文档、manifest、README/README.en/00 索引与 02/06/09/11/12 增量章节。
+
+### Fixed
+
+- 清理 `Pool.ts` 迁出后未使用的导入；修正 `pool/parts.ts` 误带入的模块级 `locale` 依赖，改为组件内解析。
+
+### Security
+
+- 沿用既有安全不变量：行操作仍经确认弹窗后由页面 `runAction` 执行，子展示组件不直接访问 API/存储，无新增 `innerHTML`/本地存储键/网络端点。
+
 ## [1.34.0] - 2026-12-24
 
 v1.34 第四批面板页面职责拆分（`feature/v1.34-file-split`）：继续沿领域/职责边界拆分 3 个 500～700 行面板页面，页面容器、纯模型、派生视图与展示卡片分层，DOM/i18n/状态机/请求与清理行为零漂移；`engines.dsh` 保持 `>=0.2.3-alpha.2` 无上界、零新增运行时依赖、无新增宿主 API/路由/配置项/持久化字段。
