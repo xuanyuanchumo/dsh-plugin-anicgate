@@ -1,11 +1,9 @@
 /** 工具池页：搜索 / 状态筛选 / 按插件分组收纳 / 分页 / 行操作（解锁、禁用、取消禁用、为什么、审计联动）。 */
 import { h, memo, useE, useM, useR, useS, type ReactElement } from '../react.js'
 import { getLocale, t } from '../i18n/dict.js'
-import type { Locale } from '../i18n/dict.js'
 import { reasonLabel } from '../i18n/reasons.js'
 import { API, apiGet, apiWrite, errorText, isAborted } from '../api.js'
 import {
-  Badge,
   Button,
   Card,
   ConfirmModal,
@@ -13,54 +11,21 @@ import {
   ErrorBox,
   Pagination,
   Skeleton,
-  type BadgeKind,
   type ToastMessage,
 } from '../ui.js'
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES, paginate } from '../pagination.js'
 import { ExplainDrawer, type ExplainAction } from '../drawer.js'
-import {
-  buildPoolGroups,
-  filterPoolEntries,
-  UNOWNED_GROUP_KEY,
-  type PoolGroup,
-} from '../pool-groups.js'
+import type { ActionKind } from './pool/model.js'
+import { PoolGroupSection, PoolRow } from './pool/parts.js'
+import { PoolCatalogBar, PoolGroupControls, PoolNeedSession, PoolToolbar } from './pool/toolbar.js'
+import { buildPoolGroups, filterPoolEntries, UNOWNED_GROUP_KEY } from '../pool-groups.js'
 import type {
-  LocalizedPluginText,
   ManualResult,
   PoolEntry,
   PoolPluginInfo,
   PoolPluginsEnvelope,
   ToolExplain,
 } from '../types.js'
-
-const STATE_ORDER = ['active', 'manual', 'suspended', 'denied', 'absent'] as const
-
-function stateKind(state: PoolEntry['state']): BadgeKind {
-  if (state === 'active') return 'success'
-  if (state === 'suspended') return 'warning'
-  if (state === 'denied') return 'danger'
-  if (state === 'manual') return 'info'
-  return 'muted'
-}
-
-function localizedPluginText(text: LocalizedPluginText | undefined, locale: Locale): string {
-  if (!text) return ''
-  return (locale === 'en' ? (text.en ?? text.zh) : (text.zh ?? text.en)) ?? ''
-}
-
-function pluginTitle(plugin: PoolPluginInfo | undefined, fallback: string, locale: Locale): string {
-  const title = localizedPluginText(plugin?.title, locale)
-  return title || fallback
-}
-
-function originKind(origin: PoolPluginInfo['origin']): BadgeKind {
-  if (origin === 'official') return 'info'
-  if (origin === 'installed') return 'success'
-  if (origin === 'preset') return 'muted'
-  return 'warning'
-}
-
-type ActionKind = 'unlock' | 'deny' | 'undeny'
 
 function PoolPageImpl(props: {
   refreshKey: number
@@ -351,285 +316,35 @@ function PoolPageImpl(props: {
     if (el) el.focus()
   }
 
-  const renderRow = (e: PoolEntry): ReactElement => {
-    const i = rowIndex.get(e.name) ?? 0
-    return h(
-      'tr',
-      {
-        key: e.name,
-        tabIndex: 0,
-        ref: (el: HTMLTableRowElement | null) => {
-          if (el) rowRefs.current.set(i, el)
-          else rowRefs.current.delete(i)
-        },
-        onKeyDown: (ev: { key: string; preventDefault: () => void }) => {
-          if (ev.key === 'ArrowDown') {
-            ev.preventDefault()
-            moveFocus(i, 1)
-          } else if (ev.key === 'ArrowUp') {
-            ev.preventDefault()
-            moveFocus(i, -1)
-          } else if (ev.key === 'Enter') {
-            ev.preventDefault()
-            openExplain(e.name)
-          }
-        },
+  const renderRow = (e: PoolEntry): ReactElement =>
+    h(PoolRow, {
+      key: e.name,
+      e,
+      index: rowIndex.get(e.name) ?? 0,
+      focusedRowRef: (index: number, el: HTMLTableRowElement | null) => {
+        if (el) rowRefs.current.set(index, el)
+        else rowRefs.current.delete(index)
       },
-      h(
-        'td',
-        null,
-        h('strong', { title: e.name }, e.name),
-        e.managed
-          ? null
-          : h(
-              'span',
-              { className: 'tg-muted', title: t('gateway.pool.inferredTitle') },
-              ` · ${t(e.inferred ? 'gateway.pool.inferred' : 'gateway.pool.unmanaged')}`,
-            ),
-      ),
-      h(
-        'td',
-        null,
-        h(
-          Badge,
-          {
-            kind: stateKind(e.state),
-            title: e.deniedBy === 'workspace' ? reasonLabel('WORKSPACE_DENIED') : undefined,
-          },
-          t(`gateway.pool.state.${e.state}`),
-        ),
-      ),
-      h(
-        'td',
-        { title: e.tags.length > 0 ? e.tags.join(', ') : undefined },
-        e.tags.length > 0 ? e.tags.join(', ') : '—',
-      ),
-      h('td', null, e.tokens === null ? '—' : String(e.tokens)),
-      h(
-        'td',
-        null,
-        e.available
-          ? h(Badge, { kind: 'success' }, t('gateway.overview.capOn'))
-          : h(Badge, { kind: 'warning' }, e.reasonCode ? reasonLabel(e.reasonCode) : 'unavailable'),
-      ),
-      h(
-        'td',
-        null,
-        h(
-          'div',
-          { className: 'tg-row-actions' },
-          h(
-            Button,
-            { key: 'why', variant: 'ghost', onClick: () => openExplain(e.name) },
-            t('gateway.action.why'),
-          ),
-          props.onOpenAudit
-            ? h(
-                Button,
-                {
-                  key: 'audit',
-                  variant: 'ghost',
-                  onClick: () => props.onOpenAudit?.(e.name),
-                },
-                t('gateway.pool.audit'),
-              )
-            : null,
-          e.state !== 'active' && e.state !== 'denied'
-            ? h(
-                Button,
-                {
-                  key: 'unlock',
-                  variant: 'default',
-                  disabled: busy !== null || props.sessionIdx === '',
-                  onClick: () => setConfirm({ kind: 'unlock', tool: e.name }),
-                },
-                t('gateway.action.unlock'),
-              )
-            : null,
-          e.state === 'denied' && e.deniedBy !== 'workspace'
-            ? h(
-                Button,
-                {
-                  key: 'undeny',
-                  variant: 'default',
-                  disabled: busy !== null || props.sessionIdx === '',
-                  onClick: () => setConfirm({ kind: 'undeny', tool: e.name }),
-                },
-                t('gateway.action.undeny'),
-              )
-            : null,
-          e.state !== 'denied'
-            ? h(
-                Button,
-                {
-                  key: 'deny',
-                  variant: 'ghost',
-                  disabled: busy !== null || props.sessionIdx === '',
-                  onClick: () => setConfirm({ kind: 'deny', tool: e.name }),
-                },
-                t('gateway.action.deny'),
-              )
-            : null,
-        ),
-      ),
-    )
-  }
+      onRowKeyDown: (ev: { key: string; preventDefault: () => void }, i: number) => {
+        if (ev.key === 'ArrowDown') {
+          ev.preventDefault()
+          moveFocus(i, 1)
+        } else if (ev.key === 'ArrowUp') {
+          ev.preventDefault()
+          moveFocus(i, -1)
+        } else if (ev.key === 'Enter') {
+          ev.preventDefault()
+          openExplain(e.name)
+        }
+      },
+      onExplain: openExplain,
+      onAudit: props.onOpenAudit,
+      busy,
+      hasSession: props.sessionIdx !== '',
+      onConfirm: (action: { kind: ActionKind; tool: string }) => setConfirm(action),
+    })
 
   const locale = getLocale()
-
-  const renderGroup = (g: PoolGroup): ReactElement => {
-    const open = openByKey.get(g.key) === true
-    const panelId = `tg-pool-group-${g.pluginId === null ? 'unowned' : g.pluginId.replace(/[^A-Za-z0-9_-]/g, '_')}`
-    const plugin = g.plugin
-    const fallback = g.pluginId ?? t('gateway.pool.unownedPlugin')
-    const label = pluginTitle(plugin, fallback, locale)
-    const packageLabel =
-      plugin && label !== plugin.pluginId && g.pluginId !== null ? g.pluginId : undefined
-    const description = localizedPluginText(plugin?.description, locale)
-    const monogram = (label || g.pluginId || '?').trim().charAt(0).toUpperCase() || '?'
-    const statusBadge =
-      plugin && plugin.phase === 'failed'
-        ? h(Badge, { kind: 'danger' }, t('gateway.pool.plugin.failed'))
-        : plugin && !plugin.enabled
-          ? h(Badge, { kind: 'warning' }, t('gateway.pool.plugin.disabled'))
-          : null
-    return h(
-      'section',
-      {
-        key: g.key,
-        className: 'tg-pool-group',
-        'data-plugin-id': g.pluginId ?? '',
-        'data-plugin-origin': plugin?.origin ?? '',
-        'data-plugin-phase': plugin?.phase ?? '',
-      },
-      h(
-        'div',
-        { className: 'tg-pool-group-head' },
-        h(
-          'button',
-          {
-            type: 'button',
-            className: 'tg-group-toggle tg-pool-group-toggle',
-            'aria-expanded': open ? 'true' : 'false',
-            'aria-controls': panelId,
-            title: open ? t('gateway.pool.group.collapse') : t('gateway.pool.group.expand'),
-            onClick: () => toggleGroup(g.key),
-          },
-          h(
-            'svg',
-            {
-              className: `tg-caret${open ? ' tg-caret--open' : ''}`,
-              width: 12,
-              height: 12,
-              viewBox: '0 0 12 12',
-              'aria-hidden': 'true',
-            },
-            h('path', { d: 'M3 2l6 4-6 4z', fill: 'currentColor' }),
-          ),
-          g.pluginId !== null
-            ? h(
-                'span',
-                { className: 'tg-plugin-mark', 'aria-hidden': 'true' },
-                plugin?.icon
-                  ? h('img', {
-                      className: 'tg-plugin-icon',
-                      src: plugin.icon,
-                      alt: '',
-                      width: 20,
-                      height: 20,
-                      loading: 'lazy',
-                      decoding: 'async',
-                    })
-                  : h('span', { className: 'tg-plugin-monogram' }, monogram),
-              )
-            : null,
-          h(
-            'span',
-            { className: 'tg-pool-group-text' },
-            h(
-              'span',
-              { className: 'tg-pool-group-titleline' },
-              h('strong', { className: 'tg-pool-group-name', title: label }, label),
-              packageLabel
-                ? h('span', { className: 'tg-plugin-package', title: packageLabel }, packageLabel)
-                : null,
-              plugin?.version
-                ? h('span', { className: 'tg-plugin-version' }, `v${plugin.version}`)
-                : null,
-              plugin
-                ? h(
-                    Badge,
-                    { kind: originKind(plugin.origin) },
-                    t(`gateway.pool.origin.${plugin.origin}`),
-                  )
-                : null,
-              statusBadge,
-            ),
-            description
-              ? h('span', { className: 'tg-plugin-desc', title: description }, description)
-              : null,
-          ),
-          h(Badge, { kind: 'muted' }, t('gateway.pool.group.count', { count: g.entries.length })),
-        ),
-        h(
-          'div',
-          { className: 'tg-pool-group-badges' },
-          g.counts.active > 0
-            ? h(
-                Badge,
-                { kind: 'success' },
-                t('gateway.pool.group.active', { count: g.counts.active }),
-              )
-            : null,
-          g.counts.suspended > 0
-            ? h(
-                Badge,
-                { kind: 'warning' },
-                t('gateway.pool.group.suspended', { count: g.counts.suspended }),
-              )
-            : null,
-          g.counts.denied > 0
-            ? h(
-                Badge,
-                { kind: 'danger' },
-                t('gateway.pool.group.denied', { count: g.counts.denied }),
-              )
-            : null,
-        ),
-      ),
-      open
-        ? h(
-            'div',
-            {
-              id: panelId,
-              className: 'tg-table-wrap tg-pool-group-table',
-              tabIndex: 0,
-              role: 'region',
-              'aria-label': label,
-            },
-            h(
-              'table',
-              { className: 'tg-table' },
-              h(
-                'thead',
-                null,
-                h(
-                  'tr',
-                  null,
-                  h('th', null, t('gateway.pool.col.name')),
-                  h('th', null, t('gateway.pool.col.state')),
-                  h('th', null, t('gateway.pool.col.tags')),
-                  h('th', null, t('gateway.pool.col.tokens')),
-                  h('th', null, t('gateway.pool.col.availability')),
-                  h('th', null, t('gateway.pool.col.actions')),
-                ),
-              ),
-              h('tbody', null, g.entries.map(renderRow)),
-            ),
-          )
-        : null,
-    )
-  }
 
   return h(
     'div',
@@ -658,149 +373,53 @@ function PoolPageImpl(props: {
               ]
             : undefined,
       },
-      h(
-        'div',
-        { className: 'tg-toolbar' },
-        h('input', {
-          className: 'tg-input',
-          style: { minWidth: '240px' },
-          placeholder: t('gateway.pool.search'),
-          'aria-label': t('gateway.pool.search'),
-          value: q,
-          onChange: (ev: { target: { value: string } }) => setQ(ev.target.value),
-        }),
-        h(
-          'select',
-          {
-            className: 'tg-select',
-            'aria-label': t('gateway.pool.filterPlugin'),
-            title: t('gateway.pool.filterPlugin'),
-            value: pluginFilter,
-            onChange: (ev: { target: { value: string } }) => setPluginFilter(ev.target.value),
-          },
-          h(
-            'option',
-            { key: 'all', value: '' },
-            `${t('gateway.pool.filterPlugin')}: ${t('gateway.pool.all')}`,
-          ),
-          pluginOptions.infos.map((p) =>
-            h(
-              'option',
-              { key: p.pluginId, value: p.pluginId },
-              t('gateway.pool.pluginOption', {
-                title: pluginTitle(p, p.pluginId, locale),
-                count: p.toolCount,
-              }),
-            ),
-          ),
-          pluginOptions.unowned > 0
-            ? h(
-                'option',
-                { key: UNOWNED_GROUP_KEY, value: UNOWNED_GROUP_KEY },
-                t('gateway.pool.pluginOption', {
-                  title: t('gateway.pool.unownedPlugin'),
-                  count: pluginOptions.unowned,
-                }),
-              )
-            : null,
-        ),
-        h(
-          'select',
-          {
-            className: 'tg-select',
-            'aria-label': t('gateway.pool.filterState'),
-            title: t('gateway.pool.filterState'),
-            value: stateFilter,
-            onChange: (ev: { target: { value: string } }) => setStateFilter(ev.target.value),
-          },
-          h(
-            'option',
-            { key: 'all', value: '' },
-            `${t('gateway.pool.filterState')}: ${t('gateway.pool.all')}`,
-          ),
-          STATE_ORDER.map((s) => h('option', { key: s, value: s }, t(`gateway.pool.state.${s}`))),
-        ),
-        q !== '' || stateFilter !== '' || pluginFilter !== ''
-          ? h(
-              Button,
-              {
-                variant: 'ghost',
-                onClick: () => {
-                  setQ('')
-                  setStateFilter('')
-                  setPluginFilter('')
-                },
-              },
-              t('gateway.pool.clearFilters'),
-            )
-          : null,
-        h(
-          'span',
-          { className: 'tg-muted' },
-          t('gateway.pool.totalSummary', { tools: filtered.length, plugins: groups.length }),
-        ),
-      ),
-      plugins !== null
-        ? h(
-            'div',
-            {
-              className: 'tg-pool-catalog-bar',
-              title: t('gateway.pool.catalog.sources', {
-                sources: plugins.sources.length > 0 ? plugins.sources.join(' · ') : '—',
-              }),
-            },
-            h(
-              'span',
-              { className: 'tg-pool-catalog-summary' },
-              plugins.supported
-                ? t('gateway.pool.catalog.summary', {
-                    installed: plugins.hostPluginInstalled,
-                    active: plugins.hostPluginActive,
-                    total: plugins.hostPluginTotal,
-                  })
-                : t('gateway.pool.catalog.unsupported'),
-            ),
-            plugins.supported && plugins.sources.length > 0
-              ? h(
-                  'span',
-                  { className: 'tg-pool-catalog-sources' },
-                  t('gateway.pool.catalog.sources', { sources: plugins.sources.join(' · ') }),
-                )
-              : null,
-          )
-        : null,
-      groups.length > 0
-        ? h(
-            'div',
-            { className: 'tg-toolbar tg-pool-group-controls' },
-            h(Button, { variant: 'ghost', onClick: expandAll }, t('gateway.pool.group.expandAll')),
-            h(
-              Button,
-              { variant: 'ghost', onClick: collapseAll },
-              t('gateway.pool.group.collapseAll'),
-            ),
-          )
-        : null,
-      !props.sessionIdx
-        ? h(
-            'div',
-            { className: 'tg-toolbar' },
-            h('span', { className: 'tg-muted' }, t('gateway.pool.needSession')),
-            props.defaultSessionIdx && props.onPickSession
-              ? h(
-                  Button,
-                  { variant: 'default', onClick: props.onPickSession },
-                  t('gateway.pool.pickSession', { idx: props.defaultSessionIdx }),
-                )
-              : null,
-          )
-        : null,
+      h(PoolToolbar, {
+        q,
+        pluginFilter,
+        stateFilter,
+        pluginOptions,
+        locale,
+        filteredCount: filtered.length,
+        groupsCount: groups.length,
+        onQ: setQ,
+        onPluginFilter: setPluginFilter,
+        onStateFilter: setStateFilter,
+        onClear: () => {
+          setQ('')
+          setStateFilter('')
+          setPluginFilter('')
+        },
+      }),
+      plugins !== null ? h(PoolCatalogBar, { plugins }) : null,
+      h(PoolGroupControls, {
+        hasGroups: groups.length > 0,
+        onExpandAll: expandAll,
+        onCollapseAll: collapseAll,
+      }),
+      h(PoolNeedSession, {
+        hasSession: props.sessionIdx !== '',
+        defaultSessionIdx: props.defaultSessionIdx,
+        onPickSession: props.onPickSession,
+      }),
       error ? h(ErrorBox, { code: error, onRetry: refresh }) : null,
       entries === null && !error
         ? h(Skeleton, { cards: 2 })
         : filtered.length === 0
           ? h(Empty, { text: t('gateway.pool.empty') })
-          : h('div', { className: 'tg-pool-groups' }, slice.items.map(renderGroup)),
+          : h(
+              'div',
+              { className: 'tg-pool-groups' },
+              slice.items.map((g) =>
+                h(PoolGroupSection, {
+                  key: g.key,
+                  g,
+                  open: openByKey.get(g.key) === true,
+                  locale,
+                  onToggle: toggleGroup,
+                  renderRow,
+                }),
+              ),
+            ),
       h(Pagination, {
         page: slice.page,
         pageCount: slice.pageCount,
