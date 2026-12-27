@@ -93,14 +93,14 @@ describe('single-package cordis entry surface', () => {
     expect(provided).toEqual(['toolGateway'])
     expect(registeredToolNames).toEqual(['gateway_status', 'gateway_tools'])
     expect(toolRegistered?.name).toBe('gateway_tools')
-    expect(registeredRoutes).toHaveLength(14)
+    expect(registeredRoutes).toHaveLength(15)
     expect(effectDisposers).toHaveLength(1)
 
     effectDisposers[0]!()
     expect(listenerDisposed.length).toBe(7)
     expect(serviceDisposed).toBe(1)
     expect(toolUnregistered).toBe(2)
-    expect(unregisteredRoutes).toHaveLength(14)
+    expect(unregisteredRoutes).toHaveLength(15)
     expect(unregisteredRoutes.map((r) => r.path).sort()).toEqual(
       registeredRoutes.map((r) => r.path).sort(),
     )

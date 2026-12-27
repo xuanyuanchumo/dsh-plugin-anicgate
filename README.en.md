@@ -2,9 +2,13 @@
 
 > Single-package DeepSeek Harness (DSH) plugin: workspace-scoped minimal tool sets, progressive disclosure, dynamic filtering and cache-first visibility control, with a bundled React operations panel and host-side HTTP bridge.
 >
-> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.37 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
+> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.38 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
 
 [中文 README](./README.md) · [Documentation set](./docs/README.md) · [Changelog](./CHANGELOG.md)
+
+## v1.38 session identity, host workspace v3 sync and minimal-toolset solver
+
+v1.38 (`feature/v1.38-session-identity`, `API_VERSION=1.38.0`) introduces an opaque stable `sessionRef` (`sr_<first 16 hex of sha256>`; raw sessionId/cwd/title/path never exposed) and upgrades host workspace sync to the v3 entity (`defaultEnvironmentId` resolved through `workspaceRegistry.environments.mainDirectory()`, legacy `path` fallback, ordered `getSessionHeaders()` members filtering `subagent`/`side`). Workspace members now merge host-ordered sessions with gateway-observed sessions, and runtime observation/release/auto-pull all use the stable `agentId` instead of temporary `sN`. A pure minimal-toolset solver covers inherited defaults (`resolveBase`), workspace `scope`/`denied` hard upper bounds, internal-tool protection and explicit conflict codes. New read-only routes: `GET /api/tool-gateway/workspaces/:idx/sessions` (paginated members) and `GET /api/tool-gateway/session/:ref` (inherited-default detail; custom overrides land in v1.39). `GatewayStatus` session entries add optional `sessionRef`. New `test/v138.test.ts` (9 tests); total 49 test files / 365 tests; new doc 34, 43 docs synced to v1.38.
 
 ## v1.37 seventh-round test/script large-file governance and shared host harness
 

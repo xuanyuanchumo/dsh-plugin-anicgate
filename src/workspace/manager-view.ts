@@ -20,6 +20,7 @@ import {
   validatePatch,
 } from './view.js'
 import { WorkspaceManagerBase } from './manager-base.js'
+import { sessionRefOf } from '../shared/session-ref.js'
 
 export abstract class WorkspaceManagerView extends WorkspaceManagerBase {
   observe(keyObj: WorkspaceKey, sessionId?: string): void {
@@ -77,9 +78,25 @@ export abstract class WorkspaceManagerView extends WorkspaceManagerBase {
   }
 
   protected sessionCountOf(key: string): number {
-    const observed = this.observed.get(key)?.sessions.size ?? 0
-    const host = this.hostByKey.get(key)?.sessionCount ?? 0
-    return Math.max(observed, host)
+    const obs = this.observed.get(key)
+    const observedCount = obs?.sessions.size ?? 0
+    const hostMeta = this.hostByKey.get(key)
+    const hostDeclared = hostMeta?.sessionCount ?? 0
+    // 旧宿主投影无成员明细：保持 v1.17 的 max(观测, 宿主计数) 口径。
+    if (!hostMeta?.sessions) return Math.max(observedCount, hostDeclared)
+    const hostRefs = new Set(hostMeta.sessions.map((s) => s.ref))
+    let extraObserved = 0
+    if (obs) {
+      const seen = new Set<string>()
+      for (const sessionId of obs.sessions) {
+        const ref = sessionRefOf(sessionId)
+        if (!ref || seen.has(ref)) continue
+        seen.add(ref)
+        if (!hostRefs.has(ref)) extraObserved += 1
+      }
+    }
+    // 宿主声明数量优先（成员明细可能因上限截断），再补足未出现在宿主成员中的网关观测会话。
+    return Math.max(hostDeclared, hostRefs.size) + extraObserved
   }
 
   protected viewFor(entry: WorkspaceIndexEntry, prof: WorkspaceProfile | null): WorkspaceView {

@@ -11,6 +11,7 @@ import type { Decision, PoolSnapshot } from '../model/types.js'
 import { resolveBase } from '../policy/base.js'
 import { computeEffectiveBudget } from '../policy/budget.js'
 import type { SessionEntry } from '../session/session.js'
+import { sessionRefOf } from '../shared/session-ref.js'
 import { cmpStr } from '../util/text.js'
 import type { WorkspaceView } from '../workspace/types.js'
 import type { WorkspaceStoreState } from '../workspace/types.js'
@@ -147,11 +148,13 @@ export function buildGatewayStatus(input: GatewayStatusInput): GatewayStatus {
       plugins: pluginGroups.size + (hasUnowned ? 1 : 0),
     },
     sessions: entries.map((e) => {
+      const ref = sessionRefOf(e.agentId)
       const s: GatewayStatus['sessions'][number] = {
         index: e.index,
         startedAt: e.startedAt,
         steps: e.state.steps,
         activeCount: e.state.activeSet.size,
+        ...(ref ? { sessionRef: ref } : {}),
         ...(e.runtime.restoredFromDisk ? { restored: true } : {}),
       }
       const wi = e.runtime.boundIndex
@@ -222,8 +225,10 @@ export function buildGatewayStatus(input: GatewayStatusInput): GatewayStatus {
     else if (manualSet.has(n)) sourceManual += 1
     else sourceBase += 1
   }
+  const sessionRef = sessionRefOf(sessionEntry.agentId)
   const session: NonNullable<GatewayStatus['session']> = {
     index: sessionEntry.index,
+    ...(sessionRef ? { sessionRef } : {}),
     baseSet: [...st.baseSet],
     activeSet: sortedActive,
     suspended: [...st.suspended].sort(),

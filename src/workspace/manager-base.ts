@@ -25,6 +25,8 @@ import type {
 } from './types.js'
 import { WorkspaceUsageTracker } from './usage.js'
 import { composeWorkspaceView, sortProfilesByIndex } from './view.js'
+import { sessionRefOf } from '../shared/session-ref.js'
+import type { SessionMemberLocation, WorkspaceSessionsSnapshot } from './types.js'
 export interface WorkspaceManagerOptions {
   getConfig: () => Config
   getPool: () => PoolSnapshot
@@ -76,6 +78,7 @@ export abstract class WorkspaceManagerBase {
   protected abstract releaseSessionAt(key: string, sessionId: string): boolean
   protected abstract observe(keyObj: WorkspaceKey, sessionId?: string): void
   protected abstract entryByKey(key: string): WorkspaceIndexEntry | null
+  protected abstract entryByIndex(index: string): WorkspaceIndexEntry | null
 
   protected store: WorkspaceStoreState = {
     revision: 0,
@@ -240,7 +243,7 @@ export abstract class WorkspaceManagerBase {
     })
     // 仅在索引变化时递增 revision（视图缓存失效依据）
     const sigOf = (e: WorkspaceIndexEntry): string =>
-      `${e.key}:${e.configured}:${e.displayName}:${e.hostWorkspace?.id ?? ''}:${e.hostWorkspace?.title ?? ''}:${e.hostWorkspace?.sessionCount ?? ''}`
+      `${e.key}:${e.configured}:${e.displayName}:${e.hostWorkspace?.id ?? ''}:${e.hostWorkspace?.title ?? ''}:${e.hostWorkspace?.sessionCount ?? ''}:${(e.hostWorkspace?.sessions ?? []).map((s) => `${s.ref}:${s.presetId ?? ''}:${s.createdAt ?? ''}`).join(',')}`
     const sig = [...index.entries()].map(([i, e]) => `${i}:${sigOf(e)}`).join('|')
     const prevSig = [...this.store.index.entries()].map(([i, e]) => `${i}:${sigOf(e)}`).join('|')
     const changed = sig !== prevSig
@@ -267,10 +270,18 @@ export abstract class WorkspaceManagerBase {
       if (!c) continue
       const key = makeWorkspaceKey(c).key
       if (byKey.has(key)) continue
+      const sessions = (fact.sessions ?? [])
+        .filter((s) => typeof s.ref === 'string' && s.ref.length > 0)
+        .map((s) => ({
+          ref: s.ref,
+          ...(s.presetId ? { presetId: s.presetId } : {}),
+          ...(s.createdAt ? { createdAt: s.createdAt } : {}),
+        }))
       byKey.set(key, {
         id: fact.id,
         title: fact.title,
         sessionCount: fact.sessionCount,
+        ...(sessions.length > 0 ? { sessions } : {}),
         ...(fact.createdAt !== undefined ? { createdAt: fact.createdAt } : {}),
         ...(fact.updatedAt !== undefined ? { updatedAt: fact.updatedAt } : {}),
       })
@@ -279,7 +290,7 @@ export abstract class WorkspaceManagerBase {
       .sort(([a], [b]) => cmpStr(a, b))
       .map(
         ([key, meta]) =>
-          `${key}::${meta.id}::${meta.title}::${meta.sessionCount}::${meta.updatedAt ?? ''}`,
+          `${key}::${meta.id}::${meta.title}::${meta.sessionCount}::${meta.updatedAt ?? ''}::${(meta.sessions ?? []).map((s) => `${s.ref}:${s.presetId ?? ''}:${s.createdAt ?? ''}`).join(',')}`,
       )
       .join('\n')
     return { sig, byKey }
@@ -381,6 +392,81 @@ export abstract class WorkspaceManagerBase {
       source: entry ? source : 'none',
       degraded: false,
     }
+  }
+
+  /**
+   * v1.38：某工作空间的会话成员（宿主有序成员优先，其次仅网关观测会话；按 sessionRef 去重）。
+   * 不返回原始 sessionId/路径；未找到工作空间索引时返回 null。
+   */
+  workspaceSessionMembers(index: string): WorkspaceSessionsSnapshot | null {
+    this.syncHostFacts()
+    const entry = this.entryByIndex(index)
+    if (!entry) return null
+    const hostMeta = this.hostByKey.get(entry.key)
+    const members: WorkspaceSessionsSnapshot['members'] = []
+    const seen = new Set<string>()
+    for (const s of hostMeta?.sessions ?? []) {
+      if (seen.has(s.ref)) continue
+      seen.add(s.ref)
+      members.push({
+        ref: s.ref,
+        source: 'host',
+        ...(s.presetId ? { presetId: s.presetId } : {}),
+        ...(s.createdAt ? { createdAt: s.createdAt } : {}),
+      })
+    }
+    const obs = this.observed.get(entry.key)
+    let observedCount = 0
+    if (obs) {
+      for (const sessionId of obs.sessions) {
+        const ref = sessionRefOf(sessionId)
+        if (!ref) continue
+        observedCount += 1
+        if (seen.has(ref)) continue
+        seen.add(ref)
+        members.push({ ref, source: 'observed' })
+      }
+    }
+    return {
+      index: entry.index,
+      workspaceTitle: entry.displayName,
+      ...(hostMeta ? { hostWorkspace: { ...hostMeta } } : {}),
+      members,
+      observedCount,
+    }
+  }
+
+  /** v1.38：跨工作空间按 sessionRef 定位会话（宿主成员优先，其次网关观测记录）。 */
+  locateSessionMember(ref: string): SessionMemberLocation | null {
+    this.syncHostFacts()
+    for (const entry of this.store.index.values()) {
+      const host = this.hostByKey.get(entry.key)
+      const hit = host?.sessions?.find((s) => s.ref === ref)
+      if (hit) {
+        return {
+          ref,
+          index: entry.index,
+          workspaceTitle: entry.displayName,
+          hostWorkspaceId: host!.id,
+          source: 'host',
+          ...(hit.presetId ? { presetId: hit.presetId } : {}),
+          ...(hit.createdAt ? { createdAt: hit.createdAt } : {}),
+        }
+      }
+    }
+    for (const [key, obs] of this.observed) {
+      for (const sessionId of obs.sessions) {
+        if (sessionRefOf(sessionId) !== ref) continue
+        const entry = this.entryByKey(key)
+        return {
+          ref,
+          index: entry?.index ?? null,
+          ...(entry ? { workspaceTitle: entry.displayName } : {}),
+          source: 'observed',
+        }
+      }
+    }
+    return null
   }
 
   protected inherit(source: WorkspaceSource, cfg: Config, pool: PoolSnapshot): ResolvedWorkspace {

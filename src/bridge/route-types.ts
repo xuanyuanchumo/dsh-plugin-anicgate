@@ -9,6 +9,8 @@ import type { BridgeConfig } from './config.js'
 
 export const API_BASE = '/api/tool-gateway'
 export const WORKSPACES_BASE = `${API_BASE}/workspaces`
+/** v1.38：会话级只读/配置前缀（避免与 exact /sessions 冲突）。 */
+export const SESSION_BASE = `${API_BASE}/session`
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'DELETE'
 

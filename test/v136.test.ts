@@ -11,6 +11,7 @@ import {
   extractMessageText,
   sessionIdOf,
 } from '../src/gateway/core.js'
+import { GatewayCoreSession } from '../src/gateway/core-session.js'
 import { GatewayCoreService } from '../src/gateway/core-service.js'
 import { GatewayCorePolicy } from '../src/gateway/core-policy.js'
 import { GatewayCoreVisible } from '../src/gateway/core-visible.js'
@@ -61,9 +62,11 @@ describe('v1.36 sixth-round source file split governance', () => {
       'core-visible.ts',
       'core-policy.ts',
       'core-service.ts',
+      'core-session.ts',
     ]
     for (const f of files) expect(lineCount(`src/gateway/${f}`)).toBeLessThanOrEqual(500)
-    expect(Object.getPrototypeOf(GatewayCore)).toBe(GatewayCoreService)
+    expect(Object.getPrototypeOf(GatewayCore)).toBe(GatewayCoreSession)
+    expect(Object.getPrototypeOf(GatewayCoreSession)).toBe(GatewayCoreService)
     expect(Object.getPrototypeOf(GatewayCoreService)).toBe(GatewayCorePolicy)
     expect(Object.getPrototypeOf(GatewayCorePolicy)).toBe(GatewayCoreVisible)
     expect(Object.getPrototypeOf(GatewayCoreVisible)).toBe(GatewayCoreAgent)
@@ -77,7 +80,8 @@ describe('v1.36 sixth-round source file split governance', () => {
     expect(typeof sessionIdOf).toBe('function')
     expect(typeof extractMessageText).toBe('function')
     expect(coreBuildKeywords).toBe(poolBuildKeywords)
-    expect(read('src/gateway/core.ts')).toContain("from './core-service.js'")
+    expect(read('src/gateway/core.ts')).toContain("from './core-session.js'")
+    expect(read('src/gateway/core-session.ts')).toContain("from './core-service.js'")
     expect(read('src/gateway/core.ts')).not.toContain('class GatewayCoreBase')
   })
 
@@ -173,13 +177,13 @@ describe('v1.36 sixth-round source file split governance', () => {
     expect(read('src/plugin-apply.ts')).toContain('internalOwners')
   })
 
-  it('keeps version strings in sync for 1.37.0', () => {
+  it('keeps version strings in sync for 1.38.0', () => {
     const pkg = JSON.parse(read('package.json')) as { version: string }
     const manifest = JSON.parse(read('dsh-plugin.json')) as { version: string }
-    expect(pkg.version).toBe('1.37.0')
-    expect(manifest.version).toBe('1.37.0')
-    expect(API_VERSION).toBe('1.37.0')
-    expect(read('src/contracts/diagnostics.ts')).toContain("API_VERSION = '1.37.0'")
-    expect(read('src/gateway/core.ts')).toContain("const VERSION = '1.37.0'")
+    expect(pkg.version).toBe('1.38.0')
+    expect(manifest.version).toBe('1.38.0')
+    expect(API_VERSION).toBe('1.38.0')
+    expect(read('src/contracts/diagnostics.ts')).toContain("API_VERSION = '1.38.0'")
+    expect(read('src/gateway/core.ts')).toContain("const VERSION = '1.38.0'")
   })
 })

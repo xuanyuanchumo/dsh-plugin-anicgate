@@ -37,7 +37,7 @@ function workspaceSummaryOf(detail: WorkspaceDetail): WorkspaceSummary {
 }
 
 export interface WorkspaceClass {
-  kind: 'list' | 'detail' | 'suggestion' | 'preview'
+  kind: 'list' | 'detail' | 'suggestion' | 'preview' | 'sessions'
   idx?: string
   allowed: Method[]
   write: boolean
@@ -49,14 +49,19 @@ export function classifyWorkspaces(pathname: string): WorkspaceClass | null {
   }
   if (!pathname.startsWith(`${WORKSPACES_BASE}/`)) return null
   const rest = pathname.slice(WORKSPACES_BASE.length + 1)
-  const m = /^(w\d{1,6})(\/suggestions|\/preview)?$/.exec(rest)
+  const m = /^(w\d{1,6})(\/suggestions|\/preview|\/sessions)?$/.exec(rest)
   if (!m) return null
   const idx = m[1] as string
   if (m[2] === '/suggestions') return { kind: 'suggestion', idx, allowed: ['POST'], write: true }
   if (m[2] === '/preview') return { kind: 'preview', idx, allowed: ['POST'], write: true }
+  if (m[2] === '/sessions') return { kind: 'sessions', idx, allowed: ['GET'], write: false }
   return { kind: 'detail', idx, allowed: ['GET', 'PUT', 'DELETE'], write: false }
 }
 
+function intParam(raw: string | null, fallback: number): number {
+  const n = raw === null || raw.trim() === '' ? NaN : Number(raw)
+  return Number.isFinite(n) ? Math.floor(n) : fallback
+}
 export function allowHeader(allowed: Method[]): Record<string, string> {
   return { allow: allowed.join(', ') }
 }
@@ -76,6 +81,16 @@ export async function handleWorkspaces(ws: WorkspaceClass, ctx: RouteContext): P
     return { data: { workspaces, hostSync } }
   }
   const idx = ws.idx as string
+  if (ws.kind === 'sessions') {
+    if (typeof service.listWorkspaceSessions !== 'function') throw new BridgeError('GW-E-604', 503)
+    const q = ctx.url.searchParams
+    const data = service.listWorkspaceSessions(idx, {
+      offset: Math.max(0, intParam(q.get('offset'), 0)),
+      limit: Math.max(1, intParam(q.get('limit'), 20)),
+    })
+    if (!data) throw new BridgeError('GW-E-612', 404)
+    return { data, etag: '' }
+  }
   if (ws.kind === 'detail') {
     if (ctx.mode === 'GET') {
       if (typeof service.getWorkspace !== 'function') throw new BridgeError('GW-E-604', 503)

@@ -2,6 +2,33 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.38.0] - 2026-12-27
+
+v1.38 会话身份、宿主工作空间 v3 同步与最小工具集求解器基线（`feature/v1.38-session-identity`）：补齐稳定不透明会话引用、宿主工作空间 v3 读取、会话成员投影与只读会话路由，为 v1.39 逐会话最小工具集配置与 v1.40 会话栏入口/独立抽屉奠定身份基座。
+
+### Added
+
+- 新增共享会话引用纯函数 `src/shared/session-ref.ts`（`sr_<sha256 前 16 hex>`）并把零依赖 SHA-256 迁入 `src/shared/sha256.ts`，`src/cache/sha256.ts` 保留兼容再导出。
+- 新增会话契约 `src/contracts/session.ts`、最小工具集求解器 `src/session/toolset-solver.ts`、会话投影域 `src/gateway/core-session.ts` 与会话前缀路由 `src/bridge/route-sessions.ts`。
+- 新增 `GET /api/tool-gateway/workspaces/:idx/sessions`（分页成员摘要）与 `GET /api/tool-gateway/session/:ref`（会话继承默认最小工具集只读详情）；`GatewayStatus.sessions[]`/`session` 增加可选 `sessionRef`。
+- 新增 `test/v138.test.ts` 9 条测试与文档 `docs/网关端规范/34-会话身份宿主工作空间v3同步与最小工具集求解研究.md`。
+
+### Changed
+
+- 宿主工作空间读取升级 v3：支持 `defaultEnvironmentId` + `workspaceRegistry.environments.mainDirectory()` 解析主目录，优先 `getSessionHeaders()` 有序成员并过滤 `origin=subagent|side`，旧 `path`/`sessionIds` 保留回退。
+- 工作空间会话成员 = 宿主有序成员 + 仅观测去重并集；`sessionCount` 采用联合口径；运行期观察、释放与自动拉取统一使用稳定 `agentId`（替代临时 `sN`）。
+- 会话只读投影按当前已提交工作空间档案实时合成视图，`scope/denied` 始终作为硬上界；求解器实现继承默认、delta 冲突码与内部工具保护（自定义写入在 v1.39 开放）。
+- 路由注册增至 15 条（13 exact + workspaces/session 两条前缀）；版本统一 `1.38.0`；文档集 43 篇（网关端 00～34）同步 v1.38，全量 49 测试文件 365 用例。
+
+### Fixed
+
+- 修复运行期工作空间观察、释放与自动拉取使用临时 `entry.index`（`sN`）导致重启/重建后观察项漂移、宿主成员与观测成员重复计数的问题，统一改用稳定 `agentId`；会话只读投影改为按当前已提交工作空间档案实时合成视图，避免运行期冻结视图滞后掩盖 `denied/scope` 硬上界。
+- 修复旧宿主 `sessionIds` 纯声明计数在 v3 成员投影下丢失的问题，保留 `min(sessionIds.length, 100000)` 兼容口径。
+
+### Security
+
+- HTTP 响应、日志、审计与持久化均不暴露原始 sessionId、cwd、标题或路径，仅返回不透明 `sessionRef`；新增路由均为只读 GET，沿用 loopback/Host/同源/限流/安全头与严格引用正则校验。
+
 ## [1.37.0] - 2026-12-25
 
 v1.37 第七批测试/脚本/评估探针大文件治理与脚本宿主夹具复用（`feature/v1.37-test-scripts-split`）：全仓代码文件收敛至 ≤ 500 行，运行时策略/契约/清理顺序零漂移。

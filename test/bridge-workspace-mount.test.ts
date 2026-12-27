@@ -236,11 +236,11 @@ describe('bridge mount helper and HMR cleanup', () => {
       config: normalizeBridgeConfig({ enabled: true, maxBodyBytes: 4096 }),
       getService: () => svc,
     })
-    expect(registered).toHaveLength(14)
+    expect(registered).toHaveLength(15)
     expect(registered.every((r) => r.kind === 'exact' || r.kind === 'prefix')).toBe(true)
     expect(typeof dispose).toBe('function')
     dispose!()
-    expect(unregistered).toHaveLength(14)
+    expect(unregistered).toHaveLength(15)
 
     // disabled 时不注册
     const disableCtx = {
@@ -257,7 +257,7 @@ describe('bridge mount helper and HMR cleanup', () => {
         getService: () => svc,
       }),
     ).toBeNull()
-    expect(registered).toHaveLength(14)
+    expect(registered).toHaveLength(15)
   })
 
   it('syncs timeout / rate / body limits from dynamic getConfig without remounting routes', async () => {

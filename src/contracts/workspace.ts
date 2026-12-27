@@ -62,6 +62,13 @@ export interface WorkspacePreview {
   unmatched?: { plugins: string[]; tools: string[]; tags: string[] }
 }
 
+/** v1.38：宿主工作区会话成员投影（仅不透明 ref 与预设/创建时间，不含原始 sessionId/路径）。 */
+export interface HostWorkspaceSessionMeta {
+  ref: string
+  presetId?: string
+  createdAt?: string
+}
+
 /** v1.17：DSH 宿主 workspaceRegistry 的只读投影（不修改宿主工作区记录）。 */
 export interface HostWorkspaceMeta {
   id: string
@@ -69,6 +76,8 @@ export interface HostWorkspaceMeta {
   sessionCount: number
   createdAt?: string
   updatedAt?: string
+  /** v1.38：宿主有序成员（有上限，完整数量见 sessionCount）。 */
+  sessions?: HostWorkspaceSessionMeta[]
 }
 
 /** v1.17：宿主工作区同步能力与数量（/workspaces 与 /status 共用）。 */

@@ -93,12 +93,12 @@ describe('v1.32 common-standard file split governance', () => {
   it('keeps version and contract schema strings in sync for 1.32.0', () => {
     const pkg = JSON.parse(read('package.json')) as { version: string }
     const manifest = JSON.parse(read('dsh-plugin.json')) as { version: string }
-    expect(pkg.version).toBe('1.37.0')
-    expect(manifest.version).toBe('1.37.0')
-    expect(API_VERSION).toBe('1.37.0')
+    expect(pkg.version).toBe('1.38.0')
+    expect(manifest.version).toBe('1.38.0')
+    expect(API_VERSION).toBe('1.38.0')
     expect(CONTRACTS_SCHEMA_VERSION).toBe(1)
-    expect(read('src/contracts/diagnostics.ts')).toContain("API_VERSION = '1.37.0'")
-    expect(read('src/gateway/core.ts')).toContain("const VERSION = '1.37.0'")
+    expect(read('src/contracts/diagnostics.ts')).toContain("API_VERSION = '1.38.0'")
+    expect(read('src/gateway/core.ts')).toContain("const VERSION = '1.38.0'")
   })
 })
 
@@ -313,7 +313,10 @@ describe('v1.32 bridge route table pure domain', () => {
     }
     const routes = bridgeRoutes(async () => undefined)
     expect(routes.filter((r) => r.kind === 'exact').length).toBe(EXACT_GROUPS.length)
-    expect(routes.filter((r) => r.kind === 'prefix').map((r) => r.path)).toEqual([WORKSPACES_BASE])
+    expect(routes.filter((r) => r.kind === 'prefix').map((r) => r.path)).toEqual([
+      WORKSPACES_BASE,
+      `${API_BASE}/session`,
+    ])
   })
 })
 

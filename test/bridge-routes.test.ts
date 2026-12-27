@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   API_BASE,
+  SESSION_BASE,
   WORKSPACES_BASE,
   bridgeRoutes,
   registerBridge,
@@ -64,17 +65,17 @@ describe('bridge helpers & config', () => {
     expect(parseIfMatch(req as never)).toBeNull()
   })
 
-  it('exposes 14 registrations (13 exact + 1 workspaces prefix) covering 20 logical routes', () => {
+  it('exposes 15 registrations (13 exact + 2 prefixes) covering 21 logical routes', () => {
     const bridge = bridgeFor(makeService().svc)
-    expect(bridge.routes).toHaveLength(14)
+    expect(bridge.routes).toHaveLength(15)
     expect(bridge.routes.filter((r) => r.kind === 'exact')).toHaveLength(13)
     const prefix = bridge.routes.filter((r) => r.kind === 'prefix')
-    expect(prefix).toHaveLength(1)
-    expect(prefix[0]?.path).toBe(WORKSPACES_BASE)
+    expect(prefix).toHaveLength(2)
+    expect(prefix.map((r) => r.path)).toEqual([WORKSPACES_BASE, SESSION_BASE])
     expect(
       bridge.routes.every((r) => r.auth === 'anonymous' && typeof r.handler === 'function'),
     ).toBe(true)
-    expect(bridgeRoutes(bridge.handle)).toHaveLength(14)
+    expect(bridgeRoutes(bridge.handle)).toHaveLength(15)
   })
 
   it('registerBridge uses single-object routes and isolates per-route failures', () => {
@@ -89,10 +90,10 @@ describe('bridge helpers & config', () => {
       },
     }
     const dispose = registerBridge(web, bridge)
-    expect(seen).toHaveLength(13)
+    expect(seen).toHaveLength(14)
     expect(seen.some((r) => r.path === `${API_BASE}/status`)).toBe(false)
     dispose()
-    expect(disposed).toHaveLength(13)
+    expect(disposed).toHaveLength(14)
     expect(registerBridge({}, bridge)).toBeTypeOf('function')
   })
 })

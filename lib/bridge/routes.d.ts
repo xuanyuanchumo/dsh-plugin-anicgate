@@ -1,13 +1,10 @@
-/**
- * 面板 HTTP 桥：20 条逻辑路由（13 条 exact 注册 + 1 条 workspaces 前缀分发；config 的 GET/PUT 共用 exact）。
- * 路由注册强制单对象签名 `webServer.register({ kind, path, handler })`；仅当宿主提供 webServer 时注册。
- */
+/** 面板 HTTP 桥：21 条逻辑路由（13 exact + workspaces/session 两条前缀）；强制单对象注册，仅宿主提供 webServer 时注册。 */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { GatewayServiceFace } from './service.js';
 import { type BridgeConfig } from './config.js';
 import { TokenBucket, DESKTOP_MARKER } from './http.js';
 import { type BridgePersistence } from './route-table.js';
-export { API_BASE, WORKSPACES_BASE, type Method, type BridgePersistence, type BridgePersistenceInfo, type BridgePersistenceResult, } from './route-table.js';
+export { API_BASE, SESSION_BASE, WORKSPACES_BASE, type Method, type BridgePersistence, type BridgePersistenceInfo, type BridgePersistenceResult, } from './route-table.js';
 export { DEFAULT_BRIDGE_CONFIG, normalizeBridgeConfig, type BridgeConfig } from './config.js';
 /** 宿主 webServer 路由对象（DSH WebRoute 的兼容子集）。 */
 export interface WebRoute {

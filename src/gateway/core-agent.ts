@@ -102,7 +102,7 @@ export abstract class GatewayCoreAgent extends GatewayCorePreStep {
       try {
         view = this.workspace.resolveFact(fact.raw, fact.source, {
           hostId: fact.hostId,
-          sessionId: entry.index,
+          sessionId: entry.agentId,
           previousKey: rt.boundKey,
         }).view
       } catch {
@@ -197,9 +197,9 @@ export abstract class GatewayCoreAgent extends GatewayCorePreStep {
     this.cleanupEntry(entry, 'disposed')
     this.agentRefs.delete(key)
     if (boundKey) {
-      this.workspace.releaseSession(entry.index)
+      this.workspace.releaseSession(entry.agentId)
       try {
-        const outcome = await this.workspace.evaluateAutoPull(boundKey, entry.index)
+        const outcome = await this.workspace.evaluateAutoPull(boundKey, entry.agentId)
         if (outcome.demoted.length > 0)
           this.metrics.inc('auto_pull_demoted_total', undefined, outcome.demoted.length)
       } catch {
@@ -323,7 +323,7 @@ export abstract class GatewayCoreAgent extends GatewayCorePreStep {
     if (reason === 'evicted') {
       this.metrics.inc('session_evicted_total')
       try {
-        this.workspace.releaseSession(entry.index)
+        this.workspace.releaseSession(entry.agentId)
       } catch {
         // ignore
       }

@@ -1,0 +1,264 @@
+/**
+ * v1.38：会话身份与最小工具集投影域（从 core-service 按领域拆分）。
+ * 负责把宿主工作空间成员、网关运行时会话与工作空间策略合成为会话级摘要/详情；
+ * 只读投影，不修改宿主工作空间或会话内容，不暴露原始 sessionId/路径/标题。
+ */
+import type {
+  SessionRuntimeState,
+  SessionRuntimeView,
+  SessionToolsetDetail,
+  SessionToolsetOverrideView,
+  WorkspaceSessionList,
+  WorkspaceSessionSummary,
+} from '../contracts.js'
+import { sessionRefOf } from '../shared/session-ref.js'
+import { WORKSPACE_SESSIONS_PAGE_DEFAULT, WORKSPACE_SESSIONS_PAGE_MAX } from '../shared/limits.js'
+import type { SessionEntry } from '../session/session.js'
+import { solveInheritedToolset, solveSessionToolset } from '../session/toolset-solver.js'
+import { composeWorkspaceView } from '../workspace/view.js'
+import type {
+  SessionMemberLocation,
+  WorkspaceSessionMember,
+  WorkspaceSessionsSnapshot,
+} from '../workspace/types.js'
+import { GatewayCoreService } from './core-service.js'
+
+interface SessionContext {
+  ref: string
+  member: WorkspaceSessionMember | null
+  location: SessionMemberLocation | null
+  entry: SessionEntry | null
+  workspaceIndex: string | null
+  workspaceTitle?: string
+  hostWorkspaceId?: string
+  source: 'host' | 'observed' | 'runtime'
+  presetId: string | null
+  presetKnown: boolean
+  presetTools: string[]
+}
+
+export abstract class GatewayCoreSession extends GatewayCoreService {
+  /** v1.38：会话覆盖来源（v1.38 默认继承；v1.39 接入持久化覆盖存储）。 */
+  protected sessionOverrideOf(_ref: string): SessionToolsetOverrideView {
+    return { mode: 'inherit', revision: 0, added: [], removed: [] }
+  }
+
+  protected runtimeStateOf(entry: SessionEntry): SessionRuntimeState {
+    if (this.agentRefs.has(entry.agentId)) return 'live'
+    return entry.runtime.restoredFromDisk ? 'restored' : 'snapshot'
+  }
+
+  protected runtimeEntriesByRef(): Map<string, SessionEntry> {
+    const map = new Map<string, SessionEntry>()
+    for (const entry of this.sessions.list()) {
+      const ref = sessionRefOf(entry.agentId)
+      if (ref && !map.has(ref)) map.set(ref, entry)
+    }
+    return map
+  }
+
+  /** 解析某 sessionRef 的上下文：宿主成员/观测归属 + 运行时会话 + 预设默认工具集。 */
+  protected resolveSessionContext(
+    ref: string,
+    runtimeMap = this.runtimeEntriesByRef(),
+  ): SessionContext | null {
+    const entry = runtimeMap.get(ref) ?? null
+    const location = this.workspace.locateSessionMember(ref)
+    if (!entry && !location) return null
+    const boundIndex = entry?.runtime.boundIndex ?? null
+    const workspaceIndex = location?.index ?? boundIndex
+    const entryMeta = workspaceIndex
+      ? (this.workspace.storeState().index.get(workspaceIndex) ?? null)
+      : null
+    const workspaceTitle = location?.workspaceTitle ?? entryMeta?.displayName
+    const hostWorkspaceId = location?.hostWorkspaceId ?? entryMeta?.hostWorkspace?.id
+    const source: SessionContext['source'] = location?.source ?? (entry ? 'runtime' : 'observed')
+
+    let presetId: string | null = location?.presetId ?? null
+    let presetTools: string[] = []
+    let presetKnown = false
+    if (entry) {
+      presetId = entry.runtime.presetId ?? presetId
+      presetTools = this.presetToolsetFor(entry)
+      presetKnown = presetId !== null
+    } else if (presetId !== null && Array.isArray(this.hostPresetTools[presetId])) {
+      presetTools = [...new Set(this.hostPresetTools[presetId]!)]
+      presetKnown = true
+    }
+    return {
+      ref,
+      member: location
+        ? {
+            ref,
+            source: location.source,
+            ...(location.presetId ? { presetId: location.presetId } : {}),
+            ...(location.createdAt ? { createdAt: location.createdAt } : {}),
+          }
+        : null,
+      location,
+      entry,
+      workspaceIndex,
+      ...(workspaceTitle ? { workspaceTitle } : {}),
+      ...(hostWorkspaceId ? { hostWorkspaceId } : {}),
+      source,
+      presetId,
+      presetKnown,
+      presetTools,
+    }
+  }
+
+  /**
+   * 获取某会话的当前有效工作空间视图。
+   * v1.38：以当前已提交的工作空间档案实时合成（denied/scope/pinned 始终是硬上界，
+   * 不被运行期旧冻结视图滞后遮蔽；运行期实际应用仍由 pre-step 的收紧/对账流程完成）。
+   */
+  protected sessionViewFor(ctx: SessionContext) {
+    const idx = ctx.workspaceIndex ?? ctx.entry?.runtime.boundIndex ?? null
+    if (!idx) return null
+    const state = this.workspace.storeState()
+    const indexEntry = state.index.get(idx)
+    if (!indexEntry) return null
+    const profile = state.profiles.find((p) => p.key === indexEntry.key) ?? null
+    return composeWorkspaceView(idx, profile, state.revision, this.pool.current(), this.cfg)
+  }
+
+  protected solveForContext(ctx: SessionContext) {
+    const pool = this.pool.current()
+    const view = this.sessionViewFor(ctx)
+    const entry = ctx.entry
+    const universe = entry ? this.sessionUniverseFor(entry) : null
+    const baseActive = this.presetToolsetBaseActive()
+    const inherited = solveInheritedToolset({
+      presetId: ctx.presetId,
+      presetKnown: ctx.presetKnown,
+      presetTools: ctx.presetTools,
+      universe,
+      view,
+      pool,
+      cfg: this.cfg,
+      baseActive,
+    })
+    const override = this.sessionOverrideOf(ctx.ref)
+    const solution = solveSessionToolset({
+      presetId: ctx.presetId,
+      presetKnown: ctx.presetKnown,
+      presetTools: ctx.presetTools,
+      universe,
+      view,
+      pool,
+      cfg: this.cfg,
+      override,
+      baseActive,
+      inherited,
+    })
+    return { solution, override, view }
+  }
+
+  protected summaryOfContext(ctx: SessionContext, listedIndex: string): WorkspaceSessionSummary {
+    const { solution, override } = this.solveForContext(ctx)
+    const entry = ctx.entry
+    const state: SessionRuntimeState = entry ? this.runtimeStateOf(entry) : 'unseen'
+    const bound = entry?.runtime.boundIndex ?? undefined
+    return {
+      ref: ctx.ref,
+      ...(ctx.presetId ? { presetId: ctx.presetId } : {}),
+      ...(ctx.member?.createdAt ? { createdAt: ctx.member.createdAt } : {}),
+      source: ctx.location?.source === 'host' ? 'host' : 'observed',
+      ...(entry ? { runtimeIndex: entry.index } : {}),
+      runtimeState: state,
+      ...(entry?.runtime.ptcBypass ? { ptcBypass: true } : {}),
+      workspaceIndex: listedIndex,
+      ...(bound && bound !== listedIndex ? { boundWorkspaceIndex: bound } : {}),
+      toolset: {
+        mode: override.mode,
+        revision: override.revision,
+        inheritedCount: solution.inheritedCount,
+        effectiveCount: solution.effectiveCount,
+        addedCount: solution.effective.addedTools.length,
+        removedCount: solution.effective.removedTools.length,
+        conflictCount: solution.conflictCount,
+      },
+    }
+  }
+
+  /** v1.38：GET /workspaces/:idx/sessions（分页成员摘要，不暴露原始会话标识）。 */
+  listWorkspaceSessions(
+    index: string,
+    opts: { offset?: number; limit?: number } = {},
+  ): WorkspaceSessionList | null {
+    const snapshot: WorkspaceSessionsSnapshot | null = this.workspace.workspaceSessionMembers(index)
+    if (!snapshot) return null
+    const total = snapshot.members.length
+    const offset = Math.max(0, Math.min(1_000_000, Math.floor(opts.offset ?? 0)))
+    const limit = Math.max(
+      1,
+      Math.min(
+        WORKSPACE_SESSIONS_PAGE_MAX,
+        Math.floor(opts.limit ?? WORKSPACE_SESSIONS_PAGE_DEFAULT),
+      ),
+    )
+    const page = snapshot.members.slice(offset, offset + limit)
+    const runtimeMap = this.runtimeEntriesByRef()
+    const sessions: WorkspaceSessionSummary[] = []
+    for (const member of page) {
+      const ctx = this.resolveSessionContext(member.ref, runtimeMap)
+      if (!ctx) continue
+      sessions.push(this.summaryOfContext(ctx, index))
+    }
+    return {
+      index,
+      workspaceTitle: snapshot.workspaceTitle,
+      total,
+      offset,
+      limit,
+      observedCount: snapshot.observedCount,
+      ...(snapshot.hostWorkspace
+        ? {
+            hostWorkspace: {
+              id: snapshot.hostWorkspace.id,
+              sessionCount: snapshot.hostWorkspace.sessionCount,
+            },
+          }
+        : {}),
+      sessions,
+    }
+  }
+
+  /** v1.38：GET /session/:ref（当前会话继承默认最小工具集与运行态只读投影）。 */
+  getSessionToolset(ref: string): SessionToolsetDetail | null {
+    const ctx = this.resolveSessionContext(ref)
+    if (!ctx) return null
+    const { solution, override, view } = this.solveForContext(ctx)
+    const entry = ctx.entry
+    let runtime: SessionRuntimeView | null = null
+    if (entry) {
+      const state = this.runtimeStateOf(entry)
+      const pool = this.pool.current()
+      const visible = this.visibleSetOf(entry.state, view, pool)
+      runtime = {
+        index: entry.index,
+        state,
+        steps: entry.state.steps,
+        baseCount: entry.state.baseSet.length,
+        activeCount: entry.state.activeSet.size,
+        visibleCount: visible.size,
+        ...(entry.runtime.ptcBypass ? { ptcBypass: true } : {}),
+      }
+    }
+    return {
+      ref,
+      workspaceIndex: ctx.workspaceIndex,
+      ...(ctx.workspaceTitle ? { workspaceTitle: ctx.workspaceTitle } : {}),
+      ...(ctx.hostWorkspaceId ? { hostWorkspaceId: ctx.hostWorkspaceId } : {}),
+      source: ctx.source,
+      ...(ctx.presetId ? { presetId: ctx.presetId } : {}),
+      presetKnown: ctx.presetKnown,
+      runtime,
+      inherited: solution.inherited,
+      override,
+      effective: solution.effective,
+      tools: solution.tools,
+      revision: override.revision,
+    }
+  }
+}

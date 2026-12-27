@@ -1,6 +1,6 @@
 import { type Method, type Reply, type RouteContext } from './route-types.js';
 export interface WorkspaceClass {
-    kind: 'list' | 'detail' | 'suggestion' | 'preview';
+    kind: 'list' | 'detail' | 'suggestion' | 'preview' | 'sessions';
     idx?: string;
     allowed: Method[];
     write: boolean;
