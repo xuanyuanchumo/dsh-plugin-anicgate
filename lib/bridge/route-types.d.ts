@@ -8,6 +8,8 @@ import type { GatewayServiceFace } from './service.js';
 import type { BridgeConfig } from './config.js';
 export declare const API_BASE = "/api/tool-gateway";
 export declare const WORKSPACES_BASE = "/api/tool-gateway/workspaces";
+/** v1.38：会话级只读/配置前缀（避免与 exact /sessions 冲突）。 */
+export declare const SESSION_BASE = "/api/tool-gateway/session";
 export type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 export interface BridgePersistenceInfo {
     supported: boolean;

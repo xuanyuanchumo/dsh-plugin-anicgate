@@ -131,6 +131,8 @@ export interface GatewayStatus {
     };
     sessions: Array<{
         index: string;
+        /** v1.38：稳定不透明会话引用（sr_<16hex>）；不暴露宿主原始 sessionId。 */
+        sessionRef?: string;
         startedAt: number;
         steps: number;
         activeCount: number;
@@ -140,6 +142,8 @@ export interface GatewayStatus {
     }>;
     session: null | {
         index: string;
+        /** v1.38：稳定不透明会话引用（sr_<16hex>）。 */
+        sessionRef?: string;
         baseSet: string[];
         pinnedSnapshot?: string[];
         activeSet: string[];

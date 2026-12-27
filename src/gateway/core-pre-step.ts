@@ -86,12 +86,12 @@ export abstract class GatewayCorePreStep extends GatewayCorePreset {
     try {
       ws = this.workspace.resolveFact(fact.raw, fact.source, {
         hostId: fact.hostId,
-        sessionId: entry.index,
+        sessionId: entry.agentId,
         previousKey: entry.runtime.boundKey,
       })
     } catch {
       ws = this.workspace.resolveFact(null, 'none', {
-        sessionId: entry.index,
+        sessionId: entry.agentId,
         previousKey: entry.runtime.boundKey,
       })
       this.metrics.inc('workspace_resolve_failed_total')

@@ -3,15 +3,15 @@ import { sha256Hex } from '../cache/sha256.js'
 import type { DiagnosticsSnapshot, GatewayStatus, ToolGatewayService } from '../contracts.js'
 import { API_VERSION } from '../contracts.js'
 import { buildGatewayStatus } from './status-builder.js'
-import { GatewayCoreService } from './core-service.js'
+import { GatewayCoreSession } from './core-session.js'
 
-const VERSION = '1.37.0'
+const VERSION = '1.38.0'
 
 /**
  * 网关核心编排：事件驱动、策略纯函数、宿主适配、审计与指标、工作空间策略。
  * 不依赖 Cordis 运行时（index.ts 负责事件接入），可脱离宿主在测试中驱动。
  */
-export class GatewayCore extends GatewayCoreService implements ToolGatewayService {
+export class GatewayCore extends GatewayCoreSession implements ToolGatewayService {
   status(agentId?: string): GatewayStatus {
     const pool = this.pool.current()
     const wsState = this.workspace.storeState()

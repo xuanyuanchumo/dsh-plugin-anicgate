@@ -266,7 +266,7 @@ export abstract class GatewayCoreService extends GatewayCorePolicy {
     // v1.8：02 §4.5 生命周期审计 —— 清理前记录 gateway_disposed（旧测试同步断言该审计仍立即可见）
     this.auditLog.push({ kind: 'gateway_disposed', actor: 'system' })
     for (const entry of this.sessions.list()) {
-      this.workspace.releaseSession(entry.index)
+      this.workspace.releaseSession(entry.agentId)
       this.cleanupEntry(entry, 'disposed')
     }
     this.adapterDegraded = false

@@ -1,4 +1,4 @@
-export type { AutoPullMode, HostWorkspaceMeta, HostWorkspaceSyncInfo, WorkspaceConflict, WorkspaceConflictCode, WorkspaceDetail, WorkspaceDetailTool, WorkspaceListEnvelope, WorkspaceMode, WorkspacePatch, WorkspacePreview, WorkspaceProfile, WorkspaceResult, WorkspaceScope, WorkspaceSource, WorkspaceSummary, WorkspaceToolState, WorkspaceResolved, } from '../contracts.js';
+export type { AutoPullMode, HostWorkspaceMeta, HostWorkspaceSessionMeta, HostWorkspaceSyncInfo, WorkspaceConflict, WorkspaceConflictCode, WorkspaceDetail, WorkspaceDetailTool, WorkspaceListEnvelope, WorkspaceMode, WorkspacePatch, WorkspacePreview, WorkspaceProfile, WorkspaceResult, WorkspaceScope, WorkspaceSource, WorkspaceSummary, WorkspaceToolState, WorkspaceResolved, } from '../contracts.js';
 import type { AutoPullMode, HostWorkspaceMeta, WorkspaceConflict, WorkspaceMode, WorkspaceProfile, WorkspaceScope } from '../contracts.js';
 export interface WorkspaceKey {
     readonly kind: 'local' | 'host';
@@ -70,3 +70,28 @@ export interface WorkspaceStoreState {
 }
 export declare const INHERIT_SCOPE: WorkspaceScope;
 export type _KeepAutoPull = AutoPullMode;
+/** v1.38：工作空间会话成员投影（由宿主成员 + 网关观测合并去重后的有序列表）。 */
+export interface WorkspaceSessionMember {
+    ref: string;
+    source: 'host' | 'observed';
+    presetId?: string;
+    createdAt?: string;
+}
+export interface WorkspaceSessionsSnapshot {
+    index: string;
+    workspaceTitle: string;
+    hostWorkspace?: HostWorkspaceMeta;
+    members: WorkspaceSessionMember[];
+    /** 仅网关观测到的会话数量（用于摘要显示与测试）。 */
+    observedCount: number;
+}
+/** v1.38：跨工作空间按 sessionRef 定位会话归属。 */
+export interface SessionMemberLocation {
+    ref: string;
+    index: string | null;
+    workspaceTitle?: string;
+    hostWorkspaceId?: string;
+    source: 'host' | 'observed';
+    presetId?: string;
+    createdAt?: string;
+}

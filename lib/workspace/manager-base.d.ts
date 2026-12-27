@@ -4,6 +4,7 @@ import type { HostWorkspaceSource } from '../host/workspace-source.js';
 import type { PoolSnapshot } from '../model/types.js';
 import type { WorkspaceIndexEntry, WorkspaceKey, WorkspaceStoreState, WorkspaceView } from './types.js';
 import { WorkspaceUsageTracker } from './usage.js';
+import type { SessionMemberLocation, WorkspaceSessionsSnapshot } from './types.js';
 export interface WorkspaceManagerOptions {
     getConfig: () => Config;
     getPool: () => PoolSnapshot;
@@ -52,6 +53,7 @@ export declare abstract class WorkspaceManagerBase {
     protected abstract releaseSessionAt(key: string, sessionId: string): boolean;
     protected abstract observe(keyObj: WorkspaceKey, sessionId?: string): void;
     protected abstract entryByKey(key: string): WorkspaceIndexEntry | null;
+    protected abstract entryByIndex(index: string): WorkspaceIndexEntry | null;
     protected store: WorkspaceStoreState;
     protected observed: Map<string, ObservedEntry>;
     readonly usage: WorkspaceUsageTracker;
@@ -88,6 +90,13 @@ export declare abstract class WorkspaceManagerBase {
     protected tailOf(canonical: string): string;
     /** 由宿主目录事实解析（12 A11 纯路径部分）；未启用或事实不可用 → inherit。 */
     resolveFact(raw: string | null, source: WorkspaceSource, opts?: ResolveOptions): ResolvedWorkspace;
+    /**
+     * v1.38：某工作空间的会话成员（宿主有序成员优先，其次仅网关观测会话；按 sessionRef 去重）。
+     * 不返回原始 sessionId/路径；未找到工作空间索引时返回 null。
+     */
+    workspaceSessionMembers(index: string): WorkspaceSessionsSnapshot | null;
+    /** v1.38：跨工作空间按 sessionRef 定位会话（宿主成员优先，其次网关观测记录）。 */
+    locateSessionMember(ref: string): SessionMemberLocation | null;
     protected inherit(source: WorkspaceSource, cfg: Config, pool: PoolSnapshot): ResolvedWorkspace;
 }
 export {};

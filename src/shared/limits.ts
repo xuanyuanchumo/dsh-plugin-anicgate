@@ -98,6 +98,14 @@ export function effectiveSessionDeniedLimit(poolSize: number): number {
   return Math.max(SESSION_MAX_DENIED, poolSize)
 }
 
+/** v1.38：会话级最小工具集覆盖的最终护栏与分页上限（服务端校验/存储与客户端共用）。 */
+export const SESSION_OVERRIDE_MAX_ADDED = 512
+export const SESSION_OVERRIDE_MAX_REMOVED = 512
+export const SESSION_OVERRIDE_MAX_ENTRIES = 512
+export const SESSION_TOOL_DETAIL_MAX = 2048
+export const WORKSPACE_SESSIONS_PAGE_DEFAULT = 20
+export const WORKSPACE_SESSIONS_PAGE_MAX = 200
+
 /** 工具池有效容量：0=不限；正数=软下限，按观测工具数自动扩容；overflow 恒为 0。 */
 export function effectivePoolCapacity(configured: number, observed: number): number | null {
   if (configured <= 0) return null

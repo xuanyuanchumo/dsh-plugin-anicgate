@@ -9,3 +9,4 @@ export * from './contracts/gateway.js';
 export * from './contracts/pool.js';
 export * from './contracts/audit-config.js';
 export * from './contracts/diagnostics.js';
+export * from './contracts/session.js';

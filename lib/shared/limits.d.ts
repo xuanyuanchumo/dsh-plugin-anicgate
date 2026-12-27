@@ -167,5 +167,12 @@ export declare function effectiveDeniedLimit(configured: number, poolSize: numbe
 export declare function effectiveProfileTextBytesLimit(): number;
 export declare function effectiveScopeToolsLimit(poolSize: number): number;
 export declare function effectiveSessionDeniedLimit(poolSize: number): number;
+/** v1.38：会话级最小工具集覆盖的最终护栏与分页上限（服务端校验/存储与客户端共用）。 */
+export declare const SESSION_OVERRIDE_MAX_ADDED = 512;
+export declare const SESSION_OVERRIDE_MAX_REMOVED = 512;
+export declare const SESSION_OVERRIDE_MAX_ENTRIES = 512;
+export declare const SESSION_TOOL_DETAIL_MAX = 2048;
+export declare const WORKSPACE_SESSIONS_PAGE_DEFAULT = 20;
+export declare const WORKSPACE_SESSIONS_PAGE_MAX = 200;
 /** 工具池有效容量：0=不限；正数=软下限，按观测工具数自动扩容；overflow 恒为 0。 */
 export declare function effectivePoolCapacity(configured: number, observed: number): number | null;

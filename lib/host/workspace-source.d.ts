@@ -1,10 +1,9 @@
-/**
- * v1.17：DSH 宿主工作区只读投影。
- *
- * 官方 `ctx.workspaceRegistry.list()` 返回 `Workspace` 实体（id/path/title/createdAt/updatedAt/sessionIds）。
- * 网关只读取展示所需字段，不创建/修改/删除宿主工作区，也不读取会话正文；`sessionIds.length`
- * 作为宿主侧会话计数（实体 getter 已按 header cwd 过滤）。任何缺失/异常都降级为空列表。
- */
+/** 单个宿主工作区会话成员投影（不透明引用 + 可选预设/创建时间）。 */
+export interface HostSessionFact {
+    readonly ref: string;
+    readonly presetId?: string;
+    readonly createdAt?: string;
+}
 export interface HostWorkspaceFact {
     readonly id: string;
     readonly path: string;
@@ -12,6 +11,8 @@ export interface HostWorkspaceFact {
     readonly createdAt?: string;
     readonly updatedAt?: string;
     readonly sessionCount: number;
+    /** 有序成员列表（受上限保护；完整成员数见 sessionCount）。 */
+    readonly sessions?: readonly HostSessionFact[];
 }
 export interface HostWorkspaceSource {
     supported(): boolean;
@@ -21,5 +22,6 @@ export interface HostWorkspaceHost {
     workspaceRegistry?: unknown;
     get?: (name: string, strict?: boolean) => unknown;
 }
+export declare const HOST_WORKSPACE_SESSION_FACT_MAX = 2000;
 export declare function readHostWorkspaces(host: HostWorkspaceHost): HostWorkspaceFact[];
 export declare function createHostWorkspaceSource(host: HostWorkspaceHost): HostWorkspaceSource;

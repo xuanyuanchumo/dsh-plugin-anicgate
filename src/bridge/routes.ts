@@ -1,7 +1,4 @@
-/**
- * 面板 HTTP 桥：20 条逻辑路由（13 条 exact 注册 + 1 条 workspaces 前缀分发；config 的 GET/PUT 共用 exact）。
- * 路由注册强制单对象签名 `webServer.register({ kind, path, handler })`；仅当宿主提供 webServer 时注册。
- */
+/** 面板 HTTP 桥：21 条逻辑路由（13 exact + workspaces/session 两条前缀）；强制单对象注册，仅宿主提供 webServer 时注册。 */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { randomBytes } from 'node:crypto'
 import type { GatewayServiceFace } from './service.js'
@@ -24,20 +21,24 @@ import {
   BridgeError,
   EXACT_BY_PATH,
   EXACT_GROUPS,
+  SESSION_BASE,
   WORKSPACES_BASE,
   allowHeader,
+  classifySession,
   classifyWorkspaces,
+  handleSession,
   handleWorkspaces,
   type BridgePersistence,
   type EndpointDef,
   type ExactGroup,
   type Method,
   type Reply,
+  type SessionClass,
   type WorkspaceClass,
 } from './route-table.js'
-
 export {
   API_BASE,
+  SESSION_BASE,
   WORKSPACES_BASE,
   type Method,
   type BridgePersistence,
@@ -89,6 +90,7 @@ export function bridgeRoutes(
     handler: handle,
   }))
   routes.push({ kind: 'prefix', path: WORKSPACES_BASE, auth: 'anonymous', handler: handle })
+  routes.push({ kind: 'prefix', path: SESSION_BASE, auth: 'anonymous', handler: handle })
   return routes
 }
 
@@ -190,11 +192,17 @@ export function createBridge(deps: BridgeDeps): Bridge {
     let exact: ExactGroup | undefined = EXACT_BY_PATH.get(pathname)
     let ws: WorkspaceClass | null = null
     let isWorkspaces = false
+    let sc: SessionClass | null = null
+    let isSession = false
     if (!exact && (pathname === WORKSPACES_BASE || pathname.startsWith(`${WORKSPACES_BASE}/`))) {
       isWorkspaces = true
       ws = classifyWorkspaces(pathname)
     }
-    if (!exact && !isWorkspaces) {
+    if (!exact && pathname.startsWith(`${SESSION_BASE}/`)) {
+      isSession = true
+      sc = classifySession(pathname)
+    }
+    if (!exact && !isWorkspaces && !isSession) {
       fail('GW-E-604', 404)
       return
     }
@@ -202,22 +210,30 @@ export function createBridge(deps: BridgeDeps): Bridge {
       fail('GW-E-612', 404)
       return
     }
+    if (isSession && !sc) {
+      fail('GW-E-604', 404)
+      return
+    }
     const allowed: Method[] = exact
       ? (Object.keys(exact.methods) as Method[])
-      : (ws as WorkspaceClass).allowed
+      : isWorkspaces
+        ? (ws as WorkspaceClass).allowed
+        : (sc as SessionClass).allowed
     if (!allowed.includes(methodRaw)) {
       fail('GW-E-603', 405, allowHeader(allowed))
       return
     }
     const endpoint: EndpointDef | undefined = exact ? exact.methods[methodRaw] : undefined
-    // 工作空间前缀路由按方法区分：PUT/DELETE 是写操作（同源 + 限流），GET 只读
+    // 工作空间/会话前缀路由按方法区分：PUT/DELETE 是写操作（同源 + 限流），GET 只读
     const write = exact
       ? endpoint?.write === true
-      : ws
+      : isWorkspaces && ws
         ? ws.kind === 'suggestion' ||
           ws.kind === 'preview' ||
           (ws.kind === 'detail' && methodRaw !== 'GET')
-        : false
+        : sc
+          ? sc.write
+          : false
     if (!isSameOrigin(req, write)) {
       fail('GW-E-606', 403)
       return
@@ -263,6 +279,17 @@ export function createBridge(deps: BridgeDeps): Bridge {
         const parsed = await readJsonBody(req, cfg.maxBodyBytes, false)
         if (!parsed.ok) throw new BridgeError(parsed.code, httpStatusOfCode(parsed.code, 400))
         body = parsed.value
+      }
+      if (sc) {
+        return handleSession(sc, {
+          req,
+          url,
+          service: service as GatewayServiceFace,
+          cfg,
+          body,
+          mode: methodRaw,
+          ...(deps.persistence ? { persistence: deps.persistence } : {}),
+        })
       }
       if (ws) {
         return handleWorkspaces(ws, {

@@ -27,6 +27,7 @@ export {
   handleWorkspaces,
   type WorkspaceClass,
 } from './route-workspaces.js'
+export { classifySession, handleSession, type SessionClass } from './route-sessions.js'
 
 export function buildExactGroups(): ExactGroup[] {
   const p = (tail: string): string => `${API_BASE}${tail}`
