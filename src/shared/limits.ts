@@ -101,6 +101,7 @@ export function effectiveSessionDeniedLimit(poolSize: number): number {
 /** v1.38：会话级最小工具集覆盖的最终护栏与分页上限（服务端校验/存储与客户端共用）。 */
 export const SESSION_OVERRIDE_MAX_ADDED = 512
 export const SESSION_OVERRIDE_MAX_REMOVED = 512
+export const SESSION_OVERRIDE_MAX_TOTAL = 1024
 export const SESSION_OVERRIDE_MAX_ENTRIES = 512
 export const SESSION_TOOL_DETAIL_MAX = 2048
 export const WORKSPACE_SESSIONS_PAGE_DEFAULT = 20

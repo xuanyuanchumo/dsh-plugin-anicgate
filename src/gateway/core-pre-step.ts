@@ -2,6 +2,7 @@
 import { isOpenAdmission } from '../config.js'
 import type { SessionState, StepContext } from '../model/types.js'
 import { decideStep } from '../policy/decide.js'
+import { sessionRefOf } from '../shared/session-ref.js'
 import { type ResolvedWorkspace } from '../workspace/manager.js'
 import { mergeDeferredWorkspaceView } from '../workspace/view.js'
 import type { WorkspaceView } from '../workspace/types.js'
@@ -184,6 +185,8 @@ export abstract class GatewayCorePreStep extends GatewayCorePreset {
           .filter((s) => s.length >= 2)
           .slice(-4)
       : []
+    const ref = sessionRefOf(entry.agentId)
+    const sessionToolset = ref ? this.sessionOverrideOf(ref) : null
     const ctx: StepContext = {
       stepKey,
       messages: texts,
@@ -194,6 +197,7 @@ export abstract class GatewayCorePreStep extends GatewayCorePreset {
       workspaceSwitched: !firstStep && switched,
       presetUniverse: this.sessionUniverseFor(entry),
       presetTools: this.presetToolsetFor(entry),
+      sessionToolset,
     }
     const t0 = performance.now()
     const decision = decideStep({ state: prepared, pool, texts, cfg: this.cfg, ctx })

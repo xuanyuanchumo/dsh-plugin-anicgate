@@ -18,11 +18,17 @@
 - **运维面板**：七标签（Overview / Workspaces / Pool / Session / Audit / Diagnostics / Config，v1.28 新增诊断页），支持策略矩阵、预览、乐观锁保存（`If-Match`）、审计与只读解释；面板失败仅丢 UI，不影响网关策略。`.tg-root` 为独立纵向滚动容器（适配宿主固定视口高度，长内容不被裁切）；工具池/审计统一客户端分页（默认 20 条/页，可选 20/50/100，页码窗口 + 首末页 + 摘要，搜索/筛选/改页大小自动回第 1 页）；表格最小宽度 720px，窄屏在容器内横向滚动且可聚焦，长详情换行并保留 `title` 全文；总览五卡片快捷入口、工具池↔审计按工具预筛选、会话/工作空间互跳与无会话一键绑定。样式经宿主 `ModuleLoader meta.stylesheets` 安装并只使用官方语义 token（明暗主题自适应、0.5px 中性描边、hover 媒体守卫、减动效与移动端触控尺寸）；语言切换即时重渲染；插件管理页展示 `locale/en.json`、`locale/zh.json` 与 36×36 透明底 `icon.svg`。
 - **安全边界**：HTTP 桥仅本机回环 + 同源 + 桌面标记校验（加密 socket 默认端口感知与严格 JSON Content-Type）；写路由令牌桶限流；请求体上限、超时、统一错误码信封与可选字段路径 `errors`；`bridge.enabled=false` 热禁用即时 503；工作空间存储默认 4 MiB / 256 档案（按池规模动态放宽列表上限并保留 4096 项安全护栏）、状态文件 8 MiB + 校验和 + `.bak`、`lstat` 拒绝符号链接与非普通文件、POSIX `0700/0600` 权限；GET 304 在途缓存失效时无条件重取（v1.11）；词表超量/非法键/控制字符拒绝（v1.12）；配置/工作空间热更新保留有效视图、`frozenView` 延迟放宽与每步重算超预算（v1.13）；隐藏调用统一返回结构化 `ToolErrorInfo`（`name=GatewayHiddenToolError` + `code`），宿主事件监听器全量防抛（v1.14）。
 
+## v1.39 会话级最小工具集自定义配置与持久化摘要
+
+v1.39（`feature/v1.39-session-toolset`，`API_VERSION=1.39.0`）在继承会话预设官方工具集默认之上闭环逐会话自定义：独立 `session-toolsets.json` 持久化 delta（校验和/备份回退/原子写/512 键 LRU）、`If-Match` 乐观锁 `PUT /session/:ref/toolset`、步进决策热生效与在途会话即时剔除、工作空间「会话与最小工具集」编辑器及中英文文案。工作空间 `scope/denied` 恒为硬上界且内部入口不可移除，默认 `mode=inherit` 零行为漂移。
+
+- **测试与文档**：新增 `test/v139.test.ts` 5 条，全量 50 测试文件 370 条；新增文档 35 号，文档集 44 篇（网关端 00～35），版本统一 `1.39.0`。
+
 ## v1.38 会话身份、宿主工作空间 v3 同步与最小工具集求解摘要
 
 v1.38（`feature/v1.38-session-identity`，`API_VERSION=1.38.0`）补齐稳定不透明会话引用 `sessionRef`（`sr_<sha256 前 16 hex>`，不暴露原始 sessionId/cwd/标题/路径）、宿主工作空间 v3 主目录解析（`defaultEnvironmentId` + `workspaceRegistry.environments.mainDirectory()`，兼容旧 `path`）与 `getSessionHeaders()` 有序成员过滤（排除 `subagent`/`side`）；工作空间会话成员改为宿主成员 + 仅观测并集，运行期观察/释放/自动拉取统一使用稳定 `agentId`；新增最小工具集求解器（继承默认 `resolveBase` + 工作空间 `scope/denied` 硬上界 + 内部工具保护 + 冲突码），以及只读路由 `GET /workspaces/:idx/sessions`（分页）与 `GET /session/:ref`（会话详情，v1.38 恒为继承默认）；`GatewayStatus` 会话摘要增加可选 `sessionRef`。
 
-- **测试与文档**：新增 `test/v138.test.ts` 9 条，全量 49 测试文件 365 条；新增文档 34 号，文档集 43 篇（网关端 00～34），版本统一 `1.38.0`。
+- **测试与文档**：新增 `test/v138.test.ts` 9 条，全量 50 测试文件 370 条；新增文档 34 号，文档集 44 篇（网关端 00～35），版本统一 `1.38.0`。
 
 ## v1.37 第七批测试/脚本大文件治理与脚本宿主夹具复用摘要
 
@@ -288,7 +294,7 @@ v1.13（`feature/DSH-23-audit-v113`）在保持 `engines.dsh` 无上界与协议
 
 导出面（仅官方标准键）：
 
-```jsonc
+`jsonc
 {
   ".": { "types": "./lib/index.d.ts", "default": "./lib/index.js" },
   "./types": { "types": "./lib/contracts.d.ts", "default": "./lib/contracts.js" },
@@ -297,19 +303,22 @@ v1.13（`feature/DSH-23-audit-v113`）在保持 `engines.dsh` 无上界与协议
   "./icon": "./icon.svg",
   "./package.json": "./package.json",
 }
-```
+`
 
 ## 安装（DSH 桌面端）
 
 尚未发布到 npm 时，可从 GitHub 分支安装：
 
-```bash
+``bash
+
 # 单包（v1.16 分支；合入 main 后可省略 #branch）
+
 dsh plugin --profile desktop add github:xuanyuanchumo/dsh-plugin-anicgate#feature/DSH-26-config-persistence-and-release-maturity
 
 # 本地开发（link 安装，参数为仓库根路径）
+
 dsh plugin --profile desktop add link:<仓库根路径>
-```
+``
 
 > 安装后重启 DSH 桌面端即可在侧栏看到「工具网关」入口。单包同时声明 `dsh.bundle.patch` 与 `dsh.client`，一条命令完成 profile layer 安装；数据目录为 `<DSH_HOME 或 ~/.dsh>/tool-gateway`。
 
@@ -317,21 +326,22 @@ dsh plugin --profile desktop add link:<仓库根路径>
 
 根 `cordis.patch.yml` 为单层单条，桥配置嵌套在 `config.bridge`：
 
-```yaml
+``yaml
+
 - insert:
-    - id: dsh-plugin-anicgate
-      name: dsh-plugin-anicgate
-      config:
-        enabled: true
-        mode: scope-restrict
-        unmanagedPolicy: progressive
-        discoveryToolEnabled: true
-        autoBaseEnabled: true
-        bridge:
-          enabled: true
-          maxBodyBytes: 262144
-          timeoutMs: 60000
-```
+  - id: dsh-plugin-anicgate
+    name: dsh-plugin-anicgate
+    config:
+    enabled: true
+    mode: scope-restrict
+    unmanagedPolicy: progressive
+    discoveryToolEnabled: true
+    autoBaseEnabled: true
+    bridge:
+    enabled: true
+    maxBodyBytes: 262144
+    timeoutMs: 60000
+    ``
 
 - profile 或后层 patch 对同一 `id` 的 `config` 是**整块替换**（非深合并）；运行时修改建议走面板 `PUT /config`（带 `If-Match` 乐观锁）。v1.16 起保存成功后经宿主官方可选 `ctx.configEditor.edit()` 持久化到 profile patch 并触发热重载，重启后仍生效；旧宿主无该能力时回退仅运行时热更新，面板会显示“仅本次运行生效”提示。
 - `bridge` 支持 7 个字段：`enabled`、`maxBodyBytes`、`timeoutMs`、`writeRatePerSec`、`writeRateBurst`、`readRatePerSec`、`readRateBurst`；缺省按默认值补齐，非法值拒绝保存。
@@ -340,12 +350,12 @@ dsh plugin --profile desktop add link:<仓库根路径>
 
 ## 开发与验证
 
-```bash
+`bash
 pnpm install
 pnpm run gate            # check → compat:check → selfcheck → typecheck → test:coverage → build → pack:check → docs:check → release:check
 pnpm run e2e:sandbox     # 真实 DSH 宿主 + 临时 DSH_HOME 沙箱 E2E（35 项，含 progressive 默认/配置持久化/热重载）
 pnpm run verify:real     # 真机集成验证（34 项；不触碰真实 ~/.dsh 工作空间数据）
-```
+`
 
 技术栈：TypeScript 7 + Vite+（`vp` 1.9，内置 Vite 8.4 / Vitest 5.1.2 / Oxlint / Oxfmt）+ React 19（宿主注入，不打包）+ 单包工程（无 workspace）。需要 Node ≥ 24.11.0、pnpm 11.x。
 

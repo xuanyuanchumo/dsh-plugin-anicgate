@@ -1,5 +1,5 @@
 /** v1.36：网关核心分层（从 gateway/core.ts 按领域拆分）：核心状态、构造与持久化/初始化生命周期。 */
-import type { BlockCode, DiagnosticsError } from '../contracts.js'
+import type { BlockCode, DiagnosticsError, SessionToolsetOverrideView } from '../contracts.js'
 import { API_VERSION } from '../contracts.js'
 import { normalizeConfig, type Config } from '../config.js'
 import type { HostCapabilities, HostAdapter } from '../host/adapter.js'
@@ -14,6 +14,7 @@ import { redactText } from '../shared/redact.js'
 import type { Decision, PoolSnapshot, SessionState } from '../model/types.js'
 import { PoolRegistry, type HostToolDef } from '../pool/pool.js'
 import { SessionStore, type SessionEntry } from '../session/session.js'
+import { SessionToolsetStore } from '../session/toolset-store.js'
 import { StateStore, isValidSessionSnapshot, sessionToSnapshot } from '../storage/state-store.js'
 import { WorkspaceManager } from '../workspace/manager.js'
 import type { WorkspaceView } from '../workspace/types.js'
@@ -81,6 +82,8 @@ export abstract class GatewayCoreBase {
   readonly pool: PoolRegistry
   readonly sessions: SessionStore
   readonly workspace: WorkspaceManager
+  /** v1.39：会话级最小工具集覆盖存储（session-toolsets.json）。 */
+  protected readonly sessionToolsets = new SessionToolsetStore()
   protected readonly adapter: HostAdapter
   protected readonly now: () => number
   protected readonly toolsSource?: () => HostToolDef[]
@@ -217,11 +220,27 @@ export abstract class GatewayCoreBase {
     this.toolsSource = opts.toolsSource
   }
 
+  /** v1.39：从独立覆盖存储读取会话 delta（不存在时返回继承默认 revision 0）。 */
+  protected sessionOverrideOf(ref: string): SessionToolsetOverrideView {
+    const e = this.sessionToolsets.view(ref)
+    return { mode: e.mode, revision: e.revision, added: e.added, removed: e.removed }
+  }
+
   init(): Promise<void> {
     if (!this.inited) {
       this.inited = (async () => {
         await this.initPersistence()
         await this.workspace.init()
+        try {
+          await this.sessionToolsets.load(this.workspace.dataDir())
+        } catch (err: unknown) {
+          this.recordError('session_toolset_store', err)
+          this.log.warn(
+            'session_toolset_store_failed',
+            { error: redactText(err, 80) },
+            { throttleKey: 'session_toolset_store' },
+          )
+        }
       })().catch((err: unknown) => {
         this.metrics.inc('workspace_init_failed_total')
         this.recordError('workspace_init', err)

@@ -7,13 +7,14 @@ import type {
   SessionRuntimeState,
   SessionRuntimeView,
   SessionToolsetDetail,
-  SessionToolsetOverrideView,
+  SessionToolsetResult,
   WorkspaceSessionList,
   WorkspaceSessionSummary,
 } from '../contracts.js'
 import { sessionRefOf } from '../shared/session-ref.js'
 import { WORKSPACE_SESSIONS_PAGE_DEFAULT, WORKSPACE_SESSIONS_PAGE_MAX } from '../shared/limits.js'
 import type { SessionEntry } from '../session/session.js'
+import { normalizeSessionToolsetPatch } from '../session/toolset-store.js'
 import { solveInheritedToolset, solveSessionToolset } from '../session/toolset-solver.js'
 import { composeWorkspaceView } from '../workspace/view.js'
 import type {
@@ -38,11 +39,6 @@ interface SessionContext {
 }
 
 export abstract class GatewayCoreSession extends GatewayCoreService {
-  /** v1.38：会话覆盖来源（v1.38 默认继承；v1.39 接入持久化覆盖存储）。 */
-  protected sessionOverrideOf(_ref: string): SessionToolsetOverrideView {
-    return { mode: 'inherit', revision: 0, added: [], removed: [] }
-  }
-
   protected runtimeStateOf(entry: SessionEntry): SessionRuntimeState {
     if (this.agentRefs.has(entry.agentId)) return 'live'
     return entry.runtime.restoredFromDisk ? 'restored' : 'snapshot'
@@ -260,5 +256,43 @@ export abstract class GatewayCoreSession extends GatewayCoreService {
       tools: solution.tools,
       revision: override.revision,
     }
+  }
+
+  /** v1.39：PUT /session/:ref/toolset —— 校验 If-Match、持久化 delta、审计并触发在途会话下一步重算。 */
+  async putSessionToolset(
+    ref: string,
+    patch: { mode: 'inherit' | 'custom'; added?: readonly string[]; removed?: readonly string[] },
+    opts: { ifMatch: number },
+  ): Promise<SessionToolsetResult> {
+    const ctx = this.resolveSessionContext(ref)
+    if (!ctx) return { ok: false, code: 'GW-E-504' }
+    const normalized = normalizeSessionToolsetPatch(patch)
+    if (!normalized) return { ok: false, code: 'GW-E-614' }
+    const before = this.sessionOverrideOf(ref)
+    const res = await this.sessionToolsets.put(ref, normalized, opts.ifMatch, this.now())
+    if (!res.ok) return res
+    const nextAdded = new Set(normalized.added ?? [])
+    for (const entry of this.sessions.list()) {
+      if (sessionRefOf(entry.agentId) !== ref) continue
+      entry.state.needBaseResolve = true
+      // 取消添加的工具立即退出 activeSet；恢复继承的移除项由下一步 needBaseResolve 重新并入 base。
+      for (const tool of before.added) {
+        if (!nextAdded.has(tool)) entry.state.activeSet.delete(tool)
+      }
+      for (const tool of normalized.removed ?? []) entry.state.activeSet.delete(tool)
+    }
+    this.auditLog.push({
+      kind: 'session_toolset_changed',
+      actor: 'user',
+      workspace: ctx.workspaceIndex ?? undefined,
+      detail: {
+        mode: normalized.mode,
+        added: normalized.added?.length ?? 0,
+        removed: normalized.removed?.length ?? 0,
+        revision: res.entry.revision,
+      },
+    })
+    const detail = this.getSessionToolset(ref)
+    return detail ? { ok: true, detail } : { ok: false, code: 'GW-E-504' }
   }
 }
