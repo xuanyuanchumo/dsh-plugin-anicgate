@@ -224,6 +224,11 @@ export function workspacePath(idx: string): string {
   return `${API.workspaces}/${encodeURIComponent(idx)}`
 }
 
+/** v1.38：不透明会话引用路径（sr_<16hex>，不携带原始会话 ID）。 */
+export function sessionPath(ref: string): string {
+  return `/api/tool-gateway/session/${encodeURIComponent(ref)}`
+}
+
 export function errorText(err: unknown): {
   code: string
   status: number

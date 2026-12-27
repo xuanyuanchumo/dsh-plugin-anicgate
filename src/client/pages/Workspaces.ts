@@ -35,6 +35,7 @@ import {
 } from './workspaces/model.js'
 import { createWorkspaceActions, type WorkspaceGroup } from './workspaces/actions.js'
 import { renderWorkspaceEditor } from './workspaces/editor.js'
+import { SessionToolsetsPanel } from './workspaces/session-toolsets.js'
 
 function WorkspacesPageImpl(props: {
   refreshKey: number
@@ -447,6 +448,13 @@ function WorkspacesPageImpl(props: {
       ? h('div', { className: 'tg-banner', role: 'status' }, t(`gateway.wsDegraded.${degraded}`))
       : null,
     editor as never,
+    selected !== ''
+      ? (h(SessionToolsetsPanel, {
+          workspaceIndex: selected,
+          refreshKey: props.refreshKey + localKey,
+          notify: props.notify,
+        }) as never)
+      : null,
     pendingSwitch !== null
       ? h(ConfirmModal, {
           message: t('gateway.ws.switch.confirm'),

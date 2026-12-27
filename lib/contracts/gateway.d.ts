@@ -25,7 +25,7 @@ export interface ToolExplain {
     nextStepHint: string;
 }
 export type AdapterMode = 'scope-restrict' | 'dispatch-proxy' | 'observe-only';
-export type ReasonType = 'session_init' | 'base_union' | 'base_restore' | 'auto_unlock' | 'feedback_unlock' | 'manual_unlock' | 'manual_deny' | 'manual_undeny' | 'suspended_unavailable' | 'tool_unregistered' | 'mode_switched' | 'restore' | 'session_evicted' | 'workspace_seed' | 'workspace_reconcile' | 'workspace_switch' | 'unmanaged_reconcile' | 'preset_reconcile';
+export type ReasonType = 'session_init' | 'base_union' | 'base_restore' | 'auto_unlock' | 'feedback_unlock' | 'manual_unlock' | 'manual_deny' | 'manual_undeny' | 'suspended_unavailable' | 'tool_unregistered' | 'mode_switched' | 'restore' | 'session_evicted' | 'workspace_seed' | 'workspace_reconcile' | 'workspace_switch' | 'unmanaged_reconcile' | 'preset_reconcile' | 'session_override';
 export interface Reason {
     type: ReasonType;
     tool?: string;

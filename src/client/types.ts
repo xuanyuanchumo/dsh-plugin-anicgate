@@ -1,5 +1,6 @@
 /** 浏览器面板使用的 DTO（与 docs/网关端规范/04 契约保持一致；字段只增不减）。 */
 
+export * from './types-session.js'
 export type AdapterMode = 'scope-restrict' | 'dispatch-proxy' | 'observe-only'
 export type UnmanagedPolicy = 'progressive' | 'pass-through' | 'deny'
 export type WorkspaceMode = 'inherit' | 'custom'
@@ -51,6 +52,8 @@ export interface ReasonItem {
 
 export interface SessionSummary {
   index: string
+  /** v1.38：稳定不透明会话引用（sr_<16hex>）。 */
+  sessionRef?: string
   startedAt: number
   steps: number
   activeCount: number
@@ -59,6 +62,7 @@ export interface SessionSummary {
 
 export interface SessionView {
   index: string
+  sessionRef?: string
   baseSet: string[]
   pinnedSnapshot?: string[]
   activeSet: string[]

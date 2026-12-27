@@ -1,5 +1,5 @@
 /** v1.36：网关核心分层（从 gateway/core.ts 按领域拆分）：核心状态、构造与持久化/初始化生命周期。 */
-import type { BlockCode, DiagnosticsError } from '../contracts.js';
+import type { BlockCode, DiagnosticsError, SessionToolsetOverrideView } from '../contracts.js';
 import { type Config } from '../config.js';
 import type { HostCapabilities, HostAdapter } from '../host/adapter.js';
 import type { EventSubscribe } from '../host/adapter.js';
@@ -11,6 +11,7 @@ import { GatewayLogger } from '../shared/logger.js';
 import type { Decision, PoolSnapshot, SessionState } from '../model/types.js';
 import { PoolRegistry, type HostToolDef } from '../pool/pool.js';
 import { SessionStore, type SessionEntry } from '../session/session.js';
+import { SessionToolsetStore } from '../session/toolset-store.js';
 import { StateStore } from '../storage/state-store.js';
 import { WorkspaceManager } from '../workspace/manager.js';
 import type { WorkspaceView } from '../workspace/types.js';
@@ -49,7 +50,7 @@ export declare abstract class GatewayCoreBase {
         profile: unknown;
         tighten: boolean;
     }): void;
-    readonly apiVersion = "1.38.0";
+    readonly apiVersion = "1.39.0";
     protected cfg: Config;
     readonly auditLog: AuditLog;
     readonly metrics: Metrics;
@@ -61,6 +62,8 @@ export declare abstract class GatewayCoreBase {
     readonly pool: PoolRegistry;
     readonly sessions: SessionStore;
     readonly workspace: WorkspaceManager;
+    /** v1.39：会话级最小工具集覆盖存储（session-toolsets.json）。 */
+    protected readonly sessionToolsets: SessionToolsetStore;
     protected readonly adapter: HostAdapter;
     protected readonly now: () => number;
     protected readonly toolsSource?: () => HostToolDef[];
@@ -104,6 +107,8 @@ export declare abstract class GatewayCoreBase {
     protected readonly disposeBudgetMs: number;
     protected poolCacheTimer: ReturnType<typeof setTimeout> | null;
     constructor(opts?: GatewayCoreOptions);
+    /** v1.39：从独立覆盖存储读取会话 delta（不存在时返回继承默认 revision 0）。 */
+    protected sessionOverrideOf(ref: string): SessionToolsetOverrideView;
     init(): Promise<void>;
     /**
      * v1.28：持久化加载入口（幂等，不抛错）。

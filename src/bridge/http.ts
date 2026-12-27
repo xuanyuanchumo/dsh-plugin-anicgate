@@ -45,6 +45,9 @@ export const ERROR_MESSAGES: Record<string, string> = {
   'GW-E-610': 'Workspace policy patch is invalid',
   'GW-E-611': 'Workspace store is degraded',
   'GW-E-612': 'Workspace index not found',
+  'GW-E-613': 'Session toolset revision conflict',
+  'GW-E-614': 'Session toolset patch is invalid',
+  'GW-E-615': 'Session toolset store is degraded',
 }
 
 export function fixedMessage(code: string): string {
@@ -79,6 +82,9 @@ const STATUS_BY_CODE: Record<string, number> = {
   'GW-E-610': 400,
   'GW-E-611': 503,
   'GW-E-612': 404,
+  'GW-E-613': 409,
+  'GW-E-614': 400,
+  'GW-E-615': 503,
 }
 
 export function httpStatusOfCode(code: string | undefined, fallback = 400): number {

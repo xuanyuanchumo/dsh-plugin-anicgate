@@ -13,6 +13,7 @@ import type {
   HostWorkspaceSyncInfo,
   PoolPluginsEnvelope,
   SessionToolsetDetail,
+  SessionToolsetResult,
   WorkspaceSessionList,
 } from '../contracts.js'
 
@@ -142,6 +143,12 @@ export interface GatewayServiceFace {
   ): WorkspaceSessionList | null
   /** v1.38：会话最小工具集只读详情（缺失时 GET /session/:ref 返回 503）。 */
   getSessionToolset?(ref: string): SessionToolsetDetail | null
+  /** v1.39：写入会话级最小工具集 delta（缺失时 PUT /session/:ref/toolset 返回 503）。 */
+  putSessionToolset?(
+    ref: string,
+    patch: { mode: 'inherit' | 'custom'; added?: readonly string[]; removed?: readonly string[] },
+    opts: { ifMatch: number },
+  ): Promise<SessionToolsetResult> | SessionToolsetResult
   agentIdOfSessionIndex?(index: string): string | null
   poolEntries?(agentId?: string): PoolEntryLike[]
   /** v1.19：工具池动态插件目录（缺失时 GET /pool/plugins 返回 503 GW-E-604）。 */

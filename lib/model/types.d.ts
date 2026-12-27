@@ -163,6 +163,12 @@ export interface StepContext {
     workspaceSwitched?: boolean;
     /** v1.22：会话 Preset 真实可见工具集合（null/undefined 表示不做预设过滤）。 */
     presetUniverse?: ReadonlySet<string> | null;
+    /** v1.39：会话级最小工具集覆盖 delta（inherit/空 delta 与 v1.38 行为一致）。 */
+    sessionToolset?: {
+        mode: 'inherit' | 'custom';
+        added: readonly string[];
+        removed: readonly string[];
+    } | null;
     /** v1.29：会话 Agent Preset 包含的官方工具集（open 准入下作为最小常驻集，其余工具保持动态方案）。 */
     presetTools?: readonly string[] | null;
 }

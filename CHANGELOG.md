@@ -2,6 +2,30 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.39.0] - 2026-12-27
+
+v1.39 会话级最小工具集自定义配置与持久化闭环（`feature/v1.39-session-toolset`）：在继承会话预设官方工具集之上支持逐会话增量自定义，独立存储、乐观锁 PUT、步进决策热生效与工作空间编辑器闭环。
+
+### Added
+
+- 新增独立会话覆盖存储 `src/session/toolset-store.ts`（`session-toolsets.json`/`.bak`、校验和、原子写、512 键 LRU、规范化护栏与降级回退）与 `src/policy/session-override.ts`（decideStep delta 应用纯函数）。
+- 新增 `PUT /api/tool-gateway/session/:ref/toolset`（`If-Match` 乐观锁、跨源/写限流/严格 JSON、冲突 409 `GW-E-613`、非法补丁 400 `GW-E-614`、存储降级 503 `GW-E-615`）；写入后标记在途会话重新求解并即时剔除被移除工具，审计 `session_toolset_changed`。
+- 工作空间页面新增「会话与最小工具集」面板与共享 `useSessionToolsetEditor` 状态机（继承/自定义切换、工具勾选、冲突与生效摘要、409 自动重载），中英文文案同步；新增 `test/v139.test.ts` 5 条与文档 35 号。
+
+### Changed
+
+- `StepContext` 增加 `sessionToolset`，`ReasonType` 增加 `session_override`，`decideStep` 在 `needResolve` 时应用会话 delta，并对账移除 `Removed` 项；默认 `mode=inherit`/空 delta 与 v1.38 行为一致。
+- 会话 delta 语义：`added` 仅允许预设可见域内且可用、非工作空间 `denied` 且位于工作空间 `allowed` 的非内部工具；`removed` 可移除继承默认或工作空间常驻的非内部工具，内部入口恒不可移除；工作空间 `scope/denied` 恒为硬上界。
+- 版本统一 `1.39.0`；全量 50 测试文件 370 用例；文档集 44 篇（网关端 00～35），manifest `setVersion=1.39`。
+
+### Fixed
+
+- 清理 `src/gateway/core-session.ts` 未使用的 `SessionToolsetOverrideView` 类型导入，规范化会话面板刷新状态，避免过期回调覆盖新草稿。
+
+### Security
+
+- 会话覆盖持久化、HTTP 响应、日志与审计均不含原始 sessionId/cwd/标题/路径；写接口强制同源/Origin 校验、`If-Match` 必填、负载规范化与长度/数量/文件大小上限，符号链接/非普通文件拒绝加载，损坏主文件回退备份或安全重置，写失败回滚内存并返回统一错误码。
+
 ## [1.38.0] - 2026-12-27
 
 v1.38 会话身份、宿主工作空间 v3 同步与最小工具集求解器基线（`feature/v1.38-session-identity`）：补齐稳定不透明会话引用、宿主工作空间 v3 读取、会话成员投影与只读会话路由，为 v1.39 逐会话最小工具集配置与 v1.40 会话栏入口/独立抽屉奠定身份基座。

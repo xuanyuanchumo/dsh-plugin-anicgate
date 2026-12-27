@@ -13,6 +13,7 @@ import type {
 import type { WorkspaceView } from '../workspace/types.js'
 import { cmpStr, dedupe, diffSet, sameStringSet } from '../util/text.js'
 import { resolveBase } from './base.js'
+import { applyOverrideToBase, sessionOverrideInfo } from './session-override.js'
 import { computeEffectiveBudget } from './budget.js'
 import { scoreCandidates } from './keywords.js'
 import { isGovernedUnmanaged, isManualOnly } from '../pool/derive.js'
@@ -86,7 +87,8 @@ export function decideStep(input: DecideInput): Decision {
   }
   const denied = new Set(userDenied)
   if (view) for (const d of view.denied) denied.add(d)
-  const pinned = dedupe(state.pinnedSnapshot)
+  const overrideInfo = sessionOverrideInfo(ctx.sessionToolset, internal)
+  const pinned = dedupe(state.pinnedSnapshot).filter((n) => !overrideInfo?.removed.has(n))
 
   // [1] base resolve (session_init / needBaseResolve / pool.version 变化)
   let baseSet = state.baseSet
@@ -98,8 +100,23 @@ export function decideStep(input: DecideInput): Decision {
       excluded: deactivated,
       presetTools: ctx.presetTools ?? null,
     })
-    const changedBase = !sameStringSet(new Set(state.baseSet), new Set(r.baseSet))
-    baseSet = r.baseSet
+    const changedBase = !sameStringSet(
+      new Set(state.baseSet),
+      new Set(
+        overrideInfo
+          ? applyOverrideToBase(r.baseSet, overrideInfo, {
+              pool,
+              universe,
+              denied,
+              allowed,
+              internal,
+            })
+          : r.baseSet,
+      ),
+    )
+    baseSet = overrideInfo
+      ? applyOverrideToBase(r.baseSet, overrideInfo, { pool, universe, denied, allowed, internal })
+      : r.baseSet
     if (state.steps === 0) reasons.push({ type: 'session_init' })
     else if (changedBase) reasons.push({ type: 'base_union' })
     if (changedBase) structuralChanged = true
@@ -193,6 +210,12 @@ export function decideStep(input: DecideInput): Decision {
       active.delete(n)
       structuralChanged = true
       reasons.push({ type: 'manual_deny', tool: n })
+      continue
+    }
+    if (overrideInfo?.removed.has(n)) {
+      active.delete(n)
+      structuralChanged = true
+      reasons.push({ type: 'session_override', tool: n })
       continue
     }
     if (view?.denied.has(n)) {

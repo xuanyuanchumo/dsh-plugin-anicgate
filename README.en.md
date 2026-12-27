@@ -6,6 +6,12 @@
 
 [中文 README](./README.md) · [Documentation set](./docs/README.md) · [Changelog](./CHANGELOG.md)
 
+## v1.39 per-session minimal toolset customization and persistence
+
+v1.39 (`feature/v1.39-session-toolset`, `API_VERSION=1.39.0`) closes the per-session customization loop on top of the inherited preset official toolset: an independent `session-toolsets.json` delta store (checksum, backup fallback, atomic writes, 512-key LRU), `If-Match` optimistic-lock `PUT /session/:ref/toolset`, hot re-evaluation in step decisions with immediate removal for live sessions, and a workspace "Sessions & minimal toolset" editor with zh/en copy. Workspace `scope/denied` stays a hard upper bound and internal entries cannot be removed; `mode=inherit` causes zero behavioral drift.
+
+- **Tests & docs**: 5 new tests in `test/v139.test.ts` (50 files / 370 cases total); new doc 35, 44 docs total (gateway 00–35), version `1.39.0`.
+
 ## v1.38 session identity, host workspace v3 sync and minimal-toolset solver
 
 v1.38 (`feature/v1.38-session-identity`, `API_VERSION=1.38.0`) introduces an opaque stable `sessionRef` (`sr_<first 16 hex of sha256>`; raw sessionId/cwd/title/path never exposed) and upgrades host workspace sync to the v3 entity (`defaultEnvironmentId` resolved through `workspaceRegistry.environments.mainDirectory()`, legacy `path` fallback, ordered `getSessionHeaders()` members filtering `subagent`/`side`). Workspace members now merge host-ordered sessions with gateway-observed sessions, and runtime observation/release/auto-pull all use the stable `agentId` instead of temporary `sN`. A pure minimal-toolset solver covers inherited defaults (`resolveBase`), workspace `scope`/`denied` hard upper bounds, internal-tool protection and explicit conflict codes. New read-only routes: `GET /api/tool-gateway/workspaces/:idx/sessions` (paginated members) and `GET /api/tool-gateway/session/:ref` (inherited-default detail; custom overrides land in v1.39). `GatewayStatus` session entries add optional `sessionRef`. New `test/v138.test.ts` (9 tests); total 49 test files / 365 tests; new doc 34, 43 docs synced to v1.38.
@@ -110,13 +116,16 @@ The Pool page (`Pool.ts`, 854→474 lines) is split along domain boundaries: pur
 
 ## Installation (DSH Desktop)
 
-```bash
+``bash
+
 # From GitHub main
+
 dsh plugin --profile desktop add github:xuanyuanchumo/dsh-plugin-anicgate
 
 # Local development (link to repository root)
+
 dsh plugin --profile desktop add link:<repo-root>
-```
+``
 
 Restart DSH Desktop after installation; a **工具网关 / Tool Gateway** entry appears in the sidebar. Data is stored under `<DSH_HOME or ~/.dsh>/tool-gateway`.
 
@@ -130,13 +139,13 @@ The root `cordis.patch.yml` row has one plugin row with nested `config.bridge`. 
 
 ## Development & Verification
 
-```bash
+`bash
 pnpm install
 pnpm run gate            # check → compat:check → selfcheck → typecheck → test:coverage → build → pack:check → docs:check → release:check
 pnpm run e2e:sandbox     # real DSH host + isolated temp DSH_HOME sandbox E2E (35 checks)
 pnpm run verify:real     # real-machine integration (34 checks, isolated profile; never touches ~/.dsh data)
 pnpm run eval:ab -- --sets=minimal,realistic --arms=baseline,progressive,pass-through --runs=3 --out=.tmp/eval-v121-final3
-```
+`
 
 v1.21 baseline: 18 test files / 225 tests, coverage Stmts 90.66% / Branch 83.91% / Funcs 92.75% / Lines 94.39%, `gate` green (130 formatted files, 85 lint files 0 warnings, 26 docs 0 warnings, 51 closure files with recomputed `SHA256SUMS`), sandbox E2E 35/35 (`policy=progressive baseTokens=1296 saved=11103`), real-host integration 34/34 (`1.21.0/1.21.0`, `baseTokens=1119 saved=11342`, pool 38, `self.version=1.21.0 tools=2`), install A/B evaluation 156/156 checks, `client.js` 299.3 KB (≤ 320 KB), 26 docs synced to v1.21. v1.20 baseline retained for reference: 17 test files / 220 tests, coverage Stmts 90.76% / Branch 84.34% / Funcs 92.41% / Lines 94.37%, isolated real-host UI probe 13/13, 25 docs synced to v1.20.
 

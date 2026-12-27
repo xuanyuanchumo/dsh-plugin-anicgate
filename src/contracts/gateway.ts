@@ -53,6 +53,7 @@ export type ReasonType =
   | 'workspace_switch'
   | 'unmanaged_reconcile'
   | 'preset_reconcile'
+  | 'session_override'
 
 export interface Reason {
   type: ReasonType
