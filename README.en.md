@@ -2,9 +2,15 @@
 
 > Single-package DeepSeek Harness (DSH) plugin: workspace-scoped minimal tool sets, progressive disclosure, dynamic filtering and cache-first visibility control, with a bundled React operations panel and host-side HTTP bridge.
 >
-> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.38 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
+> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.40 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
 
 [中文 README](./README.md) · [Documentation set](./docs/README.md) · [Changelog](./CHANGELOG.md)
+
+## v1.40 session header entry, current-session drawer and session panel section
+
+v1.40 (`feature/v1.40-session-drawer`, `API_VERSION=1.40.0`) adds the `tool-gateway` entry to the conversation session header utilities following the official DSH 0.3 client slot contracts: clicking opens an independent drawer for the current session only (portal to `document.body`, focus trap, Escape close, focus restore) without switching the main panel; the drawer reuses the shared minimal-toolset editor with workspace, preset and runtime summary. It also adds a `conversation.session.panel.section` section (returns null to hide the title when empty), main-panel current-session positioning via host `useSessions` (`retainedBy.mainView`) and an in-memory opaque ref tracker with fallback to all sessions, plus 30s TTL, single-flight and visibility pause for session detail loading.
+
+- **Tests & docs**: 7 new tests in `test/v140.test.ts` (51 files / 377 cases total); new doc 36, 45 docs total (gateway 00–36), version `1.40.0`.
 
 ## v1.39 per-session minimal toolset customization and persistence
 

@@ -1,5 +1,8 @@
 /** 中文文案表（v1.31 从 dict.ts 拆分的纯数据域；键为 i18n key，值为文案模板）。 */
+import { ZH_SESSION_DRAWER_MESSAGES } from './messages.session-drawer.zh.js'
+
 export const ZH_MESSAGES: Record<string, string> = {
+  ...ZH_SESSION_DRAWER_MESSAGES,
   'app.title': '工具网关',
   'app.subtitle': '渐进披露 · 动态筛选 · 缓存优先',
   'gateway.github.label': 'dsh-plugin-anicgate',

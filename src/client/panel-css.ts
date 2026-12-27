@@ -66,6 +66,10 @@ export const PANEL_CSS = `
 .tg-row-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .tg-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 .tg-overlay, .tg-drawer-overlay { position: fixed; inset: 0; background: var(--dsw-alias-bg-mask-1); z-index: 1000; display: flex; align-items: center; justify-content: center; }
+.tg-host-drawer-host { font-family: inherit; font-size: 14px; line-height: 1.5; color: var(--dsw-alias-label-primary, CanvasText); }
+.tg-host-drawer-host * { box-sizing: border-box; }
+.tg-host-drawer-host .tg-drawer-overlay { z-index: 2147483000; }
+.tg-session-entry { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--dsw-radius-md, 8px); }
 .tg-drawer-overlay { justify-content: flex-end; align-items: stretch; }
 .tg-modal { background: var(--dsw-alias-bg-layer-2, Canvas); color: var(--dsw-alias-label-primary, CanvasText); border: 0; border-radius: var(--dsw-radius-panel, 28px); width: min(520px, 92vw); max-height: 86vh; display: flex; flex-direction: column; box-shadow: var(--dsw-elevation-panel, 0 8px 32px rgba(0, 0, 0, 0.2)); }
 .tg-modal-head, .tg-drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 0.5px solid var(--dsw-alias-border-l2, GrayText); }

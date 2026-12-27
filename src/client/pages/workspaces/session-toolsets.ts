@@ -31,6 +31,28 @@ export interface SessionToolsetEditor {
   toolDisabled: (row: SessionToolItem) => boolean
 }
 
+const SESSION_DETAIL_TTL_MS = 30_000
+const inflightDetail = new Map<string, Promise<SessionToolsetDetail>>()
+
+function loadSessionDetail(ref: string, force: boolean): Promise<SessionToolsetDetail> {
+  if (!force) {
+    const pending = inflightDetail.get(ref)
+    if (pending) return pending
+  }
+  const req = apiGet<SessionToolsetDetail>(sessionPath(ref), {
+    force,
+    ttlMs: SESSION_DETAIL_TTL_MS,
+  })
+  if (!force) {
+    inflightDetail.set(ref, req)
+    const clear = (): void => {
+      if (inflightDetail.get(ref) === req) inflightDetail.delete(ref)
+    }
+    req.then(clear, clear)
+  }
+  return req
+}
+
 /** 共享会话工具集编辑状态机（工作空间页与 v1.40 会话抽屉复用）。 */
 export function useSessionToolsetEditor(
   ref: string | null,
@@ -60,19 +82,30 @@ export function useSessionToolsetEditor(
     }
     const ctrl = new AbortController()
     setLoading(true)
-    apiGet<SessionToolsetDetail>(sessionPath(ref), { signal: ctrl.signal })
+    const onVisible = (): void => {
+      if (document.visibilityState === 'visible') setLocalKey((k) => k + 1)
+    }
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      document.addEventListener('visibilitychange', onVisible, { once: true })
+    }
+    loadSessionDetail(ref, localKey > 0)
       .then((d) => {
+        if (ctrl.signal.aborted) return
         setDetail(d)
         resetDraft(d)
         setError(null)
       })
       .catch((err) => {
-        if (!isAborted(err)) setError(errorText(err).code)
+        if (!ctrl.signal.aborted && !isAborted(err)) setError(errorText(err).code)
       })
       .finally(() => {
         if (!ctrl.signal.aborted) setLoading(false)
       })
-    return () => ctrl.abort()
+    return () => {
+      ctrl.abort()
+      if (typeof document !== 'undefined')
+        document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [ref, refreshKey, localKey])
 
   const baseSet = useM(() => {
@@ -285,7 +318,13 @@ export function SessionToolsetEditorView(props: {
             role: 'listitem',
             className: 'tg-check-row',
             title: row.reasonCode ?? row.state,
-            style: { display: 'flex', gap: '8px', alignItems: 'center', padding: '4px 0' },
+            style: {
+              display: 'flex',
+              gap: '8px',
+              alignItems: 'center',
+              padding: '4px 0',
+              flexWrap: 'wrap',
+            },
           },
           h('input', {
             type: 'checkbox',

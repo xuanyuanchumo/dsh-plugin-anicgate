@@ -33,13 +33,20 @@ describe('browser client slot contributions', () => {
     const dispose2 = client.apply(ctx)
 
     // 两次激活注册的组件身份必须保持稳定（模块级 function，不随激活重建）
-    expect(registrations).toHaveLength(4)
+    expect(registrations).toHaveLength(8)
     expect(registrations[0]!.options.name).toBe('sidebar.panellist')
     expect(registrations[1]!.options.name).toBe('main')
-    expect(registrations[0]!.render).toBe(registrations[2]!.render)
-    expect(registrations[1]!.render).toBe(registrations[3]!.render)
+    expect(registrations[2]!.options.name).toBe('conversation.session.header.utilities')
+    expect(registrations[3]!.options.name).toBe('conversation.session.panel.section')
+    expect(registrations[0]!.render).toBe(registrations[4]!.render)
+    expect(registrations[1]!.render).toBe(registrations[5]!.render)
+    expect(registrations[2]!.render).toBe(registrations[6]!.render)
+    expect(registrations[3]!.render).toBe(registrations[7]!.render)
     expect(registrations[0]!.render.name).toBe('GatewayPanellistIcon')
     expect(registrations[1]!.render.name).toBe('GatewayMainPanel')
+    expect(registrations[2]!.options.id).toBe('tool-gateway')
+    expect(registrations[3]!.options.id).toBe('tool-gateway')
+    expect(registrations[3]!.options.order).toBe(120)
 
     dispose1()
     dispose2()
