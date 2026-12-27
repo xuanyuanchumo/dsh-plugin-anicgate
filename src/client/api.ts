@@ -22,6 +22,7 @@ export class ApiError extends Error {
 interface CacheEntry {
   etag: string
   data: unknown
+  at: number
 }
 
 const getCache = new Map<string, CacheEntry>()
@@ -34,7 +35,7 @@ function setCache(path: string, entry: CacheEntry): void {
     if (oldest === undefined) break
     getCache.delete(oldest)
   }
-  getCache.set(path, entry)
+  getCache.set(path, { ...entry, at: Date.now() })
 }
 
 export function clearApiCache(): void {
@@ -89,8 +90,18 @@ async function readEnvelope<T>(res: Response): Promise<Envelope<T> | null> {
 /** GET 请求：成功缓存 ETag；命中 304 复用缓存数据（若在途期间缓存被写请求清空，则改为无条件重取一次）。 */
 export async function apiGet<T>(
   path: string,
-  opts: { signal?: AbortSignal; force?: boolean } = {},
+  opts: { signal?: AbortSignal; force?: boolean; ttlMs?: number } = {},
 ): Promise<T> {
+  const cachedAtCall = getCache.get(path)
+  if (
+    !opts.force &&
+    cachedAtCall &&
+    opts.ttlMs &&
+    opts.ttlMs > 0 &&
+    Date.now() - cachedAtCall.at < opts.ttlMs
+  ) {
+    return cachedAtCall.data as T
+  }
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const force = opts.force === true || attempt > 0
     const cached = getCache.get(path)
@@ -120,7 +131,7 @@ export async function apiGet<T>(
         )
       }
       const etag = res.headers.get('etag') ?? ''
-      if (etag) setCache(path, { etag, data: payload.data })
+      if (etag) setCache(path, { etag, data: payload.data, at: Date.now() })
       else getCache.delete(path)
       return payload.data as T
     } catch (err) {

@@ -5,7 +5,9 @@
 import type * as ReactNS from 'react'
 import { h, initReact, type ReactElement } from './react.js'
 import { MESSAGES, normalizeLocale, setHostTranslator, setLocale, t } from './i18n/dict.js'
-import { App } from './app.js'
+import { GatewayMainPanel } from './main-bridge.js'
+import { SessionHeaderGatewayEntry } from './session-drawer.js'
+import { SessionPanelSection } from './session-panel-section.js'
 import { GatewayIcon, PANEL_CSS } from './ui.js'
 
 export { PANEL_CSS }
@@ -44,11 +46,6 @@ function GatewayPanellistIcon(props: Record<string, unknown>): ReactElement {
     },
     h(GatewayIcon, { size: Math.max(12, size - 2) }),
   )
-}
-
-/** 模块级稳定主面板组件：Slot 注册物保持同一组件身份。 */
-function GatewayMainPanel(): ReactElement {
-  return h(App)
 }
 
 interface ClientContext {
@@ -133,6 +130,39 @@ export function createClient(React: typeof ReactNS): {
           }
         })
         if (typeof main === 'function') disposers.push(main)
+        const headerEntry = slots.inject?.('conversation.session.header.utilities', () => {
+          try {
+            const dispose = slots.register?.(
+              {
+                name: 'conversation.session.header.utilities',
+                id: PANEL_ID,
+                order: 60,
+              },
+              SessionHeaderGatewayEntry,
+            )
+            if (typeof dispose === 'function') disposers.push(dispose)
+          } catch {
+            // 注册失败只丢会话栏入口
+          }
+        })
+        if (typeof headerEntry === 'function') disposers.push(headerEntry)
+        const section = slots.inject?.('conversation.session.panel.section', () => {
+          try {
+            const dispose = slots.register?.(
+              {
+                name: 'conversation.session.panel.section',
+                id: PANEL_ID,
+                order: 120,
+                label: () => t('gateway.panel.section'),
+              },
+              SessionPanelSection,
+            )
+            if (typeof dispose === 'function') disposers.push(dispose)
+          } catch {
+            // 注册失败只丢会话面板分区
+          }
+        })
+        if (typeof section === 'function') disposers.push(section)
       }
     } catch {
       // 宿主 slots 形状不同：静默跳过 UI

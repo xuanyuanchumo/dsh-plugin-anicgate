@@ -35,7 +35,8 @@ const GITHUB_REPO_URL = 'https://github.com/xuanyuanchumo/dsh-plugin-anicgate'
 /** 页面数据静默同步周期（手动刷新仍立即生效）；状态条保持 2s 轮询。 */
 const PAGE_SYNC_MS = 15_000
 
-export function App(): ReactElement {
+export function App(props: { preferredRef?: string | null } = {}): ReactElement {
+  const preferredRef = props?.preferredRef ?? ''
   const [status, setStatus] = useS<GatewayStatus | null>(null)
   const [error, setError] = useS<string | null>(null)
   const [failCount, setFailCount] = useS(0)
@@ -162,6 +163,16 @@ export function App(): ReactElement {
     }, PAGE_SYNC_MS)
     return () => clearInterval(timer)
   }, [])
+
+  // v1.40：宿主当前会话定位（按不透明 sessionRef 匹配 runtime sN），未匹配时回退“全部会话”。
+  useE(() => {
+    if (preferredRef === '' || sessionIdx !== '' || !status) return
+    const hit = status.sessions.find((s) => s.sessionRef === preferredRef)
+    if (hit) {
+      setSessionIdx(hit.index)
+      setTick((v) => v + 1)
+    }
+  }, [preferredRef, status, sessionIdx])
 
   // 降级重试倒计时（每秒本地递减，不额外轮询）
   useE(() => {

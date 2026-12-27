@@ -2,6 +2,32 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.40.0] - 2026-12-27
+
+v1.40 会话栏入口、当前会话独立抽屉与会话面板分区（`feature/v1.40-session-drawer`）：依据 DSH 0.3 官方客户端 slot 契约把逐会话最小工具集配置带到用户所在会话界面，并让主面板通过宿主 `useSessions` 定位当前会话。
+
+### Added
+
+- 会话标题栏入口：向 `conversation.session.header.utilities`（`id=tool-gateway`、`order=60`）贡献图标按钮，点击仅在当前会话弹出独立抽屉（portal 到 `document.body`），不切换主面板；抽屉复用共享最小工具集编辑器并展示工作空间、Agent 预设与运行状态摘要。
+- 会话面板分区：向 `conversation.session.panel.section`（`id=tool-gateway`、`order=120`）贡献静态分区，无数据时返回 `null` 隐藏标题。
+- 主面板宿主会话定位：`src/client/main-bridge.ts` 通过 `useSessions` 读取 `retainedBy.mainView` 当前主会话并记忆不透明 `sessionRef`（`src/client/session-tracker.ts`），`App` 按 `GatewayStatus.sessions[].sessionRef` 自动定位 runtime `sN`，无匹配回退“全部会话”；旧宿主缺 `useSessions` 时回退普通主面板。
+- 新增 `test/v140.test.ts` 7 条测试与文档 36 号；v1.40 中英文文案按领域拆分到 `messages.session-drawer.{zh,en}.ts` 并由消息表合并。
+
+### Changed
+
+- `apiGet` 新增可选 `ttlMs` 与缓存时间戳（TTL 内复用、过期带 `If-None-Match` 验证）；共享编辑器对会话详情增加 single-flight 合并、强制刷新绕过与 `visibilitychange` 可见性暂停。
+- 会话标题栏入口与面板分区遵循 `ctx.slots.inject` 生命周期，组件保持模块级稳定身份；抽屉覆盖层使用 portal 宿主类与高 z-index 避免被会话标题栏裁剪。
+- 客户端入口注册数 4→8（新增 header utilities 与 session panel section 的两次激活稳定注册）；版本统一 `1.40.0`，全量 51 测试文件 377 用例，文档集 45 篇（网关端 00～36），manifest `setVersion=1.40`。
+
+### Fixed
+
+- 修复 `src/client/types.ts` 与 `src/client/i18n/messages.en.ts` 在 v1.39 新增 DTO/文案后超过 500 行的问题：按领域拆出 `types-session.ts` 与 `messages.sessions.en.ts` 并保持再导出/合并兼容。
+- 清理 `src/gateway/core-session.ts` 未使用的类型导入并修正 `useSessionToolsetEditor` 卸载后的过期回调保护。
+
+### Security
+
+- 会话栏入口与抽屉仅把宿主 `sessionId` 在客户端哈希为 `sessionRef`，HTTP 请求、DOM 属性与内存跟踪器均不出现原始 sessionId/cwd/标题/路径；抽屉无持久化存储、无新增网络轮询；保留 `role="dialog"`、`aria-modal`、焦点陷阱、Escape 关闭、关闭后焦点恢复与遮罩点击关闭；slot 注册失败仅丢 UI 不影响网关。
+
 ## [1.39.0] - 2026-12-27
 
 v1.39 会话级最小工具集自定义配置与持久化闭环（`feature/v1.39-session-toolset`）：在继承会话预设官方工具集之上支持逐会话增量自定义，独立存储、乐观锁 PUT、步进决策热生效与工作空间编辑器闭环。

@@ -1,5 +1,8 @@
 /** v1.39：会话与最小工具集英文文案（从 messages.en.ts 按领域拆出的纯数据域）。 */
+import { EN_SESSION_DRAWER_MESSAGES } from './messages.session-drawer.en.js'
+
 export const EN_SESSION_MESSAGES: Record<string, string> = {
+  ...EN_SESSION_DRAWER_MESSAGES,
   'gateway.ws.sessions.title': 'Sessions & minimal toolset',
   'gateway.ws.sessions.empty': 'No sessions in this workspace yet',
   'gateway.ws.sessions.loading': 'Loading sessions…',
