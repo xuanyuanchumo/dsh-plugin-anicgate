@@ -25,6 +25,8 @@ export interface AgentLike {
     options?: Record<string, unknown>;
     [key: string]: unknown;
 }
+/** v1.42：从宿主事件/执行载荷中提取真实 Agent（exec.agent、agent 或直接载荷）。 */
+export declare function agentOfPayload(payload: unknown): AgentLike | null;
 export interface GatewayCoreOptions {
     config?: unknown;
     now?: () => number;

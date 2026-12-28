@@ -337,13 +337,29 @@ export abstract class GatewayCoreAgent extends GatewayCorePreStep {
     const scopeTools = agent.ctx?.tools
     if (!scopeTools) return
     const agentId = entry.agentId
+    const isOwnAgent = (other: unknown): boolean => {
+      if (!other || typeof other !== 'object') return true
+      const candidate = other as AgentLike
+      if (!candidate.ctx && !candidate.session && !candidate.sessionId && !candidate.id) return true
+      return agentKeyOf(candidate) === agentId
+    }
     const handlers: HookHandlers = {
-      onHiddenCall: (name, _a) => this.hiddenCallVerdict(agentId, name),
-      onVisibleCall: (name) => this.visibleCall(agentId, name),
+      onHiddenCall: (name, a) =>
+        isOwnAgent(a) ? this.hiddenCallVerdict(agentId, name) : { allow: true },
+      onVisibleCall: (name, a) => {
+        if (isOwnAgent(a)) this.visibleCall(agentId, name)
+      },
+      onError: (scope, err) => {
+        this.metrics.inc(scope === 'guard' ? 'guard_error_total' : 'pre_execute_error_total')
+        this.recordError(scope, err)
+      },
     }
     rt.hookDisposers = this.adapter.installHooks(scopeTools, handlers, {
       guardEnabled: this.cfg.guardEnabled,
-      hostOn: this.hostOn,
+      // v1.42：hostOn 是插件根 ctx 的全局 Cordis 事件；由核心构造函数只订阅一次并按 exec.agent 分派，
+      // 禁止每会话重复注册（否则多会话会互相抢占/误判并同步重入宿主）。
+      ...(this.hostOn ? { listenPreExecute: false } : {}),
+      failClosedOnError: this.cfg.failMode === 'closed',
     })
   }
 

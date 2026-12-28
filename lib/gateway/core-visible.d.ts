@@ -8,6 +8,12 @@ import { GatewayCoreAgent } from './core-agent.js';
 export declare abstract class GatewayCoreVisible extends GatewayCoreAgent {
     /** v1.41：隐藏调用首次反馈后立即放行（由 GatewayCorePolicy 实现，确保同一步后续调用不再 NOT_ACTIVE）。 */
     protected abstract promoteFeedbackToolNow(entry: SessionEntry, toolName: string): boolean;
+    /**
+     * v1.42：插件级唯一全局 tools/pre-execute 回调。
+     * 按 exec.agent 路由到真实会话，禁止把其他会话的判定/计数施加到当前调用；
+     * 任何内部异常只计数并返回结构化 fail-open/fail-closed，绝不向宿主抛错。
+     */
+    protected handleHostPreExecute(exec: unknown, next: unknown): Promise<unknown>;
     protected hiddenCallVerdict(agentId: string, name: string): {
         allow: boolean;
         reason?: string;

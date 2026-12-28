@@ -56,6 +56,8 @@ export interface HookHandlers {
     onHiddenCall: (name: string, agent?: unknown) => PreToolVerdict;
     /** 放行分支：记录使用统计（仅 pre-execute）。 */
     onVisibleCall: (name: string, agent?: unknown) => void;
+    /** v1.42：回调内部异常观测（绝不向宿主抛出）。 */
+    onError?: (scope: 'guard' | 'pre-execute', err: unknown) => void;
 }
 export interface RestrictResult {
     ok: boolean;
@@ -68,6 +70,7 @@ export interface RestrictResult {
 export declare function buildDenyList(visible: ReadonlySet<string>, allNames: readonly string[]): string[];
 /** 网关隐藏调用拒绝的结构化错误名（ToolErrorInfo.name；code 为 BlockCode）。 */
 export declare const HIDDEN_TOOL_ERROR_NAME = "GatewayHiddenToolError";
+export declare function hiddenToolDenial(verdict: PreToolVerdict): HostGuardDenial;
 /**
  * DSH 宿主适配层（能力探测 + 四层兜底）：
  * L1 `restrict({deny})` 可见性裁剪（继承工具；deny 对未提供名安全、不会像 allow 那样抛错）
@@ -84,6 +87,10 @@ export declare class HostAdapter {
     installHooks(scopeTools: ToolsScopeFace | undefined, handlers: HookHandlers, opts: {
         guardEnabled: boolean;
         hostOn?: EventSubscribe;
+        /** v1.42：核心已统一挂载全局 pre-execute 时关闭每会话重复订阅。 */
+        listenPreExecute?: boolean;
+        /** v1.42：回调异常时按配置 fail-closed 返回结构化拒绝（默认 fail-open 放行）。 */
+        failClosedOnError?: boolean;
     }): Array<() => void>;
 }
 /** 宿主能力探测（非侵入；缺失的宿主服务一律降级为 false）。 */

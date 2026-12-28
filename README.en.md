@@ -2,9 +2,15 @@
 
 > Single-package DeepSeek Harness (DSH) plugin: workspace-scoped minimal tool sets, progressive disclosure, dynamic filtering and cache-first visibility control, with a bundled React operations panel and host-side HTTP bridge.
 >
-> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.41 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
+> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.42 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
 
 [中文 README](./README.md) · [Documentation set](./docs/README.md) · [Changelog](./CHANGELOG.md)
+
+## v1.42 multi-session concurrency safety and host re-entrancy isolation
+
+v1.42 (`feature/v1.42-multisession-safety`, `API_VERSION=1.42.0`) hardens simultaneous multi-session use against conflicts and DSH host/renderer crash risk: the root plugin context now registers a single `tools/pre-execute` listener and routes each call by the official `ToolExecution.agent`, removing duplicate global listeners that caused cross-session misjudgement and preemption. Per-agent guard/pre-execute callbacks verify agent ownership as defense in depth; v1.41 immediate release after the first `NOT_ACTIVE` now updates in-memory activation synchronously and schedules host `restrict` in a coalesced microtask instead of mutating the host synchronously inside its callback stack; adapter and global callbacks isolate internal errors with metrics/logging, default fail-open, return structured `INTERNAL_ERROR` denials when `failMode=closed`, and keep `next()` errors propagating to the host; the plugin-level listener has an explicit disposer for clean hot-reload/HMR.
+
+- **Tests & docs**: 5 new tests in `test/v142.test.ts` (53 files / 389 cases total); new doc 38, 47 docs total (gateway 00–38), version `1.42.0`; gate green, sandbox 39/39 and real-machine 37/37 passed.
 
 ## v1.41 immediate release after first NOT_ACTIVE and dynamic quota expansion
 

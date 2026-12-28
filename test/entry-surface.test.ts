@@ -82,6 +82,7 @@ describe('single-package cordis entry surface', () => {
     )
 
     expect(listeners.map((l) => l.event)).toEqual([
+      'tools/pre-execute',
       'tools/change',
       'plugin-manager/changed',
       'agent-preset/selected',
@@ -97,7 +98,7 @@ describe('single-package cordis entry surface', () => {
     expect(effectDisposers).toHaveLength(1)
 
     effectDisposers[0]!()
-    expect(listenerDisposed.length).toBe(7)
+    expect(listenerDisposed.length).toBe(8)
     expect(serviceDisposed).toBe(1)
     expect(toolUnregistered).toBe(2)
     expect(unregisteredRoutes).toHaveLength(15)

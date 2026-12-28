@@ -5,7 +5,7 @@ import { API_VERSION } from '../contracts.js'
 import { buildGatewayStatus } from './status-builder.js'
 import { GatewayCoreSession } from './core-session.js'
 
-const VERSION = '1.41.0'
+const VERSION = '1.42.0'
 
 /**
  * 网关核心编排：事件驱动、策略纯函数、宿主适配、审计与指标、工作空间策略。
@@ -110,6 +110,7 @@ export const __test = { sha256Hex }
 export {
   type AgentLike,
   type GatewayCoreOptions,
+  agentOfPayload,
   agentKeyOf,
   sessionIdOf,
   deriveStepKey,

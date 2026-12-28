@@ -62,6 +62,8 @@ export interface HookHandlers {
   onHiddenCall: (name: string, agent?: unknown) => PreToolVerdict
   /** 放行分支：记录使用统计（仅 pre-execute）。 */
   onVisibleCall: (name: string, agent?: unknown) => void
+  /** v1.42：回调内部异常观测（绝不向宿主抛出）。 */
+  onError?: (scope: 'guard' | 'pre-execute', err: unknown) => void
 }
 
 export interface RestrictResult {
@@ -89,10 +91,17 @@ export function buildDenyList(visible: ReadonlySet<string>, allNames: readonly s
 /** 网关隐藏调用拒绝的结构化错误名（ToolErrorInfo.name；code 为 BlockCode）。 */
 export const HIDDEN_TOOL_ERROR_NAME = 'GatewayHiddenToolError'
 
-function hiddenToolDenial(verdict: PreToolVerdict): HostGuardDenial {
+export function hiddenToolDenial(verdict: PreToolVerdict): HostGuardDenial {
   return {
     reason: verdict.reason ?? 'Tool is not visible in the current gateway scope.',
     info: { name: HIDDEN_TOOL_ERROR_NAME, code: verdict.code ?? 'NOT_VISIBLE' },
+  }
+}
+
+function internalHookDenial(scope: 'guard' | 'pre-execute'): HostGuardDenial {
+  return {
+    reason: `Gateway ${scope} check failed.`,
+    info: { name: HIDDEN_TOOL_ERROR_NAME, code: 'INTERNAL_ERROR' },
   }
 }
 
@@ -140,23 +149,44 @@ export class HostAdapter {
   installHooks(
     scopeTools: ToolsScopeFace | undefined,
     handlers: HookHandlers,
-    opts: { guardEnabled: boolean; hostOn?: EventSubscribe },
+    opts: {
+      guardEnabled: boolean
+      hostOn?: EventSubscribe
+      /** v1.42：核心已统一挂载全局 pre-execute 时关闭每会话重复订阅。 */
+      listenPreExecute?: boolean
+      /** v1.42：回调异常时按配置 fail-closed 返回结构化拒绝（默认 fail-open 放行）。 */
+      failClosedOnError?: boolean
+    },
   ): Array<() => void> {
     const disposers: Array<() => void> = []
     if (!scopeTools) return disposers
+    const failClosed = opts.failClosedOnError === true
+    const reportError = (scope: 'guard' | 'pre-execute', err: unknown): void => {
+      try {
+        handlers.onError?.(scope, err)
+      } catch {
+        // 观测回调自身异常也绝不外抛
+      }
+    }
     if (opts.guardEnabled && typeof scopeTools.guard === 'function') {
       try {
         const d = scopeTools.guard((exec) => {
           const name = typeof exec?.name === 'string' ? exec.name : ''
           if (!name) return undefined
-          const verdict = handlers.onHiddenCall(name, exec.agent)
-          return verdict.allow ? undefined : hiddenToolDenial(verdict)
+          try {
+            const verdict = handlers.onHiddenCall(name, exec.agent)
+            return verdict.allow ? undefined : hiddenToolDenial(verdict)
+          } catch (err) {
+            reportError('guard', err)
+            return failClosed ? internalHookDenial('guard') : undefined
+          }
         })
         if (typeof d === 'function') disposers.push(d)
       } catch {
         // guard 注册失败不影响 pre-execute 兜底
       }
     }
+    if (opts.listenPreExecute === false) return disposers
     // 0.3 宿主把 `tools/pre-execute` 暴露为 Cordis 事件（ctx.on），旧版才挂在 tools.on 上
     const subscribe: EventSubscribe | undefined =
       opts.hostOn ??
@@ -168,11 +198,18 @@ export class HostAdapter {
         const listener = async (exec: unknown, next: unknown): Promise<unknown> => {
           const e = exec as { name?: string; agent?: unknown }
           const name = typeof e?.name === 'string' ? e.name : ''
-          const verdict = handlers.onHiddenCall(name, e.agent)
-          if (!verdict.allow) {
-            return { kind: 'deny', ...hiddenToolDenial(verdict) }
+          if (name) {
+            let denied: HostGuardDenial | null = null
+            try {
+              const verdict = handlers.onHiddenCall(name, e.agent)
+              if (!verdict.allow) denied = hiddenToolDenial(verdict)
+              else handlers.onVisibleCall(name, e.agent)
+            } catch (err) {
+              reportError('pre-execute', err)
+              if (failClosed) denied = internalHookDenial('pre-execute')
+            }
+            if (denied) return { kind: 'deny', ...denied }
           }
-          handlers.onVisibleCall(name, e.agent)
           return typeof next === 'function'
             ? await (next as () => Promise<unknown>)()
             : { kind: 'allow' }

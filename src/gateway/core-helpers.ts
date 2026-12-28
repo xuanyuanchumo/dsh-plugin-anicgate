@@ -19,6 +19,17 @@ export interface AgentLike {
   [key: string]: unknown
 }
 
+/** v1.42：从宿主事件/执行载荷中提取真实 Agent（exec.agent、agent 或直接载荷）。 */
+export function agentOfPayload(payload: unknown): AgentLike | null {
+  if (typeof payload !== 'object' || payload === null) return null
+  const p = payload as Record<string, unknown>
+  const candidate = (p.agent ?? p) as Record<string, unknown>
+  if (typeof candidate !== 'object' || candidate === null) return null
+  if (candidate.ctx || candidate.session || candidate.sessionId || candidate.id)
+    return candidate as AgentLike
+  return null
+}
+
 export interface GatewayCoreOptions {
   config?: unknown
   now?: () => number

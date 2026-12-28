@@ -1,5 +1,5 @@
 /** v1.36：宿主上下文类型、Agent 载荷提取与宿主事件桥接（从 index.ts 拆分）。 */
-import { agentKeyOf, type GatewayCore, type AgentLike } from './gateway/core.js'
+import { agentOfPayload, agentKeyOf, type GatewayCore, type AgentLike } from './gateway/core.js'
 import type { ToolsScopeFace } from './host/adapter.js'
 
 export interface GatewayHostContext {
@@ -22,12 +22,7 @@ export interface GatewayHostContext {
 }
 
 export function extractAgent(payload: unknown): AgentLike | null {
-  if (typeof payload !== 'object' || payload === null) return null
-  const p = payload as Record<string, unknown>
-  const candidate = (p.agent ?? p) as AgentLike
-  if (typeof candidate !== 'object' || candidate === null) return null
-  if (candidate.ctx || candidate.session || candidate.sessionId || candidate.id) return candidate
-  return null
+  return agentOfPayload(payload)
 }
 
 export interface HostEventBridgeDeps {

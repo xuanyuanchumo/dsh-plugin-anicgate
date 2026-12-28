@@ -449,13 +449,13 @@ describe('v1.29 panel and contract bindings', () => {
       read(join(root, 'src/contracts/gateway.ts'), 'utf8') +
       read(join(root, 'src/contracts/diagnostics.ts'), 'utf8')
     expect(contracts).toContain('presetToolsetApplied?: boolean')
-    expect(contracts).toContain("API_VERSION = '1.41.0'")
+    expect(contracts).toContain("API_VERSION = '1.42.0'")
     const index =
       read(join(root, 'src/index.ts'), 'utf8') + read(join(root, 'src/plugin-schema.ts'), 'utf8')
     expect(index).toContain('presetToolsetBaseEnabled')
     const dshPlugin = JSON.parse(read(join(root, 'dsh-plugin.json'), 'utf8')) as {
       version: string
     }
-    expect(dshPlugin.version).toBe('1.41.0')
+    expect(dshPlugin.version).toBe('1.42.0')
   })
 })

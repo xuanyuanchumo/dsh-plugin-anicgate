@@ -259,6 +259,7 @@ export abstract class GatewayCoreService extends GatewayCorePolicy {
   dispose(): Promise<void> {
     if (this.disposePromise) return this.disposePromise
     this.disposed = true
+    this.disposeHostPreExecute()
     if (this.poolCacheTimer) {
       clearTimeout(this.poolCacheTimer)
       this.poolCacheTimer = null

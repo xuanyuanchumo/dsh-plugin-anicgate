@@ -2,6 +2,38 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.42.0] - 2026-12-29
+
+v1.42 多会话并发安全与宿主重入隔离（`feature/v1.42-multisession-safety`）：针对多会话同时使用插件时冲突并导致 DSH 宿主/渲染器崩溃风险，修复每会话在根插件 `ctx` 重复订阅全局 `tools/pre-execute` 的架构缺陷，按官方 `ToolExecution.agent` 做插件级单监听路由与跨会话隔离，并把宿主回调栈内的同步 restrict 改为微任务合并刷新。
+
+### Added
+
+- 新增 `src/gateway/visibility-scheduler.ts`：`scheduleVisibilityOnce(key, run, onError?)` 基于 `WeakSet` 合并同 tick 微任务，避免宿主 guard/pre-execute 回调内同步 mutation 重入与多次 restrict 放大。
+- 新增 `src/gateway/workspace-fact.ts`：从 `core-policy.ts` 抽离宿主工作目录只读事实采集，保持单文件 ≤500 行与领域边界。
+- `core-helpers.ts`/`core.ts` 导出 `agentOfPayload`（`plugin-host.ts` 复用）；`HostAdapter` 导出 `hiddenToolDenial` 并新增 `internalHookDenial`、`listenPreExecute`/`failClosedOnError` 与 `onError` 回调。
+- 新增指标 `pre_execute_error_total`、`pre_execute_subscribe_failed_total`、`hook_dispose_failed_total`、`visibility_sync_failed_total` 及统一错误键 `pre_execute`/`pre_execute_subscribe`/`pre_execute_dispose`/`visibility_sync`。
+- 新增 `test/v142.test.ts` 5 条测试与文档 `docs/网关端规范/38-多会话并发安全与宿主重入隔离研究.md`。
+
+### Changed
+
+- `GatewayCoreBase` 构造期只调用一次 `hostOn('tools/pre-execute')` 并保存 disposer；订阅失败关闭 `capabilities.preExecute` 并记录指标/错误；`dispose()` 显式释放插件级监听。
+- `GatewayCoreVisible.handleHostPreExecute` 按 `exec.agent` 定位会话后复用 `hiddenCallVerdict`/`visibleCall`，拒绝返回 `{kind:'deny', ...}`；未知/缺失 Agent、名称为空、禁用或已销毁时直接 `next()` 放行；内部异常按 `failMode` 做 fail-open 或结构化 `INTERNAL_ERROR` 拒绝，`next()` 始终在 try 外调用。
+- `attachAgent` 新增 `isOwnAgent` 归属校验，防止共享 scope/异常载荷跨会话误伤；存在 `hostOn` 时 `installHooks` 仅装每 Agent guard，不再重复订阅 pre-execute。
+- `promoteFeedbackToolNow` 仍同步写入 `activeSet`/`feedbackActivated`/队列/审计/指标，但宿主 `restrict` 改由 `scheduleFeedbackVisibility` 微任务执行，失败不回滚内存激活态并由下一步重算/对账收口。
+- 版本统一 `1.42.0`，文档集 47 篇（网关端 00～38），manifest `setVersion=1.42`。
+
+### Fixed
+
+- 修复每会话 attach 在根插件 ctx 重复注册全局 `tools/pre-execute` 监听，导致 A 会话调用触发 B 会话回调并用自身 visible/activeSet 误判/拦截、计数/审计/反馈污染及 O(N) 回调放大的问题。
+- 修复首次隐藏调用即时放行在宿主 guard/pre-execute 回调栈内同步调用 `scopeTools.restrict` 造成的重入风险。
+- 修复 `HostAdapter` guard/pre-execute 内部异常未捕获可能穿透宿主工具执行管线的问题。
+- 修复热重载/插件卸载后插件级 pre-execute 监听缺少显式释放路径的隐患。
+
+### Security
+
+- 跨会话归属不变量：任一工具调用只影响 `exec.agent` 对应会话；无法归属会话的调用不拦截、不记账，交由 Agent 作用域 guard 兜底。
+- 内部异常默认 fail-open，`failMode=closed` 返回 `GatewayHiddenToolError`/`INTERNAL_ERROR` 结构化拒绝；不新增网络面、不读取/输出原始 sessionId/cwd/路径，协议与权限硬上界保持不变。
+
 ## [1.41.0] - 2026-12-28
 
 v1.41 首次隐藏调用 `NOT_ACTIVE` 后即时放行与动态配额扩展（`feature/v1.41-feedback-quota`）：依据真实 profile 中同秒多次 `hidden_call_blocked`、遗留 `feedbackQueue` 与根级插件工具可见域缺口，修复高频工具重复阻断并把工具相关配额统一到按需求/池规模自动扩容、4096 护栏的模型。
