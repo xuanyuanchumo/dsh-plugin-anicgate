@@ -1,17 +1,14 @@
 /** v1.36：网关核心分层（从 gateway/core.ts 按领域拆分）：可见性应用、工作区事实同步与手动/工作区动作。 */
 import type { GatewayToolSearchItem, HostWorkspaceSyncInfo, ManualResult, ToolExplain, WorkspaceDetail, WorkspacePatch, WorkspaceResolved, WorkspaceResult, WorkspaceSummary } from '../contracts.js';
 import type { ToolRecord } from '../model/types.js';
+import { type WorkspaceFactRead } from './workspace-fact.js';
 import { type SessionEntry } from '../session/session.js';
 import type { WorkspaceView } from '../workspace/types.js';
 import { type AgentLike } from './core-helpers.js';
 import { GatewayCoreVisible } from './core-visible.js';
 export declare abstract class GatewayCorePolicy extends GatewayCoreVisible {
     protected applyVisibility(entry: SessionEntry, agent: AgentLike, view: WorkspaceView | null): boolean;
-    protected readWorkspaceFact(agent: AgentLike): {
-        raw: string | null;
-        source: 'workingDirectory' | 'sessionHeader' | 'none';
-        hostId?: string;
-    };
+    protected readWorkspaceFact(agent: AgentLike): WorkspaceFactRead;
     protected onWorkspaceCommitted(evt: {
         key: string;
         index: string | null;
@@ -31,6 +28,8 @@ export declare abstract class GatewayCorePolicy extends GatewayCoreVisible {
      * 并同步 restrict 与持久化，使同一步并行调用及后续步骤直接放行，不再依赖下一次 pre-step 才释放。
      */
     protected promoteFeedbackToolNow(entry: SessionEntry, toolName: string): boolean;
+    /** v1.42：guard/pre-execute 唤醒栈内不同步改宿主 restrict，微任务合并刷新当前激活集。 */
+    protected scheduleFeedbackVisibility(entry: SessionEntry): void;
     protected reapplyAfterManual(entry: SessionEntry): void;
     evaluate(agentId: string): ManualResult;
     explain(agentId: string, toolName: string): ToolExplain | null;

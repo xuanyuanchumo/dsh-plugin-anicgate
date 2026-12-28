@@ -34,6 +34,8 @@ export abstract class GatewayCoreBase {
     agentId: string,
     name: string,
   ): { allow: boolean; reason?: string; code?: BlockCode }
+  /** v1.42：全局 tools/pre-execute 单监听入口，按 exec.agent 路由到实际会话。 */
+  protected abstract handleHostPreExecute(exec: unknown, next: unknown): Promise<unknown>
   protected abstract visibleCall(agentId: string, name: string): void
   protected abstract visibleSetOf(
     state: SessionState,
@@ -96,6 +98,8 @@ export abstract class GatewayCoreBase {
   protected readonly deferredSeen = new Set<string>()
   protected readonly guidanceUnreadableSeen = new Set<string>()
   protected readonly hostOn?: EventSubscribe
+  /** v1.42：插件级唯一全局 tools/pre-execute 订阅 disposer（hot reload/dispose 时释放）。 */
+  protected hostPreExecuteDisposer: (() => void) | null = null
   protected readonly agentRefs = new Map<string, AgentLike>()
   protected readonly lastDecisions = new Map<string, Decision>()
   protected readonly views = new Map<string, WorkspaceView>()
@@ -218,6 +222,31 @@ export abstract class GatewayCoreBase {
       hostWorkspaces: opts.hostWorkspaces,
     })
     this.toolsSource = opts.toolsSource
+    if (this.hostOn) {
+      try {
+        const dispose = this.hostOn('tools/pre-execute', ((exec: unknown, next: unknown) =>
+          this.handleHostPreExecute(exec, next)) as never)
+        this.hostPreExecuteDisposer = typeof dispose === 'function' ? dispose : null
+      } catch (err) {
+        // 全局订阅失败：关闭能力位并回退到每 Agent scopeTools.on（若宿主提供）
+        this.capabilities.preExecute = false
+        this.metrics.inc('pre_execute_subscribe_failed_total')
+        this.recordError('pre_execute_subscribe', err)
+      }
+    }
+  }
+
+  /** v1.42：释放插件级全局 pre-execute 监听，确保热重载/退出不留残余回调。 */
+  protected disposeHostPreExecute(): void {
+    const dispose = this.hostPreExecuteDisposer
+    this.hostPreExecuteDisposer = null
+    if (!dispose) return
+    try {
+      dispose()
+    } catch (err) {
+      this.metrics.inc('hook_dispose_failed_total')
+      this.recordError('pre_execute_dispose', err)
+    }
   }
 
   /** v1.39：从独立覆盖存储读取会话 delta（不存在时返回继承默认 revision 0）。 */

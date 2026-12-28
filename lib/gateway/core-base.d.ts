@@ -31,6 +31,8 @@ export declare abstract class GatewayCoreBase {
         reason?: string;
         code?: BlockCode;
     };
+    /** v1.42：全局 tools/pre-execute 单监听入口，按 exec.agent 路由到实际会话。 */
+    protected abstract handleHostPreExecute(exec: unknown, next: unknown): Promise<unknown>;
     protected abstract visibleCall(agentId: string, name: string): void;
     protected abstract visibleSetOf(state: SessionState, view: WorkspaceView | null, pool: PoolSnapshot): Set<string>;
     protected abstract hostUniverseKey(agent?: AgentLike, exempt?: ReadonlySet<string>, extraSeen?: ReadonlySet<string>): string;
@@ -50,7 +52,7 @@ export declare abstract class GatewayCoreBase {
         profile: unknown;
         tighten: boolean;
     }): void;
-    readonly apiVersion = "1.41.0";
+    readonly apiVersion = "1.42.0";
     protected cfg: Config;
     readonly auditLog: AuditLog;
     readonly metrics: Metrics;
@@ -76,6 +78,8 @@ export declare abstract class GatewayCoreBase {
     protected readonly deferredSeen: Set<string>;
     protected readonly guidanceUnreadableSeen: Set<string>;
     protected readonly hostOn?: EventSubscribe;
+    /** v1.42：插件级唯一全局 tools/pre-execute 订阅 disposer（hot reload/dispose 时释放）。 */
+    protected hostPreExecuteDisposer: (() => void) | null;
     protected readonly agentRefs: Map<string, AgentLike>;
     protected readonly lastDecisions: Map<string, Decision>;
     protected readonly views: Map<string, WorkspaceView>;
@@ -107,6 +111,8 @@ export declare abstract class GatewayCoreBase {
     protected readonly disposeBudgetMs: number;
     protected poolCacheTimer: ReturnType<typeof setTimeout> | null;
     constructor(opts?: GatewayCoreOptions);
+    /** v1.42：释放插件级全局 pre-execute 监听，确保热重载/退出不留残余回调。 */
+    protected disposeHostPreExecute(): void;
     /** v1.39：从独立覆盖存储读取会话 delta（不存在时返回继承默认 revision 0）。 */
     protected sessionOverrideOf(ref: string): SessionToolsetOverrideView;
     init(): Promise<void>;

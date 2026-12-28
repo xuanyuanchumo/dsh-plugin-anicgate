@@ -1,6 +1,7 @@
 /** v1.36：网关核心分层（从 gateway/core.ts 按领域拆分）：可见集/隐藏判定、调用频率与宿主校验。 */
 import type { BlockCode } from '../contracts.js'
 import { isOpenAdmission } from '../config.js'
+import { HIDDEN_TOOL_ERROR_NAME, hiddenToolDenial } from '../host/adapter.js'
 import type { PoolSnapshot, SessionState } from '../model/types.js'
 import { computeHiddenCallVerdict } from './hidden-verdict.js'
 import {
@@ -16,12 +17,56 @@ import { type SessionEntry } from '../session/session.js'
 import { effectiveSessionCallCountLimit, effectiveSessionPromotedLimit } from '../shared/limits.js'
 import { hashKey, sessionHash } from '../workspace/usage.js'
 import type { WorkspaceView } from '../workspace/types.js'
-import { type AgentLike, PROBE_BASE_MS, PROBE_MAX_MS, NON_DENIABLE } from './core-helpers.js'
+import {
+  type AgentLike,
+  agentKeyOf,
+  agentOfPayload,
+  PROBE_BASE_MS,
+  PROBE_MAX_MS,
+  NON_DENIABLE,
+} from './core-helpers.js'
 import { GatewayCoreAgent } from './core-agent.js'
 
 export abstract class GatewayCoreVisible extends GatewayCoreAgent {
   /** v1.41：隐藏调用首次反馈后立即放行（由 GatewayCorePolicy 实现，确保同一步后续调用不再 NOT_ACTIVE）。 */
   protected abstract promoteFeedbackToolNow(entry: SessionEntry, toolName: string): boolean
+
+  /**
+   * v1.42：插件级唯一全局 tools/pre-execute 回调。
+   * 按 exec.agent 路由到真实会话，禁止把其他会话的判定/计数施加到当前调用；
+   * 任何内部异常只计数并返回结构化 fail-open/fail-closed，绝不向宿主抛错。
+   */
+  protected async handleHostPreExecute(exec: unknown, next: unknown): Promise<unknown> {
+    const forward = async (): Promise<unknown> =>
+      typeof next === 'function' ? await (next as () => Promise<unknown>)() : { kind: 'allow' }
+    if (this.disposed || !this.cfg.enabled) return forward()
+    const e = (typeof exec === 'object' && exec !== null ? exec : {}) as {
+      name?: unknown
+      agent?: unknown
+    }
+    const name = typeof e.name === 'string' ? e.name : ''
+    if (!name) return forward()
+    const agent = agentOfPayload(e.agent)
+    const entry = agent ? this.sessions.get(agentKeyOf(agent)) : undefined
+    if (!entry) return forward()
+    let denial: ReturnType<typeof hiddenToolDenial> | null = null
+    try {
+      const verdict = this.hiddenCallVerdict(entry.agentId, name)
+      if (verdict.allow) this.visibleCall(entry.agentId, name)
+      else denial = hiddenToolDenial(verdict)
+    } catch (err) {
+      this.metrics.inc('pre_execute_error_total')
+      this.recordError('pre_execute', err)
+      if (this.cfg.failMode === 'closed') {
+        denial = {
+          reason: 'Gateway pre-execute check failed.',
+          info: { name: HIDDEN_TOOL_ERROR_NAME, code: 'INTERNAL_ERROR' },
+        }
+      }
+    }
+    if (denial) return { kind: 'deny', ...denial }
+    return forward()
+  }
 
   protected hiddenCallVerdict(
     agentId: string,

@@ -17,6 +17,8 @@ import type { ToolRecord } from '../model/types.js'
 import { resolveBase } from '../policy/base.js'
 import { canPromoteFeedbackNow, markFeedbackActivated } from './feedback-promote.js'
 import { buildResyncedDecision } from './policy-views.js'
+import { scheduleVisibilityOnce } from './visibility-scheduler.js'
+import { readWorkspaceFactFromHost, type WorkspaceFactRead } from './workspace-fact.js'
 import { listDiscoverItems, searchDiscoverItems } from './discover.js'
 import { buildToolExplain } from './explain.js'
 import { type SessionEntry } from '../session/session.js'
@@ -96,57 +98,10 @@ export abstract class GatewayCorePolicy extends GatewayCoreVisible {
     return false
   }
 
-  protected readWorkspaceFact(agent: AgentLike): {
-    raw: string | null
-    source: 'workingDirectory' | 'sessionHeader' | 'none'
-    hostId?: string
-  } {
-    try {
-      const session = agent.session
-      const svc = (agent.ctx?.get?.('workingDirectory', false) ?? undefined) as
-        | { get?: (s: unknown) => unknown; host?: (s: unknown) => unknown }
-        | undefined
-      if (svc && session) {
-        let hostId: string | undefined
-        let remoteCwd: string | null = null
-        let hostSelected = false
-        // v1.10（KB working-directory）：host(session) 返回 { id, cwd }，远程主机时项目发现应以 host.cwd 为准
-        try {
-          const host = typeof svc.host === 'function' ? svc.host(session) : undefined
-          if (typeof host === 'string' && host.length > 0) hostId = host
-          else if (host && typeof host === 'object') {
-            hostSelected = true
-            const h = host as { id?: unknown; cwd?: unknown }
-            if (typeof h.id === 'string' && h.id.length > 0) hostId = h.id
-            if (typeof h.cwd === 'string' && h.cwd.length > 0) remoteCwd = h.cwd
-          }
-        } catch {
-          // host 读取失败按本地处理
-        }
-        let raw: string | null = remoteCwd
-        // v1.11：host() 已选中远程宿主但缺少 cwd 时，不得回退到本地 svc.get 路径，避免把本地目录错绑到远程 hostId
-        if (raw === null && !hostSelected && typeof svc.get === 'function') {
-          const got = svc.get(session)
-          if (typeof got === 'string') raw = got
-          else if (got && typeof got === 'object') {
-            const g = got as Record<string, unknown>
-            if (typeof g.path === 'string') raw = g.path
-            else if (typeof g.cwd === 'string') raw = g.cwd
-            else if (typeof g.uri === 'string') raw = g.uri
-            else if (typeof g.href === 'string') raw = g.href
-          }
-        }
-        if (raw) {
-          return { raw, source: 'workingDirectory', ...(hostId ? { hostId } : {}) }
-        }
-        if (hostSelected) return { raw: null, source: 'none' }
-      }
-    } catch {
-      this.metrics.inc('workspace_resolve_failed_total')
-    }
-    const cwd = agent.session?.header?.cwd
-    if (typeof cwd === 'string' && cwd.length > 0) return { raw: cwd, source: 'sessionHeader' }
-    return { raw: null, source: 'none' }
+  protected readWorkspaceFact(agent: AgentLike): WorkspaceFactRead {
+    return readWorkspaceFactFromHost(agent, () =>
+      this.metrics.inc('workspace_resolve_failed_total'),
+    )
   }
 
   protected onWorkspaceCommitted(evt: {
@@ -283,15 +238,7 @@ export abstract class GatewayCorePolicy extends GatewayCoreVisible {
     }
     if (!canPromoteFeedbackNow(input)) return false
     markFeedbackActivated(state, toolName)
-    const agent = this.agentRefs.get(entry.agentId)
-    if (agent) {
-      const applied = this.applyVisibility(entry, agent, view)
-      if (applied) {
-        const finalNames = pool.names.filter((n) => state.activeSet.has(n))
-        state.appliedNames = finalNames
-        state.appliedFingerprint = computeFingerprint(pool, [...finalNames].sort(cmpStr))
-      }
-    }
+    this.scheduleFeedbackVisibility(entry)
     this.auditLog.push({
       kind: 'feedback_unlock',
       actor: 'policy',
@@ -302,6 +249,29 @@ export abstract class GatewayCorePolicy extends GatewayCoreVisible {
     this.metrics.inc('feedback_immediate_unlock_total')
     this.persistSessionEntry(entry)
     return true
+  }
+
+  /** v1.42：guard/pre-execute 唤醒栈内不同步改宿主 restrict，微任务合并刷新当前激活集。 */
+  protected scheduleFeedbackVisibility(entry: SessionEntry): void {
+    scheduleVisibilityOnce(
+      entry,
+      () => {
+        if (this.disposed || this.sessions.get(entry.agentId) !== entry) return
+        const agent = this.agentRefs.get(entry.agentId)
+        if (!agent) return
+        const view = this.views.get(entry.agentId) ?? null
+        if (!this.applyVisibility(entry, agent, view)) return
+        const pool = this.pool.current()
+        const finalNames = pool.names.filter((n) => entry.state.activeSet.has(n))
+        entry.state.appliedNames = finalNames
+        entry.state.appliedFingerprint = computeFingerprint(pool, [...finalNames].sort(cmpStr))
+        this.persistSessionEntry(entry)
+      },
+      (err) => {
+        this.metrics.inc('visibility_sync_failed_total')
+        this.recordError('visibility_sync', err)
+      },
+    )
   }
 
   protected reapplyAfterManual(entry: SessionEntry): void {

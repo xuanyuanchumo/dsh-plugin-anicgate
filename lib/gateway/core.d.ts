@@ -15,4 +15,4 @@ export { buildKeywords } from '../pool/pool.js';
 export declare const __test: {
     sha256Hex: typeof sha256Hex;
 };
-export { type AgentLike, type GatewayCoreOptions, agentKeyOf, sessionIdOf, deriveStepKey, extractMessageText, } from './core-helpers.js';
+export { type AgentLike, type GatewayCoreOptions, agentOfPayload, agentKeyOf, sessionIdOf, deriveStepKey, extractMessageText, } from './core-helpers.js';
