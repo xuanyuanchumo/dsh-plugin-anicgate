@@ -25,6 +25,12 @@ export declare abstract class GatewayCorePolicy extends GatewayCoreVisible {
     unlock(agentId: string | undefined, toolName: string): ManualResult;
     deny(agentId: string | undefined, toolName: string): ManualResult;
     undeny(agentId: string | undefined, toolName: string): ManualResult;
+    /**
+     * v1.41：首次隐藏调用反馈后立即放行该工具。
+     * 首调仍由 guard 返回 NOT_ACTIVE；满足自动解锁条件的工具在此立即写入 activeSet/feedbackActivated
+     * 并同步 restrict 与持久化，使同一步并行调用及后续步骤直接放行，不再依赖下一次 pre-step 才释放。
+     */
+    protected promoteFeedbackToolNow(entry: SessionEntry, toolName: string): boolean;
     protected reapplyAfterManual(entry: SessionEntry): void;
     evaluate(agentId: string): ManualResult;
     explain(agentId: string, toolName: string): ToolExplain | null;

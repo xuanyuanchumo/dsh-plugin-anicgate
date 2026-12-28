@@ -13,13 +13,16 @@ import {
 } from './visible-set.js'
 import { isManualOnly, isProgressive } from '../pool/derive.js'
 import { type SessionEntry } from '../session/session.js'
-import { SESSION_MAX_CALL_COUNTS, SESSION_MAX_PROMOTED } from '../shared/limits.js'
+import { effectiveSessionCallCountLimit, effectiveSessionPromotedLimit } from '../shared/limits.js'
 import { hashKey, sessionHash } from '../workspace/usage.js'
 import type { WorkspaceView } from '../workspace/types.js'
 import { type AgentLike, PROBE_BASE_MS, PROBE_MAX_MS, NON_DENIABLE } from './core-helpers.js'
 import { GatewayCoreAgent } from './core-agent.js'
 
 export abstract class GatewayCoreVisible extends GatewayCoreAgent {
+  /** v1.41：隐藏调用首次反馈后立即放行（由 GatewayCorePolicy 实现，确保同一步后续调用不再 NOT_ACTIVE）。 */
+  protected abstract promoteFeedbackToolNow(entry: SessionEntry, toolName: string): boolean
+
   protected hiddenCallVerdict(
     agentId: string,
     name: string,
@@ -54,6 +57,8 @@ export abstract class GatewayCoreVisible extends GatewayCoreAgent {
     })
     if (verdict.allow) return { allow: true }
     const code = verdict.code ?? 'NOT_ACTIVE'
+    const canRelease =
+      verdict.enqueueable === true && (verdict.enqueue || verdict.alreadyQueued) === true
     if (verdict.enqueue) state.feedbackQueue.push(name)
     this.metrics.inc('hidden_calls_blocked_total', { code })
     this.auditLog.push({
@@ -63,6 +68,13 @@ export abstract class GatewayCoreVisible extends GatewayCoreAgent {
       reasonCode: code,
       workspace: view?.index ?? undefined,
     })
+    let released = false
+    // v1.41：首次隐藏调用仍返回 NOT_ACTIVE；满足自动解锁条件时立即写入 activeSet/feedbackActivated
+    // 并同步 restrict，后续同批/后续步调用直接命中 activeSet 放行，不再重复 NOT_ACTIVE。
+    if (canRelease && this.promoteFeedbackToolNow(entry, name)) {
+      released = true
+      this.recordToolDemand(agentId, name)
+    }
     if (verdict.bypass) {
       return {
         allow: false,
@@ -72,12 +84,27 @@ export abstract class GatewayCoreVisible extends GatewayCoreAgent {
     }
     const tail =
       verdict.enqueueable && (verdict.enqueue || verdict.alreadyQueued)
-        ? '已记录为解锁候选；如为禁止项请调整工作空间策略。'
+        ? released
+          ? '已记录为解锁候选并立即放行，后续调用将成功；如为禁止项请调整工作空间策略。'
+          : '已记录为解锁候选；如为禁止项请调整工作空间策略。'
         : '未加入自动解锁候选；如为禁止项请调整工作空间策略，或手动解锁。'
     return {
       allow: false,
       code,
       reason: `工具「${name}」当前不在本会话可见工具集中（${code}）。${tail}`,
+    }
+  }
+
+  /** v1.41：统一记录工具需求（放行调用与隐藏反馈共用，按工作空间桶隔离统计）。 */
+  protected recordToolDemand(agentId: string, name: string): void {
+    const entry = this.sessions.get(agentId)
+    const boundKey = entry?.runtime.boundKey
+    if (!boundKey) return
+    this.workspace.usage.recordUsage(hashKey(boundKey), sessionHash(agentId), name, this.now())
+    this.usageCounter += 1
+    if (this.usageCounter % 20 === 0) {
+      const flushing = this.flushUsage()
+      void this.track(flushing)
     }
   }
 
@@ -87,16 +114,8 @@ export abstract class GatewayCoreVisible extends GatewayCoreAgent {
     if (name === 'gateway_status' || name === 'gateway_tools') return
     this.recordCallFrequency(entry, name)
     // 按工作空间桶统计（GW-FR-026）；会话只落不可逆哈希，避免跨空间污染自动拉取
-    const boundKey = entry.runtime.boundKey
-    if (boundKey) {
-      this.workspace.usage.recordUsage(hashKey(boundKey), sessionHash(agentId), name, this.now())
-    }
+    this.recordToolDemand(agentId, name)
     this.metrics.inc('tool_calls_total')
-    this.usageCounter += 1
-    if (this.usageCounter % 20 === 0) {
-      const flushing = this.flushUsage()
-      void this.track(flushing)
-    }
   }
 
   /**
@@ -121,7 +140,7 @@ export abstract class GatewayCoreVisible extends GatewayCoreAgent {
     if (!this.isInSessionUniverse(entry, name)) return
     const counts = entry.runtime.callCounts
     const prev = counts.get(name) ?? 0
-    if (prev === 0 && counts.size >= SESSION_MAX_CALL_COUNTS) {
+    if (prev === 0 && counts.size >= effectiveSessionCallCountLimit(pool.names.length)) {
       const oldest = counts.keys().next().value as string | undefined
       if (oldest !== undefined) counts.delete(oldest)
     }
@@ -130,7 +149,7 @@ export abstract class GatewayCoreVisible extends GatewayCoreAgent {
     if (next < this.cfg.promoteAfterCalls) return
     const promoted = entry.state.promotedTools
     if (promoted.has(name) || entry.state.baseSet.includes(name)) return
-    if (promoted.size >= SESSION_MAX_PROMOTED) {
+    if (promoted.size >= effectiveSessionPromotedLimit(pool.names.length)) {
       this.metrics.inc('dynamic_base_promoted_capped_total')
       return
     }

@@ -17,6 +17,7 @@ import type { SessionEntry } from '../session/session.js'
 import { normalizeSessionToolsetPatch } from '../session/toolset-store.js'
 import { solveInheritedToolset, solveSessionToolset } from '../session/toolset-solver.js'
 import { composeWorkspaceView } from '../workspace/view.js'
+import { deriveSessionUniverse } from './preset-scope.js'
 import type {
   SessionMemberLocation,
   WorkspaceSessionMember,
@@ -122,7 +123,22 @@ export abstract class GatewayCoreSession extends GatewayCoreService {
     const pool = this.pool.current()
     const view = this.sessionViewFor(ctx)
     const entry = ctx.entry
-    const universe = entry ? this.sessionUniverseFor(entry) : null
+    // v1.41：未运行会话也按「预设官方工具集 ∪ 根作用域插件 ∪ 内部入口」投影会话可见域，
+    // 使工作空间/会话抽屉能展示并自定义根级插件工具（如 timeline_pull/gitkb_check）。
+    const universe = entry
+      ? this.sessionUniverseFor(entry)
+      : ctx.presetKnown || ctx.presetId
+        ? deriveSessionUniverse(
+            {
+              presetId: ctx.presetId,
+              universeKnown: true,
+              presetScopeNames: null,
+              hostExemptNames: new Set<string>(),
+              ptcBypass: false,
+            },
+            this.presetSources(),
+          )
+        : null
     const baseActive = this.presetToolsetBaseActive()
     const inherited = solveInheritedToolset({
       presetId: ctx.presetId,

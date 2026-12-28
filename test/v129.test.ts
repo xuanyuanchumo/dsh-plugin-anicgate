@@ -58,8 +58,13 @@ describe('v1.29 resolveBase preset toolset tier', () => {
       'gateway_tools',
       ...PRESET_CORE_NAMES,
     ])
-    expect(r.baseSet.slice(1 + PRESET_CORE_NAMES.length)).toEqual(['cua_run_code', 'dsh_kb_search'])
-    expect(r.truncated).toBe(true)
+    // v1.41：maxBaseTools 正数为软下限，显式 baseTools 会驱动有效配额自动扩展（2→3），不再截断用户显式工具
+    expect(r.baseSet.slice(1 + PRESET_CORE_NAMES.length)).toEqual([
+      'cua_run_code',
+      'dsh_kb_search',
+      'team_task_list',
+    ])
+    expect(r.truncated).toBe(false)
     // manual-only 启发式不作用于预设官方工具（如 job_kill 名字含危险词仍随预设加载）
     expect(r.baseSet).toContain('job_kill')
 
@@ -444,13 +449,13 @@ describe('v1.29 panel and contract bindings', () => {
       read(join(root, 'src/contracts/gateway.ts'), 'utf8') +
       read(join(root, 'src/contracts/diagnostics.ts'), 'utf8')
     expect(contracts).toContain('presetToolsetApplied?: boolean')
-    expect(contracts).toContain("API_VERSION = '1.40.0'")
+    expect(contracts).toContain("API_VERSION = '1.41.0'")
     const index =
       read(join(root, 'src/index.ts'), 'utf8') + read(join(root, 'src/plugin-schema.ts'), 'utf8')
     expect(index).toContain('presetToolsetBaseEnabled')
     const dshPlugin = JSON.parse(read(join(root, 'dsh-plugin.json'), 'utf8')) as {
       version: string
     }
-    expect(dshPlugin.version).toBe('1.40.0')
+    expect(dshPlugin.version).toBe('1.41.0')
   })
 })

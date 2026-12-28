@@ -46,8 +46,9 @@ export interface BaseResult {
  *    最多 3 个 search/web/read 只读工具（如 chat 预设的 web_search/web_fetch）；
  *    v1.24 默认 open 准入时改为仅官方来源核心角色覆盖（read / file-search / image-read，最多 4 个），
  *    无官方核心时基础集仅内部入口，不再回退第三方搜索/网页工具；legacy-cap 保留上述旧行为；
- * 5. 合并去重后逐个判定可用性：不可用 → `suspended`；可用且未超过 `maxBaseTools`（不含内部工具）→ `baseSet`；超过 → `truncated`；
- * 6. 无用户/hint/auto/晋升基础工具且 `allowEmptyBase=false` 时退化为池序前 `maxBaseTools` 个（同样受 universe 约束）；
+ * 5. 合并去重后逐个判定可用性：不可用 → `suspended`；可用且未超过动态基础配额（v1.41：`effectiveBaseToolsLimit`，
+ *    配置 `maxBaseTools` 为软下限并至少容纳全部显式 `baseTools`，0 仍表示关闭非内部基础注入，不含内部工具）→ `baseSet`；超过 → `truncated`；
+ * 6. 无用户/hint/auto/晋升基础工具且 `allowEmptyBase=false` 时退化为池序前同样动态配额个（同样受 universe 约束）；
  * 本函数不处理 pinned：`seed = ((P(w) ∪ B) ∩ P_av) ∩ E(w)` 由 decideStep / workspace view 合成。
  */
 export declare function resolveBase(pool: PoolSnapshot, cfg: Config, options?: BaseOptions): BaseResult;

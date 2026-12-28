@@ -47,6 +47,7 @@ export interface SessionToolItem {
   internal: boolean
   inPreset: boolean
   inInheritedBase: boolean
+  inSessionUniverse: boolean
   included: boolean
   origin: string
   state: string

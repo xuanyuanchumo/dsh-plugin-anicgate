@@ -90,7 +90,6 @@ export function decideStep(input: DecideInput): Decision {
   const overrideInfo = sessionOverrideInfo(ctx.sessionToolset, internal)
   const pinned = dedupe(state.pinnedSnapshot).filter((n) => !overrideInfo?.removed.has(n))
 
-  // [1] base resolve (session_init / needBaseResolve / pool.version 变化)
   let baseSet = state.baseSet
   let structuralChanged = false
   if (needResolve) {
@@ -178,10 +177,15 @@ export function decideStep(input: DecideInput): Decision {
     }
   }
 
-  // [2.2] v1.8 P-08：非首步目录切换 → 丢弃旧空间解锁集，仅保留 seed = pinned ∪ base（已通过 [2] 约束）
+  // [2.2] v1.8 P-08：非首步目录切换 → 丢弃旧空间解锁集，仅保留 seed = pinned ∪ base（已通过 [2] 约束）。
+  // v1.41：会话级隐藏调用反馈激活（feedbackActivated）跨目录切换保留，再由 [3] 按新工作空间 allowed/denied 收紧，
+  // 避免同一会话切换工作目录后高频工具再次触发 NOT_ACTIVE。
+  const feedbackActivated = new Set(state.feedbackActivated ?? [])
   if (ctx.workspaceSwitched) {
     const seed = new Set(
-      [...pinned, ...baseSet].filter((n) => !deactivated.has(n) || internal.has(n)),
+      [...pinned, ...baseSet, ...feedbackActivated].filter(
+        (n) => !deactivated.has(n) || internal.has(n),
+      ),
     )
     for (const n of active) {
       if (!seed.has(n)) {
@@ -208,18 +212,21 @@ export function decideStep(input: DecideInput): Decision {
   for (const n of active) {
     if (state.denied.has(n)) {
       active.delete(n)
+      feedbackActivated.delete(n)
       structuralChanged = true
       reasons.push({ type: 'manual_deny', tool: n })
       continue
     }
     if (overrideInfo?.removed.has(n)) {
       active.delete(n)
+      feedbackActivated.delete(n)
       structuralChanged = true
       reasons.push({ type: 'session_override', tool: n })
       continue
     }
     if (view?.denied.has(n)) {
       active.delete(n)
+      feedbackActivated.delete(n)
       structuralChanged = true
       reasons.push({ type: 'workspace_reconcile', tool: n })
       continue
@@ -227,12 +234,14 @@ export function decideStep(input: DecideInput): Decision {
     const rec = pool.byName.get(n)
     if (!rec || !rec.registered) {
       active.delete(n)
+      feedbackActivated.delete(n)
       structuralChanged = true
       reasons.push({ type: 'tool_unregistered', tool: n })
       continue
     }
     if (rec.availability !== null && !rec.availability.available) {
       active.delete(n)
+      feedbackActivated.delete(n)
       suspended.add(n)
       structuralChanged = true
       reasons.push({ type: 'suspended_unavailable', tool: n })
@@ -245,18 +254,21 @@ export function decideStep(input: DecideInput): Decision {
     ) {
       // v1.8 U-01：热切 deny 后即时对账，移出未纳管工具（此前按 allow/observe 放行进入 active 的）
       active.delete(n)
+      feedbackActivated.delete(n)
       structuralChanged = true
       reasons.push({ type: 'unmanaged_reconcile', tool: n })
       continue
     }
     if (allowed !== null && !allowed.has(n)) {
       active.delete(n)
+      feedbackActivated.delete(n)
       structuralChanged = true
       reasons.push({ type: 'workspace_reconcile', tool: n })
       continue
     }
     if (!inUniverse(n)) {
       active.delete(n)
+      feedbackActivated.delete(n)
       structuralChanged = true
       reasons.push({ type: 'preset_reconcile', tool: n })
     }
@@ -272,7 +284,6 @@ export function decideStep(input: DecideInput): Decision {
   // v1.24 open 准入下精确反馈直接放行（无单步额度/预算截断）；legacy-cap 保留旧共享额度与预算。
   let unlockedCount = 0
   let tokensNow = tokensOf(pool, active)
-  const feedbackActivated = new Set(state.feedbackActivated ?? [])
   const manualOnly: string[] = []
   const blockManual = (name: string): void => {
     if (!manualOnly.includes(name)) manualOnly.push(name)

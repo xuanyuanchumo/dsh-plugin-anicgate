@@ -3,7 +3,9 @@
  * - 服务端 `src/config.ts` 校验与客户端 `src/client/pages/Config.ts` 表单 min/max 共用本表，杜绝两端漂移；
  * - v1.25：工具相关列表上限改为「动态扩容 + 高安全护栏」：运行期按当前池规模自动扩容（见动态极限函数），
  *   常量仅作为存储/内存保护的最终护栏，避免 310+ 工具宿主被 64/128/256 等旧固定上限截断；
- * - `PROFILE_MAX_PINNED` / `PROFILE_MAX_DENIED` 仅作为持久化校验的最终护栏，不再直接等于生效上限。
+ * - `PROFILE_MAX_PINNED` / `PROFILE_MAX_DENIED` 仅作为持久化校验的最终护栏，不再直接等于生效上限；
+ * - v1.41：baseTools / promoted / callCounts / feedbackQueue 统一纳入「配置值作软下限、按需求或池规模
+ *   自动扩容、4096 最终护栏」模型，避免显式 baseTools 被默认 24 截断及高频工具反馈候选被固定上限拒绝。
  */
 export const PROFILE_MAX_PINNED = 4096
 export const PROFILE_MAX_DENIED = 4096
@@ -111,4 +113,36 @@ export const WORKSPACE_SESSIONS_PAGE_MAX = 200
 export function effectivePoolCapacity(configured: number, observed: number): number | null {
   if (configured <= 0) return null
   return Math.max(configured, observed)
+}
+
+/** v1.41：通用工具相关动态配额最终护栏（防内存/持久化滥用，不是准入预算）。 */
+export const EFFECTIVE_TOOL_QUOTA_HARD = 4096
+
+function quotaSize(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0
+}
+
+/**
+ * v1.41 动态配额模型：配置值仅作软下限，容量随当前实际需求单调扩展：
+ *   E(configured, demand) = min(HARD, max(configured, demand))
+ * - baseTools：至少容纳用户显式配置的基础工具，避免默认 24 截断用户添加的高频工具；
+ * - promoted/callCounts/feedbackQueue：随当前工具池规模 N 自动扩容，避免 310+ 工具宿主被旧固定上限截断。
+ */
+export function effectiveBaseToolsLimit(configured: number, explicitCount: number): number {
+  const configuredSize = quotaSize(configured)
+  // 0 表示显式关闭非内部基础注入（保留旧语义）；正数作为软下限，至少容纳用户显式 baseTools。
+  if (configuredSize <= 0) return 0
+  return Math.min(EFFECTIVE_TOOL_QUOTA_HARD, Math.max(configuredSize, quotaSize(explicitCount)))
+}
+
+export function effectiveSessionPromotedLimit(poolSize: number): number {
+  return Math.min(EFFECTIVE_TOOL_QUOTA_HARD, Math.max(SESSION_MAX_PROMOTED, quotaSize(poolSize)))
+}
+
+export function effectiveSessionCallCountLimit(poolSize: number): number {
+  return Math.min(EFFECTIVE_TOOL_QUOTA_HARD, Math.max(SESSION_MAX_CALL_COUNTS, quotaSize(poolSize)))
+}
+
+export function effectiveFeedbackQueueLimit(poolSize: number): number {
+  return Math.min(EFFECTIVE_TOOL_QUOTA_HARD, Math.max(64, quotaSize(poolSize)))
 }

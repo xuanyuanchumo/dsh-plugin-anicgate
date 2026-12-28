@@ -2,9 +2,15 @@
 
 > Single-package DeepSeek Harness (DSH) plugin: workspace-scoped minimal tool sets, progressive disclosure, dynamic filtering and cache-first visibility control, with a bundled React operations panel and host-side HTTP bridge.
 >
-> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.40 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
+> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.41 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
 
 [中文 README](./README.md) · [Documentation set](./docs/README.md) · [Changelog](./CHANGELOG.md)
+
+## v1.41 immediate release after first NOT_ACTIVE and dynamic quota expansion
+
+v1.41 (`feature/v1.41-feedback-quota`, `API_VERSION=1.41.0`) keeps the first hidden-call `NOT_ACTIVE` while releasing eligible tools inside the same guard: once feedback is recorded, the tool is marked `activeSet/feedbackActivated`, host restrictions are updated synchronously and the session entry is persisted, so parallel/retried calls and later steps succeed without waiting for the next pre-step. Snapshot-restored `feedbackQueue` entries are validated and released on the first call, workspace switches preserve `feedbackActivated` within the new workspace bounds, and explicitly `deactivated` tools never re-enter candidates. `baseTools`, dynamic promotion, call-count and feedback-queue limits now share a dynamic model (configured value as soft lower bound, demand/pool-size expansion, 4096 hard guardrail), so explicit `baseTools` are no longer truncated by the default 24. Unseen sessions project host root-scope plugin tools (`timeline_*`/`gitkb_*`) into the session universe with `inSessionUniverse`, allowing per-session custom `added` within workspace `scope/denied` hard bounds; test fixtures align `restrict` with the host's official intersection semantics.
+
+- **Tests & docs**: 7 new tests in `test/v141.test.ts` (52 files / 384 cases total); new doc 37, 46 docs total (gateway 00–37), version `1.41.0`; gate green, sandbox 39/39 and real-machine 37/37 passed.
 
 ## v1.40 session header entry, current-session drawer and session panel section
 

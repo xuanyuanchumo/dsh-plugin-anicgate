@@ -215,6 +215,8 @@ export function solveSessionToolset(
       ...inherited.workspacePinned,
       ...inherited.suspended,
       ...input.presetTools,
+      ...(input.universe ? [...input.universe] : []),
+      ...(input.presetKnown ? [...presetSet] : []),
       ...effectiveAdded,
       ...effectiveRemoved,
       ...removedInput,
@@ -232,6 +234,9 @@ export function solveSessionToolset(
     const internalTool = internal.has(name)
     const available = isAvailableTool(pool, name)
     const included = effectiveBaseSet.has(name) || effectivePinnedSet.has(name)
+    const inSessionUniverse =
+      internalTool ||
+      (universe !== null ? universe.has(name) : input.presetKnown ? presetSet.has(name) : false)
     let state: SessionToolState
     let reasonCode: string | undefined
     const conflictCode = conflictByTool.get(name)
@@ -267,6 +272,7 @@ export function solveSessionToolset(
       internal: internalTool,
       inPreset: presetSet.has(name),
       inInheritedBase: inheritedSet.has(name),
+      inSessionUniverse,
       included,
       origin,
       state,
