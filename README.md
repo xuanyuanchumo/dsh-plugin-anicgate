@@ -2,7 +2,7 @@
 
 > 单包 DSH 插件：**工作空间最小工具集 + 渐进披露 + 动态筛选 + 缓存优先**，并内置只读优先的 React 运维面板与宿主侧 HTTP 桥。
 >
-> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查，并以真实 DSH 0.3.0-rc.5 随包官方文档/类型复核 0.3 API 契约；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7～v1.40 已在真实 DSH 0.3.0-rc.5 桌面宿主完成沙箱与真机验证。
+> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查，并以真实 DSH 0.3.0-rc.5 随包官方文档/类型复核 0.3 API 契约；最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7～v1.41 已在真实 DSH 0.3.0-rc.5 桌面宿主完成沙箱与真机验证。
 
 ## 特性
 
@@ -17,6 +17,12 @@
 - **审计服务端闭环**：`/audit/query` 提供 kind/tool/actor/workspace/reasonCode/q/时间范围过滤、排序、分页、统计与分面；`/audit/export` 支持 JSON/CSV（≤5000 条、truncated 标记、RFC 4180 转义与公式注入防护）；面板提供统计卡、筛选、事件详情与导出下载。
 - **运维面板**：七标签（Overview / Workspaces / Pool / Session / Audit / Diagnostics / Config，v1.28 新增诊断页），支持策略矩阵、预览、乐观锁保存（`If-Match`）、审计与只读解释；面板失败仅丢 UI，不影响网关策略。`.tg-root` 为独立纵向滚动容器（适配宿主固定视口高度，长内容不被裁切）；工具池/审计统一客户端分页（默认 20 条/页，可选 20/50/100，页码窗口 + 首末页 + 摘要，搜索/筛选/改页大小自动回第 1 页）；表格最小宽度 720px，窄屏在容器内横向滚动且可聚焦，长详情换行并保留 `title` 全文；总览五卡片快捷入口、工具池↔审计按工具预筛选、会话/工作空间互跳与无会话一键绑定。样式经宿主 `ModuleLoader meta.stylesheets` 安装并只使用官方语义 token（明暗主题自适应、0.5px 中性描边、hover 媒体守卫、减动效与移动端触控尺寸）；语言切换即时重渲染；插件管理页展示 `locale/en.json`、`locale/zh.json` 与 36×36 透明底 `icon.svg`。
 - **安全边界**：HTTP 桥仅本机回环 + 同源 + 桌面标记校验（加密 socket 默认端口感知与严格 JSON Content-Type）；写路由令牌桶限流；请求体上限、超时、统一错误码信封与可选字段路径 `errors`；`bridge.enabled=false` 热禁用即时 503；工作空间存储默认 4 MiB / 256 档案（按池规模动态放宽列表上限并保留 4096 项安全护栏）、状态文件 8 MiB + 校验和 + `.bak`、`lstat` 拒绝符号链接与非普通文件、POSIX `0700/0600` 权限；GET 304 在途缓存失效时无条件重取（v1.11）；词表超量/非法键/控制字符拒绝（v1.12）；配置/工作空间热更新保留有效视图、`frozenView` 延迟放宽与每步重算超预算（v1.13）；隐藏调用统一返回结构化 `ToolErrorInfo`（`name=GatewayHiddenToolError` + `code`），宿主事件监听器全量防抛（v1.14）。
+
+## v1.41 首次 NOT_ACTIVE 后即时放行与动态配额扩展摘要
+
+v1.41（`feature/v1.41-feedback-quota`，`API_VERSION=1.41.0`）解决用户反馈的「首次隐藏调用 `NOT_ACTIVE` 可接受，但后续不能频繁 `NOT_ACTIVE`」与动态配额扩展：首次隐藏调用仍返回 `NOT_ACTIVE`，满足自动解锁条件的工具在当次守卫内即时写入 `activeSet/feedbackActivated`、同步宿主 restrict 并持久化，同一步并行/重试与后续步骤直接放行；旧快照残留 `feedbackQueue` 首调即校验释放；目录切换保留仍符合新工作空间约束的 `feedbackActivated`；显式 `deactivated` 不再进入候选。`baseTools`/动态晋升/调用计数/反馈队列统一为「配置作软下限、按需求或池规模自动扩容、4096 最终护栏」模型，显式 `baseTools` 不再被默认 24 截断。未运行会话投影宿主根级插件工具（`timeline_*`/`gitkb_*` 等）并新增 `inSessionUniverse`，会话自定义可在工作空间 `scope/denied` 硬上界内增量添加；夹具 `restrict` 对齐宿主官方交集语义。
+
+- **测试与文档**：新增 `test/v141.test.ts` 7 条，全量 52 测试文件 384 条；新增文档 37 号，文档集 46 篇（网关端 00～37），版本统一 `1.41.0`；门禁全绿、沙箱 39/39、真机 37/37。
 
 ## v1.40 会话栏入口、当前会话独立抽屉与会话面板分区摘要
 

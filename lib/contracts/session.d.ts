@@ -83,6 +83,8 @@ export interface SessionToolItem {
     internal: boolean;
     inPreset: boolean;
     inInheritedBase: boolean;
+    /** v1.41：工具位于会话可见域（预设可见域/宿主作用域）内，可在自定义最小工具集中添加。 */
+    inSessionUniverse: boolean;
     included: boolean;
     origin: SessionToolOrigin;
     state: SessionToolState;

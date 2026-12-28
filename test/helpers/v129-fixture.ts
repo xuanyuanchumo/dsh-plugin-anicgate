@@ -106,14 +106,21 @@ export function makeAgent(id: string, initialVisible: string[]): TestAgent {
   const guards: Array<(e: { name?: string; agent?: unknown }) => unknown> = []
   const preExecute: Array<(exec: unknown, next?: unknown) => Promise<unknown>> = []
   let visible = [...initialVisible]
+  const baseVisible = [...initialVisible]
+  const restrictions: Array<Set<string>> = []
+  const recompute = (): void => {
+    visible = baseVisible.filter((n) => restrictions.every((deny) => !deny.has(n)))
+  }
   const tools: ToolsScopeFace = {
     restrict: (filter) => {
       deny.push([...(filter.deny ?? [])])
-      const saved = [...visible]
       const banned = new Set(filter.deny ?? [])
-      visible = visible.filter((n) => !banned.has(n))
+      restrictions.push(banned)
+      recompute()
       return () => {
-        visible = saved
+        const idx = restrictions.indexOf(banned)
+        if (idx >= 0) restrictions.splice(idx, 1)
+        recompute()
       }
     },
     guard: (g) => {
@@ -141,6 +148,9 @@ export function makeAgent(id: string, initialVisible: string[]): TestAgent {
     guards,
     preExecute,
     setVisible: (names) => {
+      baseVisible.length = 0
+      baseVisible.push(...names)
+      restrictions.length = 0
       visible = [...names]
     },
     visible: () => [...visible],

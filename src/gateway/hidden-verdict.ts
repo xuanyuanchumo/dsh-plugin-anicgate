@@ -10,6 +10,7 @@ import type { BlockCode } from '../contracts.js'
 import type { Config } from '../config.js'
 import type { PoolSnapshot, SessionState } from '../model/types.js'
 import { isAutoUnlockEligible, isGovernedUnmanaged, isManualOnly } from '../pool/derive.js'
+import { effectiveFeedbackQueueLimit } from '../shared/limits.js'
 
 export interface HiddenVerdictInput {
   cfg: Config
@@ -99,16 +100,20 @@ export function computeHiddenCallVerdict(input: HiddenVerdictInput): HiddenVerdi
     else code = 'NOT_REGISTERED'
   }
 
-  // 反馈队列只收「纳管、可用、非 suspended、非 manual、非用户/工作空间禁止、非范围外」的候选（12 表 feedbackQueue；防队列污染）
+  // 反馈队列只收「纳管、可用、非 suspended、非 deactivated、非 manual、非用户/工作空间禁止、非范围外」的候选
+  // （12 表 feedbackQueue；防队列污染）。v1.41：显式 deactivate 的工具不得被反馈自动回填。
   const enqueueable =
     code === 'NOT_ACTIVE' &&
     rec !== undefined &&
     isGovernedUnmanaged(rec, cfg) &&
     isAutoUnlockEligible(rec, cfg) &&
     !state.suspended.has(name) &&
+    !state.deactivated?.has(name) &&
     cfg.autoUnlock
   const alreadyQueued = state.feedbackQueue.includes(name)
   const enqueue =
-    enqueueable && !alreadyQueued && state.feedbackQueue.length < Math.max(64, pool.names.length)
+    enqueueable &&
+    !alreadyQueued &&
+    state.feedbackQueue.length < effectiveFeedbackQueueLimit(pool.names.length)
   return { allow: false, code, enqueueable, enqueue, alreadyQueued }
 }

@@ -140,7 +140,7 @@ export function useSessionToolsetEditor(
     if (row.internal) return true
     if (row.state === 'blocked' && !row.included) return true
     if (!row.included && !baseSet.has(row.name)) {
-      return !row.available || (!row.inPreset && !row.inInheritedBase)
+      return !row.available || !row.inSessionUniverse
     }
     return false
   }

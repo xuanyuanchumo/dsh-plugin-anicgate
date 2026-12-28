@@ -2,6 +2,35 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.41.0] - 2026-12-28
+
+v1.41 首次隐藏调用 `NOT_ACTIVE` 后即时放行与动态配额扩展（`feature/v1.41-feedback-quota`）：依据真实 profile 中同秒多次 `hidden_call_blocked`、遗留 `feedbackQueue` 与根级插件工具可见域缺口，修复高频工具重复阻断并把工具相关配额统一到按需求/池规模自动扩容、4096 护栏的模型。
+
+### Added
+
+- 新增纯函数域 `src/gateway/feedback-promote.ts`：`canPromoteFeedbackNow` 校验开放准入/自动解锁开关、工具注册与可用性、会话可见域、未纳管/手动策略/托管 `autoUnlock=false`、工作空间自定义视图 denied/allowed 与显式 `deactivated`；`markFeedbackActivated` 原子更新 `activeSet`/`feedbackActivated` 并清理队列。
+- 新增 `src/gateway/policy-views.ts` 的 `buildResyncedDecision`，供手工与即时同步后构造占位决策；新增指标 `feedback_immediate_unlock_total` 与审计 `feedback_unlock { detail: { mode: 'immediate' } }`。
+- 会话最小工具集 `SessionToolItem` 新增 `inSessionUniverse`；未运行会话通过合成会话投影 `预设官方 ∪ hostRootTools ∪ internal` 可见域，根级插件工具（`timeline_*`/`gitkb_*` 等）可在会话详情列出并由自定义 `added` 添加。
+- 新增 `test/v141.test.ts` 7 条测试与文档 `docs/网关端规范/37-首次NOT_ACTIVE后即时放行与动态配额扩展研究.md`。
+
+### Changed
+
+- `hiddenCallVerdict` 首次隐藏调用仍返回 `NOT_ACTIVE`，满足条件且 `enqueue`/`alreadyQueued` 时在同守卫调用 `promoteFeedbackToolNow`：写入激活态、同步宿主 restrict 与 `appliedNames`/`appliedFingerprint`、审计/指标/持久化，使同一步并行重试与后续步骤直接放行；旧快照遗留 `feedbackQueue` 首调即校验释放。
+- `decideStep [2.2]` 工作空间切换 seed 保留 `pinned ∪ baseSet ∪ feedbackActivated`（过滤 `deactivated`），`[3]` 各对账分支清理失效 `feedbackActivated`；`deny` 同步清理 `feedbackActivated`。
+- `src/shared/limits.ts` 新增 `EFFECTIVE_TOOL_QUOTA_HARD=4096` 与 `effectiveBaseToolsLimit`/`effectiveSessionPromotedLimit`/`effectiveSessionCallCountLimit`/`effectiveFeedbackQueueLimit`；`resolveBase` 显式基础工具不再被默认 `maxBaseTools=24` 截断（0 仍保留关闭语义）；旧 v1.29 固定上限断言同步动态配额语义。
+- 前端 `session-toolsets.ts` 禁用条件改为 `!row.available || !row.inSessionUniverse`，允许添加会话 universe 内预设外根工具；`inPreset` 仅作展示徽标；版本统一 `1.41.0`，文档集 46 篇（网关端 00～37），manifest `setVersion=1.41`；全量 52 测试文件 384 用例，沙箱 39/39、真机 37/37 通过，`client.js` 204.1 KB。
+
+### Fixed
+
+- 修复同一步并行/重试调用在下次 pre-step 前反复 `NOT_ACTIVE` 的问题；修复会话 dispose/重启后遗留 `feedbackQueue` 再次阻断的问题；修复目录切换丢弃 `feedbackActivated` 导致再次阻断的问题。
+- 修复显式 `deactivated` 工具仍可进入隐藏反馈候选的队列污染问题。
+- 修复未运行会话详情缺少根作用域插件工具、前端无法在会话自定义中添加的问题；同步测试夹具 `v124-fixture`/`v129-fixture` 的 `restrict` 为宿主官方交集语义（先 `applyRestriction` 成功再 dispose 旧适配器）。
+
+### Security
+
+- 即时放行严格复用统一策略校验：工作空间 `scope/denied` 恒为硬上界、显式 `deactivated`/`denied`/不可用/未纳管/manual-only/托管 `autoUnlock=false` 不自动放行；工作空间切换后仅保留仍满足新工作空间 allowed 与可用域的反馈激活项；内部入口不可由会话自定义移除。
+- 所有动态配额经 `Math.floor` 归一化并封顶 4096，保留持久化 512/1024 与 profile suggestions 128 护栏；即时放行不新增网络面与宿主私有 API，审计/指标不记录原始 sessionId/cwd/路径。
+
 ## [1.40.0] - 2026-12-27
 
 v1.40 会话栏入口、当前会话独立抽屉与会话面板分区（`feature/v1.40-session-drawer`）：依据 DSH 0.3 官方客户端 slot 契约把逐会话最小工具集配置带到用户所在会话界面，并让主面板通过宿主 `useSessions` 定位当前会话。

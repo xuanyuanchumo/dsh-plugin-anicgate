@@ -6,11 +6,15 @@ import type { WorkspaceView } from '../workspace/types.js';
 import { type AgentLike } from './core-helpers.js';
 import { GatewayCoreAgent } from './core-agent.js';
 export declare abstract class GatewayCoreVisible extends GatewayCoreAgent {
+    /** v1.41：隐藏调用首次反馈后立即放行（由 GatewayCorePolicy 实现，确保同一步后续调用不再 NOT_ACTIVE）。 */
+    protected abstract promoteFeedbackToolNow(entry: SessionEntry, toolName: string): boolean;
     protected hiddenCallVerdict(agentId: string, name: string): {
         allow: boolean;
         reason?: string;
         code?: BlockCode;
     };
+    /** v1.41：统一记录工具需求（放行调用与隐藏反馈共用，按工作空间桶隔离统计）。 */
+    protected recordToolDemand(agentId: string, name: string): void;
     protected visibleCall(agentId: string, name: string): void;
     /**
      * v1.22：会话级工具调用频率计数与动态晋升。

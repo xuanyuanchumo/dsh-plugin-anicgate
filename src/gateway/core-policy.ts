@@ -13,8 +13,10 @@ import type {
 import { isOpenAdmission } from '../config.js'
 import { fingerprint as computeFingerprint } from '../cache/fingerprint.js'
 import { buildDenyList } from '../host/adapter.js'
-import type { Decision, ToolRecord } from '../model/types.js'
+import type { ToolRecord } from '../model/types.js'
 import { resolveBase } from '../policy/base.js'
+import { canPromoteFeedbackNow, markFeedbackActivated } from './feedback-promote.js'
+import { buildResyncedDecision } from './policy-views.js'
 import { listDiscoverItems, searchDiscoverItems } from './discover.js'
 import { buildToolExplain } from './explain.js'
 import { type SessionEntry } from '../session/session.js'
@@ -68,6 +70,7 @@ export abstract class GatewayCorePolicy extends GatewayCoreVisible {
       }
       return true
     }
+    // DSH tools.restrict 语义为「约束交集」；先应用新约束再释放旧约束，保持切换期间无可见性宽放间隙。
     const res = this.adapter.applyRestriction(agent.ctx?.tools, visible, allNames)
     if (res.ok) {
       this.disposeAdapter(rt)
@@ -236,6 +239,7 @@ export abstract class GatewayCorePolicy extends GatewayCoreVisible {
     entry.state.activeSet.delete(toolName)
     entry.state.suspended.delete(toolName)
     entry.state.feedbackQueue = entry.state.feedbackQueue.filter((n) => n !== toolName)
+    entry.state.feedbackActivated?.delete(toolName)
     this.reapplyAfterManual(entry)
     this.auditLog.push({ kind: 'manual_deny', actor: 'user', tool: toolName })
     return { ok: true, activeSetSize: entry.state.activeSet.size }
@@ -259,6 +263,47 @@ export abstract class GatewayCorePolicy extends GatewayCoreVisible {
     return { ok: true, activeSetSize: entry.state.activeSet.size }
   }
 
+  /**
+   * v1.41：首次隐藏调用反馈后立即放行该工具。
+   * 首调仍由 guard 返回 NOT_ACTIVE；满足自动解锁条件的工具在此立即写入 activeSet/feedbackActivated
+   * 并同步 restrict 与持久化，使同一步并行调用及后续步骤直接放行，不再依赖下一次 pre-step 才释放。
+   */
+  protected promoteFeedbackToolNow(entry: SessionEntry, toolName: string): boolean {
+    if (this.disposed || !this.cfg.enabled) return false
+    const state = entry.state
+    const pool = this.pool.current()
+    const view = this.views.get(entry.agentId) ?? null
+    const input = {
+      cfg: this.cfg,
+      pool,
+      state,
+      toolName,
+      view,
+      inUniverse: this.isInSessionUniverse(entry, toolName),
+    }
+    if (!canPromoteFeedbackNow(input)) return false
+    markFeedbackActivated(state, toolName)
+    const agent = this.agentRefs.get(entry.agentId)
+    if (agent) {
+      const applied = this.applyVisibility(entry, agent, view)
+      if (applied) {
+        const finalNames = pool.names.filter((n) => state.activeSet.has(n))
+        state.appliedNames = finalNames
+        state.appliedFingerprint = computeFingerprint(pool, [...finalNames].sort(cmpStr))
+      }
+    }
+    this.auditLog.push({
+      kind: 'feedback_unlock',
+      actor: 'policy',
+      tool: toolName,
+      workspace: view?.index ?? undefined,
+      detail: { mode: 'immediate' },
+    })
+    this.metrics.inc('feedback_immediate_unlock_total')
+    this.persistSessionEntry(entry)
+    return true
+  }
+
   protected reapplyAfterManual(entry: SessionEntry): void {
     const agent = this.agentRefs.get(entry.agentId)
     const view = this.views.get(entry.agentId) ?? null
@@ -272,24 +317,7 @@ export abstract class GatewayCorePolicy extends GatewayCoreVisible {
       entry.state.appliedNames = finalNames
       entry.state.appliedFingerprint = fp
     }
-    const decision: Decision = {
-      nextState: {
-        activeSet: new Set(entry.state.activeSet),
-        denied: new Set(entry.state.denied),
-        suspended: new Set(entry.state.suspended),
-      },
-      changed: true,
-      nextFingerprint: fp,
-      diff: { added: [], removed: [] },
-      reasons: [],
-      blocked: [],
-      candidateCount: 0,
-      candidates: [],
-      tokenEstimate: 0,
-      manualOnly: [],
-      warnings: [],
-    }
-    this.lastDecisions.set(entry.agentId, decision)
+    this.lastDecisions.set(entry.agentId, buildResyncedDecision(entry.state, fp))
     this.persistSessionEntry(entry)
   }
 
