@@ -218,6 +218,8 @@ export function decideStep(input: DecideInput): Decision {
       continue
     }
     if (overrideInfo?.removed.has(n)) {
+      // v1.43：会话自定义 only 约束最小常驻集，不剥夺按需动态/手工解锁；动态解锁后的工具跨步保留。
+      if (feedbackActivated.has(n) || state.manualActivated?.has(n)) continue
       active.delete(n)
       feedbackActivated.delete(n)
       structuralChanged = true

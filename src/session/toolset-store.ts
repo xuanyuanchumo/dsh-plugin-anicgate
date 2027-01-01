@@ -94,6 +94,7 @@ function validateEntry(v: unknown): (StoredSessionToolset & { ref: string }) | n
   if (added === null || removed === null) return null
   if (v.mode === 'inherit' && (added.length > 0 || removed.length > 0)) return null
   if (added.length + removed.length > SESSION_OVERRIDE_MAX_TOTAL) return null
+  for (const n of added) if (removed.includes(n)) return null
   if (typeof v.revision !== 'number' || !Number.isInteger(v.revision) || v.revision < 1) return null
   if (typeof v.updatedAt !== 'number' || !Number.isFinite(v.updatedAt)) return null
   return { ref: v.ref, mode: v.mode, added, removed, revision: v.revision, updatedAt: v.updatedAt }

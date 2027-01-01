@@ -142,14 +142,15 @@ export function SessionHeaderGatewayEntry(props: Record<string, unknown>): React
   const Portal = typeof portalFactory === 'function' ? (portalFactory as () => unknown)() : null
 
   useE(() => {
-    if (sessionId) rememberMainSession(sessionId)
-  }, [sessionId])
-  useE(() => {
     setOpen(false)
   }, [sessionId])
 
   const onClose = useC((): void => setOpen(false), [])
-  const onToggle = useC((): void => setOpen((v) => !v), [])
+  const onToggle = useC((): void => {
+    // v1.43：仅在用户主动打开本会话抽屉时更新最近主会话，避免多会话标题栏同时挂载时互相覆盖。
+    if (!open && sessionId) rememberMainSession(sessionId)
+    setOpen((v) => !v)
+  }, [open, sessionId])
 
   const trigger = h(
     'button',

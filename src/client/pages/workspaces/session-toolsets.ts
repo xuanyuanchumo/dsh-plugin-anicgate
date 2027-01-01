@@ -3,7 +3,7 @@
  * 会话列表来自 /workspaces/:idx/sessions；默认继承会话预设官方工具集，自定义为相对继承默认的 delta。
  * v1.40 起复用其详情加载/保存能力到会话栏独立抽屉（useSessionToolsetEditor）。
  */
-import { h, memo, useE, useM, useS, type ReactElement } from '../../react.js'
+import { h, memo, useE, useM, useR, useS, type ReactElement } from '../../react.js'
 import { t } from '../../i18n/dict.js'
 import { apiGet, apiWrite, errorText, isAborted, sessionPath, workspacePath } from '../../api.js'
 import { Badge, Button } from '../../ui.js'
@@ -59,14 +59,20 @@ export function useSessionToolsetEditor(
   refreshKey: number,
   notify?: (kind: 'success' | 'error', text: string) => void,
 ): SessionToolsetEditor {
-  const [detail, setDetail] = useS<SessionToolsetDetail | null>(null)
-  const [loading, setLoading] = useS(false)
+  const [detailRaw, setDetail] = useS<SessionToolsetDetail | null>(null)
+  const [loadingRaw, setLoading] = useS(false)
   const [saving, setSaving] = useS(false)
-  const [error, setError] = useS<string | null>(null)
+  const [errorState, setErrorState] = useS<{ ref: string; code: string } | null>(null)
   const [mode, setModeS] = useS<'inherit' | 'custom'>('inherit')
   const [added, setAdded] = useS<string[]>([])
   const [removed, setRemoved] = useS<string[]>([])
   const [localKey, setLocalKey] = useS(0)
+  const latestRef = useR<string | null>(ref)
+  latestRef.current = ref
+  // v1.43：所有派生状态按当前 ref 隔离，切换会话后旧详情/旧错误立即失效，防止跨会话误展示或误保存。
+  const detail = detailRaw && ref && detailRaw.ref === ref ? detailRaw : null
+  const error = errorState && ref && errorState.ref === ref ? errorState.code : null
+  const loading = loadingRaw || (!!ref && !detail && !error)
 
   const resetDraft = (d: SessionToolsetDetail): void => {
     setModeS(d.override.mode)
@@ -77,7 +83,7 @@ export function useSessionToolsetEditor(
   useE(() => {
     if (!ref) {
       setDetail(null)
-      setError(null)
+      setErrorState(null)
       return
     }
     const ctrl = new AbortController()
@@ -93,10 +99,11 @@ export function useSessionToolsetEditor(
         if (ctrl.signal.aborted) return
         setDetail(d)
         resetDraft(d)
-        setError(null)
+        setErrorState(null)
       })
       .catch((err) => {
-        if (!ctrl.signal.aborted && !isAborted(err)) setError(errorText(err).code)
+        if (!ctrl.signal.aborted && !isAborted(err))
+          setErrorState({ ref, code: errorText(err).code })
       })
       .finally(() => {
         if (!ctrl.signal.aborted) setLoading(false)
@@ -159,23 +166,27 @@ export function useSessionToolsetEditor(
 
   const save = (): void => {
     if (!ref || !detail || saving || !dirty) return
+    const saveRef = ref
+    const revision = detail.revision
     setSaving(true)
-    setError(null)
+    setErrorState(null)
     const body =
       mode === 'inherit'
         ? { mode: 'inherit' as const }
         : { mode: 'custom' as const, added: [...added].sort(), removed: [...removed].sort() }
-    apiWrite<SessionToolsetDetail>('PUT', `${sessionPath(ref)}/toolset`, body, {
-      ifMatch: detail.revision,
+    apiWrite<SessionToolsetDetail>('PUT', `${sessionPath(saveRef)}/toolset`, body, {
+      ifMatch: revision,
     })
       .then((d) => {
+        if (latestRef.current !== saveRef) return
         setDetail(d)
         resetDraft(d)
         notify?.('success', t('gateway.ws.sessions.saved', { revision: d.revision }))
       })
       .catch((err) => {
+        if (latestRef.current !== saveRef) return
         const info = errorText(err)
-        setError(info.code)
+        setErrorState({ ref: saveRef, code: info.code })
         notify?.('error', t('gateway.ws.sessions.saveError', { code: info.code }))
         if (info.code === 'GW-E-613') setLocalKey((k) => k + 1)
       })
