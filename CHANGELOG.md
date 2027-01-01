@@ -2,6 +2,27 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.43.1] - 2026-01-01
+
+v1.43.1 宿主基线复核（`feature/v1.43.1-dsh040-baseline`）：当前真实 DSH 运行时更新至 0.4.0-rc.2，复核随包官方文档/类型与能力探测确认 v1.42/v1.43 修复无需代码变更，并更新版本、文档与真实 profile。
+
+### Added
+
+- 新增 08 号文档「DSH 0.4.0-rc.2 基线复核」实证小节与 README/README.en/docs 总览的 0.4.0-rc.2 复核说明，记录 `ToolExecution.agent`、`tools/pre-execute` waterfall、`ctx.tools.guard()` 与作用域 `restrict` 契约在当前运行时的核对结论。
+
+### Changed
+
+- 版本统一 `1.43.1`；文档集 48 篇同步 `v1.43` 文档基线状态行并追加 v1.43.1 变更记录，manifest `setVersion=1.43`。
+- README / README.en / docs 08 记录 DSH 0.4.0-rc.2 官方契约复核证据：`ToolExecution.agent`、`tools/pre-execute` waterfall、`ctx.tools.guard()` 在 extensible pre-execute policy 之后评估、作用域 `ctx.tools.restrict()` 语义保持一致；保留 0.3.0-rc.5 与 0.2 最低声明兼容，不设宿主上界。
+
+### Fixed
+
+- 修正文档中唯一真机基线仍写 0.3.0-rc.5 的漂移，明确 v1.43.1 在当前 0.4.0-rc.2 真实运行时完成隔离 `DSH_HOME` 真机 37/37 验证。
+
+### Security
+
+- `engines.dsh` 维持 `>=0.2.3-alpha.2` 无上界；当前运行时仅其他插件 `dsh-connect-workbuddy@5.41.0` 存在不兼容告警，`dsh-plugin-anicgate` 无告警并在真实 profile 正常加载。
+
 ## [1.43.0] - 2026-01-01
 
 v1.43 会话最小工具集与动态放行闭环及编辑隔离（`feature/v1.43-session-override-ux`）：修复会话自定义移除与 v1.41 首调即时放行的语义冲突、PUT 清理不完整、客户端编辑器跨会话旧状态串写/误保存、标题栏入口多会话覆盖最近主会话、隐藏调用热路径重复宿主回读及持久化交集校验缺口。
