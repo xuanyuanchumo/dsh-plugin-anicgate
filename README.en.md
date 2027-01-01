@@ -2,9 +2,15 @@
 
 > Single-package DeepSeek Harness (DSH) plugin: workspace-scoped minimal tool sets, progressive disclosure, dynamic filtering and cache-first visibility control, with a bundled React operations panel and host-side HTTP bridge.
 >
-> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.43 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
+> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; latest contract re-checked against the official docs/types shipped with real DSH 0.4.0-rc.2 while keeping 0.3.0-rc.5 and older 0.2 baseline compatibility; verified on real DSH 0.4.0-rc.2 through v1.43.1 (v1.43.0 and earlier on 0.3.0-rc.5). All optional host services degrade fail-soft.
 
 [中文 README](./README.md) · [Documentation set](./docs/README.md) · [Changelog](./CHANGELOG.md)
+
+## v1.43.1 DSH 0.4.0-rc.2 baseline re-check
+
+v1.43.1 re-checks the current real runtime DSH 0.4.0-rc.2: the official bundled types/docs still expose `ToolExecution.agent`, the `tools/pre-execute` waterfall, `ctx.tools.guard()` (evaluated after extensible pre-execute policy) and scoped `restrict`; the v1.42/v1.43 fixes need no code changes. Real-machine integration checks pass 37/37 on 0.4.0-rc.2, and the real desktop profile is pinned to `1.43.1` (`v1.43.0` tag remains the previous baseline).
+
+- **Tests & docs**: 54 test files / 394 cases; 48 docs (gateway 00–39) synced to v1.43.1 status/changelog; gate green, sandbox 39/39 and real-machine 37/37 on 0.4.0-rc.2.
 
 ## v1.43 minimal toolset × dynamic release closure and editor isolation
 
