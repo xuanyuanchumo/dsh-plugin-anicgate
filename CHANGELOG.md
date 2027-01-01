@@ -2,6 +2,36 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.43.0] - 2026-01-01
+
+v1.43 会话最小工具集与动态放行闭环及编辑隔离（`feature/v1.43-session-override-ux`）：修复会话自定义移除与 v1.41 首调即时放行的语义冲突、PUT 清理不完整、客户端编辑器跨会话旧状态串写/误保存、标题栏入口多会话覆盖最近主会话、隐藏调用热路径重复宿主回读及持久化交集校验缺口。
+
+### Added
+
+- 新增 `test/v143.test.ts` 5 条测试与文档 `docs/网关端规范/39-会话最小工具集与动态放行闭环及编辑隔离研究.md`。
+- 客户端工具集编辑器错误状态按 `ref` 存储（`{ ref, code }`），保存结果增加 `latestRef.current === saveRef` 防串写保护。
+
+### Changed
+
+- `decideStep` 对 `overrideInfo.removed` 的对账仅在工具既未 `feedbackActivated` 也未 `manualActivated` 时移出 `activeSet`；动态/手工解锁后的移除项跨 pre-step 与目录切换保持激活，不再反复 `NOT_ACTIVE`。
+- `putSessionToolset` 在显式移出工具时同步清理 `activeSet`/`feedbackActivated`/`manualActivated` 与 `feedbackQueue` 残留项。
+- `hiddenCallVerdict` 对已激活普通工具直接放行并跳过宿主 `tools.getAll()` 回读；PTC 直通分支同样跳过宿主豁免刷新，降低 pre-execute + guard 热路径开销。
+- `SessionHeaderGatewayEntry` 仅在用户主动打开本会话抽屉时更新最近主会话引用，不再在组件挂载时覆盖。
+- 版本统一 `1.43.0`，文档集 48 篇（网关端 00～39），manifest `setVersion=1.43`；修正文档 37 关于同步 restrict 与写入路径校验的表述漂移。
+
+### Fixed
+
+- 修复从最小常驻集移除的工具在首调即时放行后，下一次 pre-step 又被 `session_override` 清除导致后续调用反复 `NOT_ACTIVE` 的问题。
+- 修复 PUT 移除工具后旧 `feedbackQueue` 或 `feedbackActivated`/`manualActivated` 在下一步/目录切换时回填激活态的问题。
+- 修复显式 `deny()` 未清理 `manualActivated` 造成的来源统计残留。
+- 修复客户端 `useSessionToolsetEditor` 切换会话后短暂返回旧详情/旧错误并可能用旧 revision 保存到新会话的问题。
+- 修复持久化校验未拒绝 `added` 与 `removed` 交集、与 PUT 归一化不变量不一致的问题。
+
+### Security
+
+- 会话最小常驻集语义明确：`removed` 仅影响常驻基础集，不覆盖显式 `deny` 与工作空间 `scope/denied` 硬上界；被移除工具的陈旧动态/手工激活与队列立即清理，后续按需解锁重新受完整校验约束。
+- 持久化文件新增 `added ∩ removed = ∅` 结构校验；客户端保存结果只写回发起会话，避免跨会话数据污染。
+
 ## [1.42.0] - 2026-12-29
 
 v1.42 多会话并发安全与宿主重入隔离（`feature/v1.42-multisession-safety`）：针对多会话同时使用插件时冲突并导致 DSH 宿主/渲染器崩溃风险，修复每会话在根插件 `ctx` 重复订阅全局 `tools/pre-execute` 的架构缺陷，按官方 `ToolExecution.agent` 做插件级单监听路由与跨会话隔离，并把宿主回调栈内的同步 restrict 改为微任务合并刷新。

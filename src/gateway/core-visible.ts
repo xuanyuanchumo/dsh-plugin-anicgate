@@ -80,9 +80,12 @@ export abstract class GatewayCoreVisible extends GatewayCoreAgent {
     const pool = this.pool.current()
     const view = this.views.get(agentId) ?? null
     const custom = view !== null && view.mode === 'custom'
+    // v1.43：已激活工具直接放行，跳过宿主 visible 快照回读（pre-execute + guard 热路径零 getAll 开销）。
+    if (!entry.runtime.ptcBypass && state.activeSet.has(name)) return { allow: true }
     // v1.24：在已施加 restrict 的会话中，guard 前刷新宿主实际可见但网关未纳入的工具，
     // 将其纳入 hostExemptNames/sessionUniverse，避免 cua_run_code 等 own/include 工具被误判作用域外。
-    if (entry.runtime.restrictionActive) {
+    // v1.43：PTC 直通判定只使用 denied/工作空间视图，不需要宿主回读。
+    if (entry.runtime.restrictionActive && !entry.runtime.ptcBypass) {
       const agent = this.agentRefs.get(agentId)
       if (agent)
         this.refreshHostExemptNames(entry, agent, this.visibleSetOf(state, view, pool), pool.names)

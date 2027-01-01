@@ -2,9 +2,15 @@
 
 > Single-package DeepSeek Harness (DSH) plugin: workspace-scoped minimal tool sets, progressive disclosure, dynamic filtering and cache-first visibility control, with a bundled React operations panel and host-side HTTP bridge.
 >
-> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.42 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
+> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; verified on real DSH 0.3.0-rc.5 through v1.43 (sandbox + real-machine profiles). All optional host services degrade fail-soft.
 
 [中文 README](./README.md) · [Documentation set](./docs/README.md) · [Changelog](./CHANGELOG.md)
+
+## v1.43 minimal toolset × dynamic release closure and editor isolation
+
+v1.43 (`feature/v1.43-session-override-ux`, `API_VERSION=1.43.0`) closes the interaction between per-session minimal toolsets and v1.41 immediate dynamic release: `removed` only removes a tool from the minimal resident base set and no longer blocks on-demand dynamic unlock or manual unlock; unlocked tools stay active across subsequent pre-steps and workspace switches. Explicit PUT removals clear stale `activeSet`/`feedbackActivated`/`manualActivated`/`feedbackQueue` entries and `deny()` clears manual activation; persisted session-toolset validation rejects overlapping `added`/`removed`; the client editor isolates detail/error/loading and save write-backs by the current `ref`, and header entries update the remembered main session only when the user opens the drawer; `hiddenCallVerdict` short-circuits already-active tools and skips host visible-tool reads for PTC, reducing hot-path host main-thread overhead.
+
+- **Tests & docs**: 5 new tests in `test/v143.test.ts` (54 files / 394 cases total); new doc 39, 48 docs total (gateway 00–39), version `1.43.0`; gate green, sandbox 39/39 and real-machine 37/37 passed.
 
 ## v1.42 multi-session concurrency safety and host re-entrancy isolation
 

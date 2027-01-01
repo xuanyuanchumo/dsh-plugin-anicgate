@@ -25,7 +25,7 @@ export declare abstract class GatewayCorePolicy extends GatewayCoreVisible {
     /**
      * v1.41：首次隐藏调用反馈后立即放行该工具。
      * 首调仍由 guard 返回 NOT_ACTIVE；满足自动解锁条件的工具在此立即写入 activeSet/feedbackActivated
-     * 并同步 restrict 与持久化，使同一步并行调用及后续步骤直接放行，不再依赖下一次 pre-step 才释放。
+     * 并通过 v1.42 微任务合并刷新 restrict 与持久化，使同一步并行调用及后续步骤直接放行，不再依赖下一次 pre-step 才释放。
      */
     protected promoteFeedbackToolNow(entry: SessionEntry, toolName: string): boolean;
     /** v1.42：guard/pre-execute 唤醒栈内不同步改宿主 restrict，微任务合并刷新当前激活集。 */

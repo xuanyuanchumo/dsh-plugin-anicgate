@@ -195,6 +195,7 @@ export abstract class GatewayCorePolicy extends GatewayCoreVisible {
     entry.state.suspended.delete(toolName)
     entry.state.feedbackQueue = entry.state.feedbackQueue.filter((n) => n !== toolName)
     entry.state.feedbackActivated?.delete(toolName)
+    entry.state.manualActivated?.delete(toolName)
     this.reapplyAfterManual(entry)
     this.auditLog.push({ kind: 'manual_deny', actor: 'user', tool: toolName })
     return { ok: true, activeSetSize: entry.state.activeSet.size }
@@ -221,7 +222,7 @@ export abstract class GatewayCorePolicy extends GatewayCoreVisible {
   /**
    * v1.41：首次隐藏调用反馈后立即放行该工具。
    * 首调仍由 guard 返回 NOT_ACTIVE；满足自动解锁条件的工具在此立即写入 activeSet/feedbackActivated
-   * 并同步 restrict 与持久化，使同一步并行调用及后续步骤直接放行，不再依赖下一次 pre-step 才释放。
+   * 并通过 v1.42 微任务合并刷新 restrict 与持久化，使同一步并行调用及后续步骤直接放行，不再依赖下一次 pre-step 才释放。
    */
   protected promoteFeedbackToolNow(entry: SessionEntry, toolName: string): boolean {
     if (this.disposed || !this.cfg.enabled) return false

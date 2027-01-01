@@ -288,6 +288,7 @@ export abstract class GatewayCoreSession extends GatewayCoreService {
     const res = await this.sessionToolsets.put(ref, normalized, opts.ifMatch, this.now())
     if (!res.ok) return res
     const nextAdded = new Set(normalized.added ?? [])
+    const nextRemoved = new Set(normalized.removed ?? [])
     for (const entry of this.sessions.list()) {
       if (sessionRefOf(entry.agentId) !== ref) continue
       entry.state.needBaseResolve = true
@@ -295,7 +296,15 @@ export abstract class GatewayCoreSession extends GatewayCoreService {
       for (const tool of before.added) {
         if (!nextAdded.has(tool)) entry.state.activeSet.delete(tool)
       }
-      for (const tool of normalized.removed ?? []) entry.state.activeSet.delete(tool)
+      for (const tool of nextRemoved) {
+        // v1.43：显式移出最小常驻集时同步清理该工具的动态/手工激活与待解锁队列，避免旧队列回填。
+        entry.state.activeSet.delete(tool)
+        entry.state.feedbackActivated?.delete(tool)
+        entry.state.manualActivated?.delete(tool)
+      }
+      if (nextRemoved.size > 0) {
+        entry.state.feedbackQueue = entry.state.feedbackQueue.filter((n) => !nextRemoved.has(n))
+      }
     }
     this.auditLog.push({
       kind: 'session_toolset_changed',
