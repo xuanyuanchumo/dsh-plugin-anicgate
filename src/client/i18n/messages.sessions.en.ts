@@ -19,7 +19,7 @@ export const EN_SESSION_MESSAGES: Record<string, string> = {
   'gateway.ws.sessions.inheritNote':
     'Inherit: use the current session agent preset official toolset under workspace policy bounds.',
   'gateway.ws.sessions.customNote':
-    'Custom: add or remove tools relative to the inherited default; workspace denies and internal entries cannot be bypassed.',
+    'Custom: add or remove tools relative to the inherited default. Removal only affects the minimal resident set (on-demand unlock still applies); workspace denies and internal entries cannot be bypassed.',
   'gateway.ws.sessions.save': 'Save session config',
   'gateway.ws.sessions.saved': 'Session config saved (revision {revision})',
   'gateway.ws.sessions.saveError': 'Failed to save session config: {code}',

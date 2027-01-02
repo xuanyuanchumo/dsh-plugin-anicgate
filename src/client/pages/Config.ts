@@ -249,7 +249,7 @@ function ConfigPageImpl(props: {
         h(
           'span',
           { className: 'tg-savebar-hint' },
-          dirty ? t('gateway.ws.save.paused') : t('gateway.overview.ws.normal'),
+          dirty ? t('gateway.ws.save.paused') : t('gateway.config.idleHint'),
         ),
         h(
           Button,

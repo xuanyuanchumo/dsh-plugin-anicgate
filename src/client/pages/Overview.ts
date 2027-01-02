@@ -7,7 +7,10 @@ import { OverviewView } from './overview/view.js'
 function OverviewPageImpl(props: {
   status: GatewayStatus
   refreshKey: number
-  onNavigate?: (tab: 'workspaces' | 'pool' | 'session' | 'audit' | 'config') => void
+  sessionsCount?: number
+  defaultSessionIdx?: string
+  onPickSession?: () => void
+  onNavigate?: (tab: 'workspaces' | 'pool' | 'session' | 'audit' | 'diagnostics' | 'config') => void
 }): ReactElement {
   const { status, refreshKey } = props
   const [cfg, setCfg] = useS<ConfigEnvelope | null>(null)
@@ -49,6 +52,9 @@ function OverviewPageImpl(props: {
     cfg,
     cfgErr,
     retryIn,
+    sessionsCount: props.sessionsCount,
+    defaultSessionIdx: props.defaultSessionIdx,
+    onPickSession: props.onPickSession,
     onNavigate: props.onNavigate,
     onRetry: () => setLocalKey((k) => k + 1),
   })

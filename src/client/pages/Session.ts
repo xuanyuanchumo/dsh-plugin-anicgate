@@ -1,9 +1,12 @@
-/** 当前会话页：工作空间归属、四组集合、指纹与最近决策原因链。 */
+/** 当前会话页：工作空间归属、四组集合、指纹、最近决策原因链与最小工具集编辑入口。 */
 import { h, memo, type ReactElement } from '../react.js'
 import { t } from '../i18n/dict.js'
 import { reasonLabel } from '../i18n/reasons.js'
-import { Badge, Button, Card, Empty } from '../ui.js'
+import { Badge, Button, Card, type ToastMessage } from '../ui.js'
 import type { GatewayStatus } from '../types.js'
+import { SessionToolsetCard } from './session/toolset-card.js'
+
+const noopNotify = (): void => undefined
 
 function nameList(names: string[] | undefined): ReactElement[] {
   if (!names || names.length === 0)
@@ -13,7 +16,12 @@ function nameList(names: string[] | undefined): ReactElement[] {
 
 function SessionPageImpl(props: {
   status: GatewayStatus
-  onNavigate?: (tab: 'pool' | 'workspaces') => void
+  refreshKey?: number
+  notify?: (kind: ToastMessage['kind'], text: string) => void
+  sessionsCount?: number
+  defaultSessionIdx?: string
+  onPickSession?: () => void
+  onNavigate?: (tab: 'pool' | 'workspaces' | 'audit') => void
 }): ReactElement {
   const actions = props.onNavigate
     ? [
@@ -27,14 +35,36 @@ function SessionPageImpl(props: {
           { key: 'workspaces', variant: 'ghost', onClick: () => props.onNavigate?.('workspaces') },
           t('gateway.session.openWorkspaces'),
         ),
+        h(
+          Button,
+          { key: 'audit', variant: 'ghost', onClick: () => props.onNavigate?.('audit') },
+          t('gateway.session.openAudit'),
+        ),
       ]
     : undefined
   const s = props.status.session
   if (!s) {
+    const defaultIdx = props.defaultSessionIdx ?? ''
+    const count = props.sessionsCount ?? props.status.sessions?.length ?? 0
     return h(
       Card,
       { title: t('gateway.session.title'), actions },
-      h(Empty, { text: t('gateway.session.none') }),
+      h(
+        'div',
+        { className: 'tg-empty' },
+        h(
+          'p',
+          { className: 'tg-empty-text' },
+          t(count > 0 ? 'gateway.session.notSelected' : 'gateway.session.none'),
+        ),
+        count > 0 && defaultIdx !== '' && props.onPickSession
+          ? h(
+              Button,
+              { variant: 'primary', onClick: props.onPickSession },
+              t('gateway.session.pickDefault', { idx: defaultIdx }),
+            )
+          : null,
+      ),
     )
   }
   const ws = s.workspace
@@ -150,6 +180,13 @@ function SessionPageImpl(props: {
           )
         : null,
     ),
+    s.sessionRef
+      ? h(SessionToolsetCard, {
+          sessionRef: s.sessionRef,
+          refreshKey: props.refreshKey ?? 0,
+          notify: props.notify ?? noopNotify,
+        })
+      : null,
     h(
       'div',
       { className: 'tg-grid' },

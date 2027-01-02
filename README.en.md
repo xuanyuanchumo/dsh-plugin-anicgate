@@ -2,9 +2,15 @@
 
 > Single-package DeepSeek Harness (DSH) plugin: workspace-scoped minimal tool sets, progressive disclosure, dynamic filtering and cache-first visibility control, with a bundled React operations panel and host-side HTTP bridge.
 >
-> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; latest contract re-checked against the official docs/types shipped with real DSH 0.4.0-rc.2 while keeping 0.3.0-rc.5 and older 0.2 baseline compatibility; verified on real DSH 0.4.0-rc.2 through v1.43.1 (v1.43.0 and earlier on 0.3.0-rc.5). All optional host services degrade fail-soft.
+> Compatibility: `engines.dsh: ">=0.2.3-alpha.2"` with **no upper bound**; latest contract re-checked against the official docs/types shipped with real DSH 0.4.0-rc.2 while keeping 0.3.0-rc.5 and older 0.2 baseline compatibility; verified on real DSH 0.4.0-rc.2 through v1.44.0 (v1.43.0 and earlier on 0.3.0-rc.5). All optional host services degrade fail-soft.
 
 [中文 README](./README.md) · [Documentation set](./docs/README.md) · [Changelog](./CHANGELOG.md)
+
+## v1.44 closed-loop reconciliation and workflow UX
+
+v1.44 (`feature/v1.44-workflow-ux-closure`, `API_VERSION=1.44.0`) closes the remaining reconciliation and workflow gaps: `decideStep` no longer short-circuits kept `removed` tools that were dynamically or manually unlocked, so they still go through workspace deny/scope, unregister, availability, unmanaged deny and preset-universe reconciliation, and `manualActivated` is cleaned with the same rules and written back atomically; the minimal-toolset solver now matches `unmanagedPolicy=deny` (`UNMANAGED_DENIED` for inherited candidates, `SESSION_ADD_UNMANAGED` conflict for explicit adds); `putSessionToolset` immediately calls `reapplyAfterManual` so the host `restrict` drops removed tools without waiting for the next pre-step. The overview gains a 5-step closed-loop workflow guide (config → workspaces → session → pool → audit/diagnostics with live badges, direct actions and one-click session binding), the session tab embeds the shared minimal-toolset editor plus actionable global-view empty states and an audit shortcut, and the client fixes wrong button variants/legacy `tg-btn-primary`, stale drawer loading text, the misplaced config idle hint and missing CSS for card actions/check rows/empty text/modal message/toast text plus the workflow grid.
+
+- **Tests & docs**: 10 new tests in `test/v144.test.ts` (55 files / 404 cases total, Stmts 88.89% / Branch 82.75% / Funcs 91.48% / Lines 93.17%); new doc 40, 49 docs total (gateway 00–40), version `1.44.0`; gate green, sandbox 39/39, real-machine 37/37 and isolated-profile headless Chrome UI probe 7/7 (1440/480).
 
 ## v1.43.1 DSH 0.4.0-rc.2 baseline re-check
 

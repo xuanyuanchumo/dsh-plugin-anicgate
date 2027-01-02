@@ -1,4 +1,4 @@
-/** 面板外壳：顶部状态条（启用/模式/降级/会话选择器/刷新）、六标签页、2s 轮询与退避、Toast。 */
+/** 面板外壳：顶部状态条（启用/模式/降级/会话选择器/刷新）、七标签页、2s 轮询与退避、Toast。 */
 import { h, useC, useE, useR, useS, type ReactElement } from './react.js'
 import { subscribeLocaleChange, t } from './i18n/dict.js'
 import { API, apiGet, errorText, isAborted } from './api.js'
@@ -210,9 +210,10 @@ export function App(props: { preferredRef?: string | null } = {}): ReactElement 
   }, [])
 
   const goOverview = useC(
-    (next: 'workspaces' | 'pool' | 'session' | 'audit' | 'config') => goTab(next),
+    (next: 'workspaces' | 'pool' | 'session' | 'audit' | 'diagnostics' | 'config') => goTab(next),
     [goTab],
   )
+  const goSession = useC((next: 'pool' | 'workspaces' | 'audit') => goTab(next), [goTab])
   const goFromWorkspaces = useC((next: 'pool' | 'session' | 'workspaces') => goTab(next), [goTab])
   const goPool = useC(() => goTab('pool'), [goTab])
   const goWorkspaces = useC(() => goTab('workspaces'), [goTab])
@@ -276,6 +277,9 @@ export function App(props: { preferredRef?: string | null } = {}): ReactElement 
     content = h(OverviewPage, {
       status,
       refreshKey: tick,
+      sessionsCount: status.sessions.length,
+      defaultSessionIdx,
+      onPickSession: defaultSessionIdx !== '' ? pickDefaultSession : undefined,
       onNavigate: goOverview,
     })
   else if (tab === 'workspaces')
@@ -298,7 +302,12 @@ export function App(props: { preferredRef?: string | null } = {}): ReactElement 
   else if (tab === 'session')
     content = h(SessionPage, {
       status,
-      onNavigate: goFromWorkspaces,
+      refreshKey: tick,
+      notify,
+      sessionsCount: status.sessions.length,
+      defaultSessionIdx,
+      onPickSession: defaultSessionIdx !== '' ? pickDefaultSession : undefined,
+      onNavigate: goSession,
     })
   else if (tab === 'audit')
     content = h(AuditPage, {

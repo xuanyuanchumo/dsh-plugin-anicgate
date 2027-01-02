@@ -305,6 +305,8 @@ export abstract class GatewayCoreSession extends GatewayCoreService {
       if (nextRemoved.size > 0) {
         entry.state.feedbackQueue = entry.state.feedbackQueue.filter((n) => !nextRemoved.has(n))
       }
+      // v1.44：保存即向宿主 restrict 同步收紧（不等下一步）；新增/恢复项仍由下一步 needBaseResolve 并入。
+      this.reapplyAfterManual(entry)
     }
     this.auditLog.push({
       kind: 'session_toolset_changed',

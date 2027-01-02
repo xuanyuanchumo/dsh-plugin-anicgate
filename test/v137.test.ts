@@ -168,7 +168,7 @@ describe('v1.37 seventh-round repository split and script harness reuse', () => 
       expect(script).not.toContain('function freePort(')
     }
     expect(e2e).toContain('launchServer(profile)')
-    expect(verify).toContain("const EXPECTED_VERSION = '1.43.1'")
+    expect(verify).toContain("const EXPECTED_VERSION = '1.44.0'")
     expect(verify).toContain('harness.launchServer(profile, { announce: false })')
   })
 
@@ -379,13 +379,13 @@ describe('v1.37 seventh-round repository split and script harness reuse', () => 
     expect(extractAgent({ foo: 1 })).toBeNull()
   })
 
-  it('keeps version strings in sync for 1.43.1', () => {
+  it('keeps version strings in sync for 1.44.0', () => {
     const pkg = JSON.parse(read('package.json')) as { version: string }
     const manifest = JSON.parse(read('dsh-plugin.json')) as { version: string }
-    expect(pkg.version).toBe('1.43.1')
-    expect(manifest.version).toBe('1.43.1')
-    expect(API_VERSION).toBe('1.43.1')
-    expect(read('src/contracts/diagnostics.ts')).toContain("API_VERSION = '1.43.1'")
-    expect(read('src/gateway/core.ts')).toContain("const VERSION = '1.43.1'")
+    expect(pkg.version).toBe('1.44.0')
+    expect(manifest.version).toBe('1.44.0')
+    expect(API_VERSION).toBe('1.44.0')
+    expect(read('src/contracts/diagnostics.ts')).toContain("API_VERSION = '1.44.0'")
+    expect(read('src/gateway/core.ts')).toContain("const VERSION = '1.44.0'")
   })
 })
