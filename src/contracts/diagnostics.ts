@@ -124,5 +124,5 @@ export interface ToolGatewayService {
   updateConfig?(patch: unknown, opts: { ifMatch: number }): ConfigUpdateResult
 }
 
-export const API_VERSION = '1.44.0'
+export const API_VERSION = '1.44.1'
 export const CONTRACTS_SCHEMA_VERSION = 1 as const
