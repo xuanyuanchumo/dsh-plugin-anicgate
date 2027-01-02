@@ -271,19 +271,19 @@ export function SessionToolsetEditorView(props: {
       editor.dirty
         ? h(
             Button,
-            { kind: 'primary', disabled: editor.saving, onClick: editor.save },
+            { variant: 'primary', disabled: editor.saving, onClick: editor.save },
             t('gateway.ws.sessions.save'),
           )
         : null,
       editor.dirty
         ? h(
             Button,
-            { kind: 'ghost', disabled: editor.saving, onClick: editor.reload },
+            { variant: 'ghost', disabled: editor.saving, onClick: editor.reload },
             t('gateway.ws.sessions.discard'),
           )
         : h(
             Button,
-            { kind: 'ghost', disabled: editor.loading, onClick: editor.reload },
+            { variant: 'ghost', disabled: editor.loading, onClick: editor.reload },
             t('gateway.ws.sessions.refresh'),
           ),
     ),
@@ -421,7 +421,7 @@ function SessionToolsetsPanelImpl(props: {
             type: 'button',
             role: 'option',
             'aria-selected': s.ref === selected,
-            className: s.ref === selected ? 'tg-btn tg-btn-primary' : 'tg-btn',
+            className: s.ref === selected ? 'tg-btn tg-btn--primary' : 'tg-btn',
             onClick: () => setSelected(s.ref),
             style: { margin: '2px 4px 2px 0' },
           },

@@ -4,7 +4,7 @@ import { t } from '../../i18n/dict.js'
 import { Badge, Button, Card, ErrorBox, ProgressBar } from '../../ui.js'
 import type { GatewayStatus } from '../../types.js'
 
-export type OverviewNavTab = 'workspaces' | 'pool' | 'session' | 'audit' | 'config'
+export type OverviewNavTab = 'workspaces' | 'pool' | 'session' | 'audit' | 'diagnostics' | 'config'
 export type OverviewSession = NonNullable<GatewayStatus['session']>
 export type OverviewNavButton = (tab: OverviewNavTab, labelKey: string) => ReactElement | undefined
 

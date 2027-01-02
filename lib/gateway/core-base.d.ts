@@ -52,7 +52,7 @@ export declare abstract class GatewayCoreBase {
         profile: unknown;
         tighten: boolean;
     }): void;
-    readonly apiVersion = "1.43.1";
+    readonly apiVersion = "1.44.0";
     protected cfg: Config;
     readonly auditLog: AuditLog;
     readonly metrics: Metrics;

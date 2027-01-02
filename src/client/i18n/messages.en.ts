@@ -1,8 +1,10 @@
 /** 英文文案表（v1.31 从 dict.ts 拆分的纯数据域；键与中文表一一对应）。 */
 import { EN_SESSION_MESSAGES } from './messages.sessions.en.js'
+import { EN_WORKFLOW_MESSAGES } from './messages.workflow.en.js'
 
 export const EN_MESSAGES: Record<string, string> = {
   ...EN_SESSION_MESSAGES,
+  ...EN_WORKFLOW_MESSAGES,
   'app.title': 'Tool Gateway',
   'app.subtitle': 'Progressive disclosure · Dynamic filtering · Cache-first',
   'gateway.github.label': 'dsh-plugin-anicgate',

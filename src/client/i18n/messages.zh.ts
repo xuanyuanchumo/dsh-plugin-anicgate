@@ -1,8 +1,10 @@
 /** 中文文案表（v1.31 从 dict.ts 拆分的纯数据域；键为 i18n key，值为文案模板）。 */
 import { ZH_SESSION_DRAWER_MESSAGES } from './messages.session-drawer.zh.js'
+import { ZH_WORKFLOW_MESSAGES } from './messages.workflow.zh.js'
 
 export const ZH_MESSAGES: Record<string, string> = {
   ...ZH_SESSION_DRAWER_MESSAGES,
+  ...ZH_WORKFLOW_MESSAGES,
   'app.title': '工具网关',
   'app.subtitle': '渐进披露 · 动态筛选 · 缓存优先',
   'gateway.github.label': 'dsh-plugin-anicgate',
@@ -471,7 +473,7 @@ export const ZH_MESSAGES: Record<string, string> = {
   'gateway.ws.sessions.inheritNote':
     '继承默认：直接使用当前会话 Agent 预设的官方工具集，并受工作空间策略约束。',
   'gateway.ws.sessions.customNote':
-    '自定义：在继承默认上增删工具；工作空间禁止项与内部入口不可突破。',
+    '自定义：在继承默认上增删工具；移除仅影响最小常驻集（仍可按需动态解锁），工作空间禁止项与内部入口不可突破。',
   'gateway.ws.sessions.save': '保存会话配置',
   'gateway.ws.sessions.saved': '会话配置已保存（revision {revision}）',
   'gateway.ws.sessions.saveError': '会话配置保存失败：{code}',

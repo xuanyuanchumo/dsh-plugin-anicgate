@@ -165,6 +165,11 @@ export function solveSessionToolset(
       continue
     }
     if (inheritedSet.has(tool)) continue
+    // v1.44：与运行时 decideStep [2]/[3] 对齐——deny 策略下未纳管工具不会进入最小集，也不可额外添加。
+    if (input.cfg.unmanagedPolicy === 'deny' && rec.manifestStatus !== 'managed') {
+      addConflict(tool, 'SESSION_ADD_UNMANAGED')
+      continue
+    }
     effectiveAdded.add(tool)
   }
 
@@ -193,6 +198,15 @@ export function solveSessionToolset(
         blockedByPolicy.set(n, 'WORKSPACE_OUT_OF_SCOPE')
         continue
       }
+      const rec = pool.byName.get(n)
+      if (
+        input.cfg.unmanagedPolicy === 'deny' &&
+        rec !== undefined &&
+        rec.manifestStatus !== 'managed'
+      ) {
+        blockedByPolicy.set(n, 'UNMANAGED_DENIED')
+        continue
+      }
       if (!isAvailableTool(pool, n)) continue
     }
     effectiveBaseSet.add(n)
@@ -204,6 +218,15 @@ export function solveSessionToolset(
     }
     if (allowed !== null && !allowed.has(n)) {
       blockedByPolicy.set(n, 'WORKSPACE_OUT_OF_SCOPE')
+      continue
+    }
+    const rec = pool.byName.get(n)
+    if (
+      input.cfg.unmanagedPolicy === 'deny' &&
+      rec !== undefined &&
+      rec.manifestStatus !== 'managed'
+    ) {
+      blockedByPolicy.set(n, 'UNMANAGED_DENIED')
       continue
     }
     if (!isAvailableTool(pool, n)) continue

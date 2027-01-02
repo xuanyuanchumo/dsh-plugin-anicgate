@@ -163,6 +163,19 @@ export const PANEL_CSS = `
 .tg-audit-detail-detail { margin-top: 8px; }
 .tg-row--selected { outline: 1px solid var(--dsw-alias-state-business-primary); outline-offset: -1px; }
 .tg-group-toggle:focus-visible, .tg-github-card:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
+.tg-workflow { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.tg-workflow-step { display: flex; gap: 8px; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-border-l4, GrayText); border-radius: var(--dsw-radius-md, 12px); background: var(--dsw-alias-bg-layer-1, Canvas); min-width: 0; }
+.tg-workflow-index { flex: 0 0 auto; width: 22px; height: 22px; border-radius: 999px; corner-shape: round; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; line-height: 18px; font-weight: 600; background: var(--dsw-alias-interactive-bg-active); color: var(--dsw-alias-state-business-primary); }
+.tg-workflow-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 auto; }
+.tg-workflow-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tg-workflow-name { font-size: 13px; line-height: 20px; font-weight: 600; }
+.tg-workflow-desc { margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary, GrayText); overflow-wrap: anywhere; }
+.tg-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tg-empty-text { margin: 0 0 8px; }
+.tg-check-row { cursor: pointer; }
+.tg-check-row input:disabled { cursor: not-allowed; }
+.tg-modal-message { margin: 0; font-size: 14px; line-height: 22px; overflow-wrap: anywhere; }
+.tg-toast-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 @media (hover: hover) {
   .tg-btn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
   .tg-btn--primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover, var(--dsw-alias-button-primary-fill)); }

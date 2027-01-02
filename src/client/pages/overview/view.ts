@@ -4,6 +4,7 @@ import { t } from '../../i18n/dict.js'
 import { Badge, Button, Card, ProgressBar } from '../../ui.js'
 import type { ConfigEnvelope, GatewayStatus } from '../../types.js'
 import { BudgetCard, StabilityCard, type OverviewNavButton, type OverviewNavTab } from './budget.js'
+import { WorkflowCard } from './workflow.js'
 
 const CAP_KEYS: Array<keyof GatewayStatus['gateway']['capabilities']> = [
   'restrict',
@@ -31,6 +32,9 @@ export interface OverviewViewProps {
   cfg: ConfigEnvelope | null
   cfgErr: string | null
   retryIn: number
+  sessionsCount?: number
+  defaultSessionIdx?: string
+  onPickSession?: () => void
   onNavigate?: (tab: OverviewNavTab) => void
   onRetry: () => void
 }
@@ -107,6 +111,14 @@ export function OverviewView(props: OverviewViewProps): ReactElement {
             : null,
         )
       : null,
+    h(WorkflowCard, {
+      status,
+      cfg,
+      sessionsCount: props.sessionsCount,
+      defaultSessionIdx: props.defaultSessionIdx,
+      onPickSession: props.onPickSession,
+      onNavigate,
+    }),
     h(
       'div',
       { className: 'tg-grid' },

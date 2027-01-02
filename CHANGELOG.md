@@ -2,6 +2,34 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.44.0] - 2027-01-02
+
+v1.44 全链路闭环对账与前端工作流体验优化（`feature/v1.44-workflow-ux-closure`）：修复 `removed` 动态/手工解锁对账短路、求解器未纳管 deny 口径不一致与 PUT 保存后宿主可见集滞后，并把总览/会话/工具池/审计串成可操作的闭环工作流。
+
+### Added
+
+- 总览新增「闭环工作流」导览卡（`src/client/pages/overview/workflow.ts`）：5 步纯函数模型 `buildWorkflowSteps` + 响应式栅格，展示配置/工作空间/当前会话/工具池/审计诊断的实时状态徽标与直达动作，存在会话未选择时提供「使用会话 sN」一键绑定。
+- 当前会话页内嵌「会话最小工具集」编辑卡（`src/client/pages/session/toolset-card.ts`，复用共享编辑器），新增「查看审计」入口与全局视图可操作空态。
+- 契约 `SessionToolsetConflictCode` 增加 `SESSION_ADD_UNMANAGED`；新增中英工作流文案模块 `messages.workflow.{zh,en}.ts`；新增 `test/v144.test.ts` 10 条与文档 40 号。
+
+### Changed
+
+- `decideStep` 的 `removed` 保留分支不再 `continue`：动态/手工解锁的移除项继续接受工作空间禁止、注销、不可用挂起、未纳管 `deny`、scope 与预设域对账；失败时通过 `dropActive` 同步清理 `manualActivated` 并按变化写回 `SessionStatePatch.manualActivated`。
+- `solveSessionToolset` 在 `unmanagedPolicy=deny` 下将未纳管继承/pinned 候选标记 `UNMANAGED_DENIED` 并排除出有效常驻集，额外添加未纳管工具产生 `SESSION_ADD_UNMANAGED`。
+- `putSessionToolset` 完成清理后立即 `reapplyAfterManual`，宿主 `restrict` 同步扣除被移除工具。
+- 版本统一 `1.44.0`；文档集 49 篇（网关端 00～40），manifest `setVersion=1.44`。
+
+### Fixed
+
+- 修复 `removed` 后动态/手工解锁工具被工作空间禁用、注销或不可用时仍滞留在 `activeSet`/宿主可见集的问题。
+- 修复会话工具集编辑器保存/刷新按钮误传 `kind`、选中会话按钮使用不存在的 `tg-btn-primary` 类的问题；按钮恢复 primary/ghost 变体。
+- 修复标题栏抽屉详情加载完成后仍显示「加载中」、配置页保存栏空闲提示误用「正常」、`app.ts` 注释仍写六标签的文案与注释漂移。
+- 补齐 `tg-card-actions`/`tg-check-row`/`tg-empty-text`/`tg-modal-message`/`tg-toast-text` 与 `.tg-workflow*` 样式；`customNote` 明确「移除仅影响最小常驻集，仍可按需动态解锁」。
+
+### Security
+
+- 工作空间禁止/scope、未纳管 deny、不可用与预设作用域继续是硬上界，任何被动态/手工解锁的移除项每步均接受对账；未新增宿主私有依赖，`engines.dsh` 保持 `>=0.2.3-alpha.2` 无上界，未新增端点或存储键。
+
 ## [1.43.1] - 2026-01-01
 
 v1.43.1 宿主基线复核（`feature/v1.43.1-dsh040-baseline`）：当前真实 DSH 运行时更新至 0.4.0-rc.2，复核随包官方文档/类型与能力探测确认 v1.42/v1.43 修复无需代码变更，并更新版本、文档与真实 profile。

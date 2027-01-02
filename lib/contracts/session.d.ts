@@ -2,7 +2,7 @@
 import type { WorkspaceMode } from './workspace.js';
 export type SessionRuntimeState = 'live' | 'restored' | 'snapshot' | 'unseen';
 export type SessionToolsetMode = 'inherit' | 'custom';
-export type SessionToolsetConflictCode = 'SESSION_ADD_NOT_IN_PRESET' | 'SESSION_ADD_WORKSPACE_DENIED' | 'SESSION_ADD_WORKSPACE_SCOPE' | 'SESSION_ADD_UNAVAILABLE' | 'SESSION_REMOVE_INTERNAL' | 'SESSION_REMOVE_NOT_DEFAULT' | 'SESSION_OVERRIDE_LIMIT' | 'SESSION_OVERRIDE_UNKNOWN_TOOL';
+export type SessionToolsetConflictCode = 'SESSION_ADD_NOT_IN_PRESET' | 'SESSION_ADD_WORKSPACE_DENIED' | 'SESSION_ADD_WORKSPACE_SCOPE' | 'SESSION_ADD_UNAVAILABLE' | 'SESSION_ADD_UNMANAGED' | 'SESSION_REMOVE_INTERNAL' | 'SESSION_REMOVE_NOT_DEFAULT' | 'SESSION_OVERRIDE_LIMIT' | 'SESSION_OVERRIDE_UNKNOWN_TOOL';
 export interface SessionToolsetConflict {
     tool: string;
     code: SessionToolsetConflictCode;

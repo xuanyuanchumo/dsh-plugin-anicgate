@@ -66,8 +66,8 @@ export function SessionDrawerContent(props: {
   if (!d) {
     return h(
       'div',
-      { className: 'tg-muted' },
-      t(editor.loading ? 'gateway.ws.sessions.loading' : 'gateway.ws.sessions.loading'),
+      { className: 'tg-muted', role: 'status' },
+      t(editor.loading ? 'gateway.ws.sessions.loading' : 'gateway.drawer.emptyDetail'),
     )
   }
   const infoRow = (label: string, value: unknown): ReactElement =>
