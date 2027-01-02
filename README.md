@@ -2,7 +2,7 @@
 
 > 单包 DSH 插件：**工作空间最小工具集 + 渐进披露 + 动态筛选 + 缓存优先**，并内置只读优先的 React 运维面板与宿主侧 HTTP 桥。
 >
-> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查，并以真实 DSH 0.4.0-rc.2 随包官方文档/类型复核最新契约（同时保留 0.3.0-rc.5 及更早 0.2.3-alpha.2 最低声明兼容），最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7～v1.44.0 已在真实 DSH 0.4.0-rc.2 桌面宿主完成沙箱与真机验证（v1.43.0 及之前基于 0.3.0-rc.5）。
+> 官方宿主基线：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-llm` 0.3.0-rc.2 类型核查，并以真实 DSH 0.4.0-rc.2 随包官方文档/类型复核最新契约（同时保留 0.3.0-rc.5 及更早 0.2.3-alpha.2 最低声明兼容），最低声明 `engines.dsh: ">=0.2.3-alpha.2"`（不设宿主版本上界）；v1.4/v1.7～v1.44.1 已在真实 DSH 0.4.0-rc.2 桌面宿主完成沙箱与真机验证（v1.43.0 及之前基于 0.3.0-rc.5）。
 
 ## 特性
 
@@ -23,6 +23,7 @@
 v1.44（`feature/v1.44-workflow-ux-closure`，`API_VERSION=1.44.0`）对全链路闭环与前端工作流做收口：`decideStep` 修复 `removed` 动态/手工解锁保留分支的 `continue` 短路，保留项继续接受工作空间禁止/scope、注销、不可用挂起、未纳管 `deny` 与预设域对账，`manualActivated` 同步清理并按需原子写回；最小工具集求解器对齐 `unmanagedPolicy=deny`（未纳管继承候选 `UNMANAGED_DENIED`、额外添加冲突 `SESSION_ADD_UNMANAGED`）；`putSessionToolset` 保存后立即 `reapplyAfterManual` 收紧宿主 restrict，不等下一步。前端新增总览「闭环工作流」5 步导览（配置→工作空间→当前会话→工具池→审计/诊断，实时状态+直达动作+未选会话一键绑定）、当前会话页内嵌「会话最小工具集」编辑器与全局视图可操作空态、查看审计入口；修复会话工具集按钮 `kind` 误用与 `tg-btn-primary` 失效类、抽屉加载完成仍显示加载中、配置页空闲提示误用「正常」，补齐 `tg-card-actions`/`tg-check-row`/`tg-empty-text`/`tg-modal-message`/`tg-toast-text` 与工作流栅格样式。
 
 - **测试与文档**：新增 `test/v144.test.ts` 10 条（全量 55 文件 404 条，Stmts 88.89% / Branch 82.75% / Funcs 91.48% / Lines 93.17%）；新增文档 40 号，文档集 49 篇（网关端 00～40），版本统一 `1.44.0`；门禁全绿、沙箱 39/39、真机 37/37、隔离 profile 无头 Chrome UI 探针 7/7（1440/480）。
+- **v1.44.1 发布补丁**：v1.44.0 的 Release 工作流因 `SHA256SUMS` 中两份 README 哈希滞后（最终 README 修订发生在末次 `release:check` 之后）失败且未创建 GitHub Release；`v1.44.0` 标签保留不动，在 README / CHANGELOG / 文档定稿后重算 `SHA256SUMS` 并以 `v1.44.1` 重新出包，功能与 v1.44.0 等价。
 
 ## v1.43.1 DSH 0.4.0-rc.2 基线复核摘要
 

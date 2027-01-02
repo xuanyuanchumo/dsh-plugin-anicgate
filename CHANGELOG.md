@@ -2,6 +2,28 @@
 
 本文件记录 `dsh-plugin-anicgate` 的发布变更（v1.6 及更早历史条目保留当时的 `dsh-tool-gateway` 双包/旧命名记录）。格式参考 Keep a Changelog，版本遵循 semver。
 
+## [1.44.1] - 2027-01-02
+
+v1.44.1 发布补丁（`fix/v1.44.1-release-sums`）：修复 v1.44.0 的 Release 工作流因 `SHA256SUMS` 中两份 README 哈希滞后而失败的问题；功能代码与 v1.44.0 等价，`v1.44.0` 标签保留不动。
+
+### Added
+
+- 无新增功能面；本版本只更新版本号、校验清单与发布记录，发布产物与 v1.44.0 功能等价。
+
+### Changed
+
+- 版本统一 `1.44.1`（`package.json` / `dsh-plugin.json` / `API_VERSION` / `GatewayCore.VERSION` / 真机脚本与测试断言）；文档 manifest 保持 `setVersion=1.44`。
+- 在 README / CHANGELOG / 文档集全部定稿后重算 `SHA256SUMS`（118 个闭包文件），干净检出上重跑门禁后 `git diff --exit-code -- SHA256SUMS` 可复现。
+
+### Fixed
+
+- 修复 v1.44.0 合并后 `SHA256SUMS` 仍记录旧版 `README.md` / `README.en.md` 哈希，导致 Release 工作流 `Verify gates` 步骤失败、GitHub Release 未创建的问题。
+- 发布纪律补充：`release:check` 必须在最后一次文档/README 修订之后运行，避免哈希清单与最终提交不一致。
+
+### Security
+
+- 无新增依赖、端点、存储键或宿主 API 变更；`engines.dsh` 保持 `>=0.2.3-alpha.2` 无上界，安全边界与 v1.44.0 相同。
+
 ## [1.44.0] - 2027-01-02
 
 v1.44 全链路闭环对账与前端工作流体验优化（`feature/v1.44-workflow-ux-closure`）：修复 `removed` 动态/手工解锁对账短路、求解器未纳管 deny 口径不一致与 PUT 保存后宿主可见集滞后，并把总览/会话/工具池/审计串成可操作的闭环工作流。

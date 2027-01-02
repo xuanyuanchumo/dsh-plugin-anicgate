@@ -303,7 +303,7 @@ describe('v1.44 frontend workflow & UI defect regressions (static)', () => {
   it('derives the five workflow steps from status with decisive session/config states', () => {
     const status = {
       gateway: {
-        version: '1.44.0',
+        version: '1.44.1',
         enabled: true,
         mode: 'scope-restrict',
         effectiveMode: 'scope-restrict',

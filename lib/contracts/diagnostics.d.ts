@@ -111,5 +111,5 @@ export interface ToolGatewayService {
         ifMatch: number;
     }): ConfigUpdateResult;
 }
-export declare const API_VERSION = "1.44.0";
+export declare const API_VERSION = "1.44.1";
 export declare const CONTRACTS_SCHEMA_VERSION: 1;
